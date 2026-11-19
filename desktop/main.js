@@ -2,9 +2,10 @@
 
 const path = require("node:path");
 const { app, dialog } = require("electron");
+const { productName } = require("../package.json");
 const { DesktopRuntime } = require("./runtime");
 
-app.setName("PoloQP Trading AI");
+app.setName(productName);
 
 let runtime;
 let quitFinished = false;
@@ -30,7 +31,7 @@ if (!app.requestSingleInstanceLock()) {
     runtime.createTray(() => void quit());
     runtime.openWindow();
   }).catch(async () => {
-    dialog.showErrorBox("PoloQP — nie można uruchomić", "Nie udało się uruchomić aplikacji. Handel pozostaje wyłączony. Sprawdź lokalny katalog danych i uruchom aplikację ponownie.");
+    dialog.showErrorBox(productName, "Nie udało się uruchomić aplikacji. Handel pozostaje wyłączony. Sprawdź lokalny katalog danych i uruchom aplikację ponownie.");
     await quit();
   });
 }

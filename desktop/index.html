@@ -4,32 +4,33 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>PoloQP Trading AI · Windows</title>
+  <title>PoloqP Trading AI · Windows</title>
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="desktop.css">
   <script defer src="renderer.js"></script>
 </head>
 <body>
   <header>
-    <div><small>PoloQP · Windows</small><h1>Trading AI</h1><p class="muted">Strategie, symulacja i kontrola ryzyka</p></div>
+    <div><small>PoloqP · Windows</small><h1>Trading AI</h1><p class="muted">Strategie, symulacja i kontrola ryzyka</p></div>
     <span id="engine-badge" class="badge">Uruchamianie silnika</span>
   </header>
   <main>
-    <nav class="mode-tabs" aria-label="Środowisko handlu">
-      <button id="paper-tab" type="button" class="active" aria-pressed="true">Paper <small>Symulacja lokalna</small></button>
-      <button id="bybit-demo-tab" type="button" aria-pressed="false">Bybit Demo <small>Wykonanie wyłączone</small></button>
-      <button id="live-tab" type="button" aria-pressed="false">Live <small>Wykonanie wyłączone</small></button>
+    <nav class="mode-tabs" aria-label="Rachunki Paper i środowiska Bybit">
+      <button id="paper-tab" type="button" class="active" aria-pressed="true">Paper · syntetyczny</button>
+      <button id="paper-market-tab" type="button" aria-pressed="false">Paper · notowania Bybit</button>
+      <button id="bybit-demo-tab" type="button" aria-pressed="false">Bybit Demo</button>
+      <button id="live-tab" type="button" aria-pressed="false">Live</button>
     </nav>
 
     <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
     <section class="toolbar" aria-label="Środowisko, rynek i sterowanie">
-      <div><h2 id="environment-heading">Paper · symulacja lokalna</h2><p id="market-states" class="muted hint">Wczytywanie stanu rynków…</p></div>
+      <div><h2 id="environment-heading">Paper · syntetyczny</h2><p id="market-states" class="muted hint">Wczytywanie stanu rynków…</p></div>
       <div class="market-controls">
-        <label>Rynek <select id="market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
-        <div class="actions"><button id="step" type="button" disabled>Następny krok</button><button id="run" type="button" class="primary" disabled>Uruchom rynek</button></div>
+        <label><span id="market-label">Rynek</span> <select id="market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
+        <div id="market-actions" class="actions"><button id="step" type="button" disabled>Następny krok</button><button id="run" type="button" class="primary" disabled>Uruchom rynek</button></div>
       </div>
     </section>
-    <p id="environment-notice" class="environment-notice">Paper używa sztucznych cen i lokalnych transakcji. Nie jest połączony z giełdą.</p>
+    <p id="environment-notice" class="environment-notice">Ceny są generowane lokalnie. Środki, zlecenia i wyniki są symulowane.</p>
 
     <section id="safety-panel" class="safety-panel" aria-label="Zatrzymanie awaryjne Paper">
       <div><strong id="safety-heading">Nowe wejścia są dostępne</strong><p id="safety-detail" class="muted hint">Stan blokady zostanie odczytany z silnika.</p></div>
@@ -48,15 +49,55 @@
     <div class="grid dashboard-grid">
       <div>
         <section id="paper-data" class="panel chart" aria-labelledby="price-heading">
-          <div class="panel-head"><div><small>Sztuczny kurs · lokalna symulacja</small><h2 id="price-heading">BTC / USDT</h2></div><strong id="price">—</strong></div>
+          <div class="panel-head"><div><small id="price-source">Sztuczny kurs · lokalna symulacja</small><h2 id="price-heading">BTC / USDT</h2></div><strong id="price">—</strong></div>
+          <div id="quote-panel" class="quote-panel" hidden>
+            <p id="quote-status" class="connection-state" role="status" data-status="idle">Brak odczytu notowań</p>
+            <p id="quote-message" class="muted hint"></p>
+            <dl class="data-pairs quote-pairs">
+              <div><dt>Oferta kupna (bid)</dt><dd id="quote-bid">—</dd></div>
+              <div><dt>Oferta sprzedaży (ask)</dt><dd id="quote-ask">—</dd></div>
+              <div><dt>Czas notowania</dt><dd><time id="quote-time">—</time></dd></div>
+            </dl>
+          </div>
           <canvas id="chart" role="img" aria-label="Wykres sztucznej ceny BTC"></canvas>
           <p id="tick" class="muted">Oczekiwanie na dane.</p>
           <h3>Otwarta pozycja</h3><p id="position">Wczytywanie pozycji…</p>
           <h3>Ocena ryzyka silnika</h3><div id="risk-report" class="risk-report" role="status">Wczytywanie oceny ryzyka…</div>
         </section>
+        <section id="demo-panel" class="panel" hidden aria-labelledby="demo-heading">
+          <div class="panel-head">
+            <h2 id="demo-heading">Konto Bybit Demo</h2>
+            <button id="demo-refresh" class="primary" type="button" disabled>Odśwież dane konta</button>
+          </div>
+          <p id="demo-status" class="connection-state" role="status" data-status="idle">Brak odczytu konta</p>
+          <p id="demo-message" class="muted hint"></p>
+          <div id="demo-account" hidden>
+            <dl class="data-pairs">
+              <div><dt>Łączna wartość konta</dt><dd id="demo-equity">—</dd></div>
+              <div><dt>Ostatni poprawny odczyt</dt><dd><time id="demo-updated">—</time></dd></div>
+            </dl>
+            <h3 id="demo-coins-heading">Salda według waluty</h3>
+            <p id="demo-coins-empty" class="muted" hidden>Brak sald w odczycie.</p>
+            <div class="table-wrap">
+              <table id="demo-coins" aria-labelledby="demo-coins-heading" hidden>
+                <thead><tr><th scope="col">Waluta</th><th scope="col">Saldo portfela</th><th scope="col">Wartość w walucie</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <h3 id="demo-positions-heading">Otwarte pozycje BTCUSDT Futures</h3>
+            <p id="demo-positions-empty" class="muted" hidden>Brak otwartych pozycji w odczycie.</p>
+            <div class="table-wrap">
+              <table id="demo-positions" aria-labelledby="demo-positions-heading" hidden>
+                <thead><tr><th scope="col">Symbol</th><th scope="col">Kierunek</th><th scope="col">Rozmiar</th><th scope="col">Cena wejścia (USDT)</th><th scope="col">Cena mark (USDT)</th><th scope="col">Niezrealizowany P&amp;L (USDT)</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <p class="muted footnote">Klucz API Demo tylko do odczytu skonfigurujesz w Menedżerze poświadczeń Windows pod nazwą <code>PoloqP/BybitDemo/ReadOnly</code>. Kroki konfiguracji znajdziesz w dokumentacji PoloqP dla Windows.</p>
+        </section>
         <section id="exchange-data" class="panel locked" hidden aria-labelledby="exchange-heading">
           <span class="lock-icon" aria-hidden="true">🔒</span>
-          <div><h2 id="exchange-heading">Wykonanie zleceń wyłączone</h2><p id="exchange-reason"></p><p>Nie pobieramy kursów, salda ani pozycji z giełdy. To środowisko nie ma lokalnego, fikcyjnego rachunku.</p><p class="muted">Możesz zapisać oddzielne ustawienia Spot i Futures. Sam zapis nie uruchamia handlu.</p><p class="muted">Ta wersja nie przyjmuje kluczy API ani danych logowania.</p></div>
+          <div><h2 id="exchange-heading">Live · wyłączony</h2><p id="exchange-reason"></p><p class="muted">Ustawienia Spot i Futures zapisują się lokalnie.</p></div>
         </section>
       </div>
       <section class="panel settings-panel" aria-labelledby="settings-heading">
@@ -79,7 +120,7 @@
           <div class="actions save-actions"><button id="save" class="primary" type="submit" disabled>Zapisz ustawienia</button><button id="discard" type="button" disabled>Cofnij zmiany</button></div>
         </form>
         <p id="order-note" class="muted">Silnik ogranicza wartość pozycji według zapisanego ryzyka, dostępnych środków i prowizji.</p>
-        <div class="actions"><button id="long" type="button" class="primary" disabled>Kup</button><button id="short" type="button" hidden disabled>Short</button><button id="close" type="button" disabled>Zamknij pozycję</button></div>
+        <div id="order-actions" class="actions"><button id="long" type="button" class="primary" disabled>Kup</button><button id="short" type="button" hidden disabled>Short</button><button id="close" type="button" disabled>Zamknij pozycję</button></div>
         <p id="action-status" class="action-status muted" role="status" aria-live="polite"></p>
       </section>
     </div>
@@ -89,7 +130,7 @@
       <p id="empty-history" class="muted">Oczekiwanie na historię…</p>
       <div class="table-wrap"><table id="history" hidden><thead><tr><th>Krok</th><th>Kierunek</th><th>Wejście</th><th>Wyjście</th><th>P&amp;L brutto</th><th>Prowizje</th><th>P&amp;L netto</th><th>Powód</th></tr></thead><tbody></tbody></table></div>
       <div id="history-pagination" class="actions history-pagination" hidden><button id="history-prev" type="button" disabled>Nowsze</button><span id="history-page" class="muted"></span><button id="history-next" type="button" disabled>Starsze</button></div>
-      <p class="muted footnote">* Niezrealizowany P&amp;L uwzględnia prowizję wejścia i szacowaną prowizję wyjścia. Model Futures nie uwzględnia funding, likwidacji, poślizgu ani depozytu utrzymania. To uproszczona symulacja, a nie wynik z giełdy.</p>
+      <p id="history-note" class="muted footnote"></p>
     </section>
     <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomiony Paper może pracować dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji rynek jest wstrzymany.</p></footer>
   </main>

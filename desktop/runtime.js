@@ -13,7 +13,8 @@ const commands = Object.freeze({
   step: (environment, market) => ({ type: "step", environment, market }),
   run: (environment, market, enabled) => ({ type: "run", environment, market, enabled }),
   kill: environment => ({ type: "kill", environment }),
-  arm: environment => ({ type: "arm", environment })
+  arm: environment => ({ type: "arm", environment }),
+  refreshDemo: environment => ({ type: "refreshDemo", environment })
 });
 const denied = () => ({ ok: false, error: { code: "ACCESS_DENIED", message: "Niedozwolone źródło żądania." } });
 
@@ -38,7 +39,7 @@ class DesktopRuntime {
     this.session = session.fromPartition("poloqp-local");
     restrictSession(this.session);
     const worker = utilityProcess.fork(path.join(__dirname, "worker.js"), [dataDirectory], {
-      serviceName: "PoloQP Local Paper Engine", stdio: "ignore", session: this.session
+      serviceName: "PoloqP Local Paper Engine", stdio: "ignore", session: this.session
     });
     this.client = new ServiceClient(worker);
     this.handlers = [...Object.keys(commands), "status"];
@@ -51,7 +52,7 @@ class DesktopRuntime {
     ipcMain.handle("poloqp:status", event => this.trusted(event) ? this.client.status : denied());
     this.client.on("status", status => {
       if (this.window && !this.window.isDestroyed()) this.window.webContents.send("poloqp:status-changed", status);
-      if (this.tray) this.tray.setToolTip("PoloQP · " + status.message);
+      if (this.tray) this.tray.setToolTip("PoloqP · " + status.message);
     });
   }
 
@@ -92,9 +93,9 @@ class DesktopRuntime {
   createTray(onQuit) {
     if (this.tray) return this.tray;
     this.tray = new Tray(trayIcon());
-    this.tray.setToolTip("PoloQP · " + this.client.status.message);
+    this.tray.setToolTip("PoloqP · " + this.client.status.message);
     this.tray.setContextMenu(Menu.buildFromTemplate([
-      { label: "Otwórz PoloQP", click: () => this.openWindow() },
+      { label: "Otwórz PoloqP", click: () => this.openWindow() },
       { label: "Paper działa w tle po zamknięciu okna", enabled: false },
       { type: "separator" },
       { label: "Zakończ aplikację i silnik", click: onQuit }

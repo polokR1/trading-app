@@ -41,7 +41,7 @@ try {
       port.postMessage({ kind: "reply", id: data.id, response: { ok: true, snapshot } });
     } catch (error) {
       if (error.fatal) return fatal();
-      const expected = ["VALIDATION_ERROR", "ENVIRONMENT_BLOCKED", "HALTED", "ORDER_REJECTED"];
+      const expected = ["VALIDATION_ERROR", "ENVIRONMENT_BLOCKED", "HALTED", "ORDER_REJECTED", "QUOTE_REQUIRED", "QUOTE_WAIT"];
       if (!expected.includes(error.code)) return fatal();
       port.postMessage({ kind: "reply", id: data.id, response: {
         ok: false, error: { code: error.code, message: error.message }

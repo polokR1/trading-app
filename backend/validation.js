@@ -1,6 +1,7 @@
 "use strict";
 
-const ENVIRONMENTS = Object.freeze(["paper", "bybit-demo", "live"]);
+const PAPER_ENVIRONMENTS = Object.freeze(["paper", "paper-market"]);
+const ENVIRONMENTS = Object.freeze([...PAPER_ENVIRONMENTS, "bybit-demo", "live"]);
 const MARKETS = Object.freeze(["spot", "futures"]);
 const DEFAULT_CONFIG = Object.freeze({
   strategy:"trend", risk:"low", size:1000, leverage:1,
@@ -70,15 +71,34 @@ function account(value,market) {
   number(value.fees,0); number(value.realized); integer(value.lastExit,-1);
   number(value.peakEquity,Number.MIN_VALUE); text(value.haltReason);
 }
+function marketQuote(value) {
+  object(value, ["price", "bid", "ask", "time"]);
+  for(const key of ["price", "bid", "ask"]) number(value[key], Number.MIN_VALUE, 1e7);
+  integer(value.time, 1);
+  if (value.bid > value.ask) fail();
+}
 function persisted(value,environment) {
-  object(value,["environment","accounts","configs","halted"]);
+  const marketPaper = environment === "paper-market";
+  const fields = ["environment", "accounts", "configs", "halted"];
+  if (marketPaper) fields.push("quotes");
+  object(value, fields);
   if(value.environment!==environment) fail();
   if(typeof value.halted!=="boolean") fail();
   object(value.configs,MARKETS);
   MARKETS.forEach(market=>config(value.configs[market]));
-  if(environment==="paper") {
+  if(PAPER_ENVIRONMENTS.includes(environment)) {
     object(value.accounts,MARKETS);
-    MARKETS.forEach(market=>account(value.accounts[market],market));
+    if (marketPaper) object(value.quotes, MARKETS);
+    for (const market of MARKETS) {
+      const data = value.accounts[market];
+      if (marketPaper) {
+        const quote = value.quotes[market];
+        if (data === null && quote === null) continue;
+        marketQuote(quote);
+        if (!data || data.price !== quote.price) fail();
+      }
+      account(data, market);
+    }
   } else if(value.accounts!==null) fail();
 }
 function command(value) {
@@ -86,7 +106,7 @@ function command(value) {
     snapshot:["type","environment"], configure:["type","environment","market","patch"],
     open:["type","environment","market","side"], close:["type","environment","market"],
     step:["type","environment","market"],run:["type","environment","market","enabled"],
-    kill:["type","environment"],arm:["type","environment"]
+    kill:["type","environment"],arm:["type","environment"],refreshDemo:["type","environment"]
   };
   if(!value || !Object.hasOwn(fields,value.type)) fail();
   object(value,fields[value.type]);
@@ -96,4 +116,4 @@ function command(value) {
   if(value.type==="open") member(value.side,["long","short"]);
   if(value.type==="run" && typeof value.enabled!=="boolean") fail();
 }
-module.exports={ENVIRONMENTS,MARKETS,DEFAULT_CONFIG,config,persisted,command};
+module.exports={ENVIRONMENTS,PAPER_ENVIRONMENTS,MARKETS,DEFAULT_CONFIG,marketQuote,persisted,command};

@@ -8,10 +8,10 @@ if (!process.versions.electron) {
   const root = path.join(__dirname, "..");
   fs.mkdirSync(path.join(root, ".runtime"), { recursive: true });
   const scratch = fs.mkdtempSync(path.join(root, ".runtime", "desktop-smoke-"));
-  const environment = { ...process.env, POLOQP_SMOKE_DIRECTORY: scratch };
+  const environment = { ...process.env, POLOQP_SMOKE_DIRECTORY: scratch, POLOQP_SMOKE_MARKET_DATA: process.argv.includes("--market") ? "1" : "0" };
   delete environment.ELECTRON_RUN_AS_NODE;
   const child = spawn(require("electron"), [__filename], { env: environment, windowsHide: true, stdio: "inherit" });
-  const timeout = setTimeout(() => child.kill(), 45000);
+  const timeout = setTimeout(() => child.kill(), 65000);
   child.on("error", error => { clearTimeout(timeout); console.error(error.message); process.exitCode = 1; });
   child.on("exit", code => {
     clearTimeout(timeout);
@@ -32,10 +32,11 @@ if (!process.versions.electron) {
   const { once } = require("node:events");
   const { DesktopRuntime } = require("../desktop/runtime");
   const { pageURL, restrictWindow, windowOptions } = require("../desktop/security");
+  const { productName } = require("../package.json");
   const fs = require("node:fs");
   const path = require("node:path");
-  app.setName("PoloQP Trading AI");
-  assert.equal(app.getPath("userData"), path.join(app.getPath("appData"), "PoloQP Trading AI"));
+  app.setName(productName);
+  assert.equal(app.getPath("userData"), path.join(app.getPath("appData"), "PoloqP Trading AI"));
   app.setPath("userData", process.env.POLOQP_SMOKE_DIRECTORY);
   app.on("window-all-closed", () => {});
   let runtime;
@@ -53,8 +54,8 @@ if (!process.versions.electron) {
     assert.equal(reply.ok, true, JSON.stringify(reply));
     return reply.snapshot;
   }
-  async function until(window, condition, label) {
-    const deadline = Date.now() + 4000;
+  async function until(window, condition, label, timeout = 4000) {
+    const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       if (await page(window, condition)) return;
       await wait(25);
@@ -70,6 +71,42 @@ if (!process.versions.electron) {
     fs.writeFileSync(path.join(__dirname, "..", ".runtime", filename), picture.toPNG());
     window.webContents.setBackgroundThrottling(true);
   }
+  async function exerciseMarkets(window) {
+    await page(window, `document.getElementById('paper-market-tab').click()`);
+    await until(window, `!document.getElementById('step').disabled && document.getElementById('paper-market-tab').getAttribute('aria-pressed')==='true'`, "market Paper ready");
+    const evidence = {};
+    for (const market of ["spot", "futures"]) {
+      await page(window, `{
+        const field = document.getElementById('market');
+        field.value = ${JSON.stringify(market)};
+        field.dispatchEvent(new Event('change'));
+      }`);
+      await until(window, `!document.getElementById('step').disabled`, `${market} quote action enabled`);
+      await page(window, `document.getElementById('step').click()`);
+      await until(window, `document.getElementById('quote-status').dataset.status === 'fresh'`, `${market} actual Bybit quote`, 12000);
+      const marketView = await snapshot(window, "paper-market");
+      const ticker = marketView.quotes[market];
+      assert.ok(ticker.price > 0 && ticker.bid > 0 && ticker.ask >= ticker.bid);
+      assert.equal(marketView.accounts[market].price, ticker.price);
+      assert.ok(Date.now() - ticker.time < 15000);
+      const buy = market === "spot";
+      const click = buy ? "long" : "short";
+      await page(window, `document.getElementById(${JSON.stringify(click)}).click()`);
+      await until(window, `!document.getElementById('close').disabled`, `${market} simulated position opened`);
+      assert.equal((await snapshot(window, "paper-market")).accounts[market].position.entry, buy ? ticker.ask : ticker.bid);
+      await page(window, `document.getElementById('close').click()`);
+      await until(window, `!document.getElementById('history').hidden && document.getElementById('history').tBodies[0].rows.length===1`, `${market} simulated position closed`);
+      const trade = (await snapshot(window, "paper-market")).accounts[market].trades[0];
+      assert.equal(trade.exit, buy ? ticker.bid : ticker.ask);
+      assert.ok(trade.fees > 0 && trade.pnl < 0);
+      evidence[market] = { ...ticker, trade: { entry: trade.entry, exit: trade.exit, fees: trade.fees, pnl: trade.pnl } };
+    }
+    assert.equal((await snapshot(window)).accounts.spot.trades.length, 0);
+    await capture(window, "desktop-market-smoke.png");
+    await page(window, `document.getElementById('paper-tab').click()`);
+    await until(window, `document.getElementById('paper-tab').getAttribute('aria-pressed') === 'true'`, "synthetic Paper selected");
+    return evidence;
+  }
   app.whenReady().then(async () => {
     runtime = new DesktopRuntime(process.env.POLOQP_SMOKE_DIRECTORY);
     const tray = runtime.createTray(() => {});
@@ -77,6 +114,7 @@ if (!process.versions.electron) {
     const window = runtime.createWindow();
     if (window.webContents.isLoading()) await once(window.webContents, "did-finish-load");
     await ready(runtime.client);
+    assert.equal(await page(window, "document.title"), "PoloqP Trading AI · Windows");
     const isolation = await page(window, `({
       require: typeof require, process: typeof process, Buffer: typeof Buffer,
       methods: Object.keys(window.poloqp).sort(), frozen: Object.isFrozen(window.poloqp)
@@ -85,7 +123,7 @@ if (!process.versions.electron) {
     assert.equal(isolation.process, "undefined");
     assert.equal(isolation.Buffer, "undefined");
     assert.equal(isolation.frozen, true);
-    assert.deepEqual(isolation.methods, ["arm", "close", "configure", "kill", "onStatus", "open", "run", "snapshot", "status", "step"]);
+    assert.deepEqual(isolation.methods, ["arm", "close", "configure", "kill", "onStatus", "open", "refreshDemo", "run", "snapshot", "status", "step"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);
@@ -97,6 +135,10 @@ if (!process.versions.electron) {
     await until(window, `!document.getElementById('settings-fields').disabled`, "Paper loaded");
     window.setSize(1280, 1100);
     await capture(window, "desktop-smoke.png");
+    const unusedMarket = await snapshot(window, "paper-market");
+    assert.equal(unusedMarket.accounts.spot, null);
+    assert.equal(unusedMarket.feed.spot.status, "idle");
+    const marketEvidence = process.env.POLOQP_SMOKE_MARKET_DATA === "1" ? await exerciseMarkets(window) : null;
     const otherWindow = new BrowserWindow(windowOptions(runtime.session));
     restrictWindow(otherWindow);
     await otherWindow.loadURL(pageURL);
@@ -112,6 +154,9 @@ if (!process.versions.electron) {
       assert.equal(blocked.ok, false);
       assert.equal(blocked.error.code, "ENVIRONMENT_BLOCKED");
     }
+    assert.equal((await snapshot(window, "bybit-demo")).demo.status, "idle");
+    const liveRead = await page(window, `window.poloqp.refreshDemo('live')`);
+    assert.equal(liveRead.error.code, "ENVIRONMENT_BLOCKED");
     const invalid = await page(window, `window.poloqp.configure('paper','spot',{size:NaN})`);
     assert.equal(invalid.ok, false);
     assert.equal(invalid.error.code, "VALIDATION_ERROR");
@@ -164,6 +209,13 @@ if (!process.versions.electron) {
     assert.equal(restored.accounts.spot.trades.length, 1);
     assert.equal(restored.halted, true);
     assert.equal(restored.running.spot, false);
+    if (marketEvidence) {
+      const resumedMarket = await snapshot(reopened, "paper-market");
+      for (const market of ["spot", "futures"]) {
+        assert.equal(resumedMarket.accounts[market].trades.length, 1);
+        assert.equal(resumedMarket.feed[market].status, "stale");
+      }
+    }
     await until(reopened, `!document.getElementById('arm').disabled`, "Restored halt visible");
     await page(reopened, `document.getElementById('arm').click()`);
     await until(reopened, `document.getElementById('arm').disabled && !document.getElementById('run').disabled`, "Paper armed without starting");
@@ -194,9 +246,9 @@ if (!process.versions.electron) {
     assert.equal((await page(stopped, `window.poloqp.open('paper','spot','long')`)).ok, false);
     await until(stopped, `document.getElementById('engine-badge').textContent==='Silnik niedostępny' && document.getElementById('long').disabled && document.getElementById('run').disabled && document.getElementById('settings-fields').disabled`, "Engine crash visibly blocks UI");
     await runtime.quit();
-    fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: true,
-      message: "PASS Electron: isolated renderer, closed bridge and sender validation, blocked networking, real utility process, UI environment/config isolation, UI orders and halt, persisted position, background ticks, explicit quit, stopped restart, engine crash visibly blocks execution."
-    }));
+    const message = "PASS Electron: isolated renderer, sender validation, blocked renderer networking, isolated Paper and Demo, UI orders and halt, persisted position, tray, stopped restart and engine crash blocking.";
+    fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: true, message, marketEvidence }, null, 2));
+    if (marketEvidence) console.log(JSON.stringify(marketEvidence));
     app.exit(0);
   }).catch(async error => {
     fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: false, message: error.stack }));

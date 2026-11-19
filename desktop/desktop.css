@@ -1,7 +1,6 @@
 header p { margin: 7px 0 0; }
 main { padding-top: 18px; }
-.mode-tabs button { display: grid; gap: 4px; }
-.mode-tabs button small { font-size: .76rem; font-weight: 400; color: inherit; opacity: .8; }
+.mode-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .engine-status { margin: 16px 0; padding: 10px 12px; border-left: 3px solid #61738e; background: #151e2a; color: #c3d0df; line-height: 1.5; overflow-wrap: anywhere; }
 .engine-status.ready { border-color: #75ebbb; }
 .engine-status.failed { border-color: #ff9d9d; color: #ffbebe; background: #35212a; }
@@ -17,6 +16,20 @@ main { padding-top: 18px; }
 .safety-panel p { max-width: 620px; }
 button.danger { color: #ffd4d4; background: #572b36; border-color: #a25364; }
 .dashboard-grid { align-items: start; }
+.dashboard-grid > * { min-width: 0; }
+.quote-panel { margin-top: 14px; padding-top: 12px; border-top: 1px solid #283548; }
+.connection-state { margin: 0; color: #c5def0; font-weight: 650; }
+#demo-status { margin-top: 14px; }
+.connection-state[data-status="fresh"], .connection-state[data-status="ready"] { color: #75ebbb; }
+.connection-state[data-status="stale"], .connection-state[data-status="loading"], .connection-state[data-status="refreshing"] { color: #f0d58f; }
+.connection-state[data-status="unavailable"] { color: #ffbebe; }
+.data-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.quote-pairs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.data-pairs dt { color: #a6b6c9; font-size: .82rem; }
+.data-pairs dd { margin: 4px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#demo-refresh { flex-shrink: 0; }
+#demo-panel table { font-variant-numeric: tabular-nums; }
+#demo-panel code { overflow-wrap: anywhere; }
 .config-state { color: #a6b6c9; font-size: .8rem; text-align: right; }
 .config-state.unsaved { color: #f0d58f; }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -38,8 +51,11 @@ footer p { margin-bottom: 0; }
 @media (max-width: 760px) {
   .settings-panel { grid-row: 2; }
 }
+@media (max-width: 640px) {
+  .mode-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 420px) {
-  .mode-tabs button small { font-size: .67rem; }
   .panel-head { flex-wrap: wrap; }
   .market-controls { align-items: flex-start; }
+  .quote-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

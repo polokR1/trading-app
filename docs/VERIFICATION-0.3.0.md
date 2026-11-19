@@ -22,6 +22,12 @@ Niezależny przegląd wykrył brak utrwalania blokady ryzyka po automatycznym we
 Oryginalne `app.js`, `engine.js`, `index.html`, `style.css` i `tests/engine.test.js` pozostały bez zmian względem początkowego PR.
 
 ## Granice weryfikacji
-To lokalne testy fundamentu aplikacji. Nie sprawdzano integracji giełdowej, regionalnych uprawnień konta, realnych wykonań/funding/likwidacji, instalatora, autostartu, fizycznych zaników zasilania, wielodniowego obciążenia ani ochrony przed innym złośliwym procesem użytkownika. Node 22 emituje informacyjne ostrzeżenie o eksperymentalnym `node:sqlite`.
+Te sprawdzenia dotyczą fundamentu aplikacji. Obejmują uruchomienie ze źródeł i symulację na lokalnych danych. Sprawdzenie pakietu Windows jest opisane niżej. Weryfikacja nie obejmowała integracji giełdowej, uprawnień rachunku, autostartu, zaniku zasilania ani wielodniowego obciążenia. Node 22 emituje informacyjne ostrzeżenie o eksperymentalnym `node:sqlite`.
 
 Workflow GitHub Actions dodano dla Windows i Ubuntu. Wyniki lokalne nie oznaczają automatycznie zaliczenia zdalnego workflow; jego aktualny status jest widoczny w PR.
+
+## Pakiet Windows x64
+
+`npm ci` i `npm run build:windows` utworzyły instalator NSIS i folder `win-unpacked`. W obu wersjach uruchomiono gotowy EXE z systemową ścieżką `PATH` bez Node.js. Aplikacja otworzyła i zamknęła transakcję Paper, po restarcie odtworzyła ustawienia i PnL, a Bybit Demo i Live odrzuciły zlecenia.
+
+Instalacja próbna w osobnym folderze utworzyła wpis bieżącego użytkownika w ustawieniach Windows oraz skróty na pulpicie i w menu Start. Deinstalator usunął kopię testową, wpis i oba skróty. Instalator ma wersję 0.3.0 i jest niepodpisany.

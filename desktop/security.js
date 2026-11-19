@@ -2,6 +2,7 @@
 
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { productName } = require("../package.json");
 
 const pageURL = pathToFileURL(path.join(__dirname, "index.html")).href;
 const allowedResources = new Set([
@@ -41,7 +42,7 @@ function restrictWindow(window) {
 function windowOptions(session) {
   return {
     width: 1260, height: 920, minWidth: 780, minHeight: 600,
-    title: "PoloQP Trading AI", show: false, backgroundColor: "#0e141d",
+    title: productName, show: false, backgroundColor: "#0e141d",
     webPreferences: {
       session,
       preload: path.join(__dirname, "preload.js"),

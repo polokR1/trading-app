@@ -13,6 +13,7 @@ if (process.isMainFrame) {
     run: (environment, market, enabled) => invoke("run", environment, market, enabled),
     kill: environment => invoke("kill", environment),
     arm: environment => invoke("arm", environment),
+    refreshDemo: environment => invoke("refreshDemo", environment),
     status: () => invoke("status"),
     onStatus: callback => {
       if (typeof callback !== "function") throw new TypeError("Wymagana funkcja.");

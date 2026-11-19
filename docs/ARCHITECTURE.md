@@ -8,21 +8,26 @@ flowchart LR
   W --> R[Istniejący engine.js: strategie, ryzyko, PnL]
   W --> S[SQLite: transakcja snapshot + audyt]
   S --> A[paper/state.sqlite]
+  S --> Q[paper-market/state.sqlite]
   S --> B[bybit-demo/state.sqlite]
   S --> C[live/state.sqlite]
+  W -->|Publiczne GET| T[Bybit BTCUSDT]
+  W -->|Tylko odczyt po kliknięciu| D[Bybit Global Demo]
 ```
 
 ## Odpowiedzialności
 `desktop/` zawiera okno, most preload, walidację nadawcy, klienta procesu i worker. Renderer nie ma Node, dostępu do plików, SQL, kluczy ani klienta giełdowego. Nie wylicza stanu rachunków. CSP i filtr zasobów blokują żądania sieciowe; nawigacja, popupy i uprawnienia są odrzucane. Most ma nazwane metody z konkretnymi argumentami, bez dowolnego kanału IPC, ścieżki lub URL od renderera.
 
-`backend/service.js` posiada stan, flagi timerów, routing środowisk, strategie i zatwierdzanie operacji. `backend/validation.js` waliduje polecenia i zapisany stan, odrzucając nieznane pola, niewłaściwe typy, nieskończone liczby i nieznane środowiska/rynki. `backend/store.js` jako jedyny zapisuje SQLite. `engine.js` jest niezmienionym wspólnym modułem istniejącego prototypu i wersji Windows.
+`backend/service.js` zarządza stanem i timerami, kieruje polecenia do właściwego trybu i zatwierdza operacje. `backend/validation.js` odrzuca nieznane pola, niewłaściwe typy, nieskończone liczby i nieznane środowiska lub rynki. `backend/store.js` jako jedyny zapisuje SQLite. `engine.js` jest wspólny dla prototypu przeglądarkowego i wersji Windows. Przekazanie notowania włącza wycenę bid/ask w Paper.
 
 Zamknięcie okna pozostawia main, ikonę zasobnika i proces silnika. Awaria procesu nie powoduje automatycznego restartu lub ponowienia żądań; stan błędu blokuje sterowanie. Restart aplikacji odtwarza dane przy zatrzymanych timerach. Broker koreluje odpowiedzi; timeout nie wysyła drugi raz tej samej operacji.
 
 ## Granice środowisk
-Identyfikatory `paper`, `bybit-demo`, `live` są zamkniętym zbiorem. Polecenie zawsze wskazuje środowisko oraz, gdzie potrzebne, rynek `spot`/`futures`. Nie ma globalnego „aktywnego konta” używanego do routingu zleceń. Konfiguracje mają wspólny schemat, lecz są oddzielnymi danymi. Giełdowe rachunki mają wartość `null`, a nie saldo symulatora.
+Identyfikatory `paper`, `paper-market`, `bybit-demo`, `live` są zamkniętym zbiorem. Polecenie zawsze wskazuje środowisko oraz, gdzie potrzebne, rynek `spot` lub `futures`. Osobne bazy zapisują konfiguracje każdego trybu. Stan symulatora pozostaje oddzielony od widoku odczytu rachunku demo.
 
-`backend/adapters.js` definiuje wyłącznie capabilities i wewnętrzne metadane docelowych endpointów. Brak klienta HTTP/WebSocket, podpisywania zleceń, przełącznika Live i fallbacku Demo → Live. Sama obecność URL nie oznacza integracji. [Oficjalna dokumentacja Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo) opisuje odrębne konto i REST `api-demo.bybit.com` oraz ograniczony zestaw funkcji. Nie utożsamiamy Demo z Testnet. Dostępność usług i region konta trzeba osobno zweryfikować przed późniejszą integracją.
+`backend/bybit.js` dopuszcza stałe ścieżki GET. Publiczne notowania BTCUSDT z `api.bybit.com` są pobierane bez poświadczeń. Odczyt `api-demo.bybit.com` sprawdza przez `query-api`, że klucz ma uprawnienie `readOnly=1`, następnie odczytuje portfel Unified i aktywne pozycje liniowe BTCUSDT. Klucz pochodzi z Menedżera poświadczeń Windows i trafia do oddzielnego procesu silnika przez prywatny potok. Poświadczenia nie są zapisywane w SQLite ani przesyłane do panelu. Odpowiedź rachunku po walidacji jest trzymana w pamięci. [Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo) · [Uprawnienia klucza](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
+
+Silnik uruchamia maksymalnie jedno żądanie na rynek. Wynik może zmienić bazę dopiero na kroku serwisu, po sprawdzeniu instrumentu, cen i czasu odpowiedzi. Każda zaakceptowana próbka musi być nowsza od poprzedniej i mieć mniej niż 15 sekund. Czas ważności jest dodatkowo mierzony niezależnym zegarem monotonicznym, więc cofnięcie zegara Windows nie przywraca ważności ceny. Spóźniony wynik anulowanego żądania jest odrzucany. Adresy, przekierowania i ścieżki są poza kontrolą panelu. Zapisane wcześniej ceny można zobaczyć po restarcie, a pierwsze wykonanie wymaga nowego notowania. Pakiet nie zawiera kodu wysyłającego zlecenia giełdowe.
 
 ## Zapis i spójność
 Schemat SQLite v1: `metadata` z tożsamością środowiska, `snapshots` z pełnym stanem i rewizją, `audit_events` z jednym zdarzeniem per rewizja. Przy otwarciu: wersja, struktura tabel, tożsamość, `quick_check`, JSON i schemat domenowy muszą przejść kontrolę. Nie migrujemy nieznanych wersji ani nie resetujemy po błędzie.
@@ -30,8 +35,8 @@ Schemat SQLite v1: `metadata` z tożsamością środowiska, `snapshots` z pełny
 Mutacja działa na klonie stanu. `BEGIN IMMEDIATE` i kontrola oczekiwanej rewizji serializują zapis. Snapshot i zdarzenie audytu są zatwierdzane razem przy `synchronous=FULL`; dopiero po COMMIT nowy stan trafia do pamięci i odpowiedzi. Przy błędzie zachowujemy ostatni potwierdzony stan, zatrzymujemy automat i wymagamy sprawdzenia przed restartem. Pliki są lokalne, bez szyfrowania i nie chronią przed złośliwym procesem działającym z prawami tego samego użytkownika.
 
 ## Zakres rachunkowości i dalsze etapy
-Używany jest dotychczasowy model Paper: syntetyczne ceny, przykładowe prowizje, jedna pozycja na rynek, brak funding/likwidacji/spreadu/poślizgu. Limit straty dotyczy zachowanego rachunku symulatora od początkowych 10 000 USDT, nie resetuje się o północy i nie jest limitem dziennym. Kwoty używają liczb JS i dotychczasowego zaokrąglania — nie jest to docelowy ledger giełdowy.
+Oba tryby Paper przyjmują przykładowe prowizje i jedną pozycję na rynek. Tryb z publicznymi cenami oblicza wykonanie na najlepszej cenie zakupu lub sprzedaży i sprawdza SL/TP po stronie potrzebnej do zamknięcia. Nie modeluje poślizgu, głębokości, funding ani likwidacji. Limit straty nadal dotyczy rachunku od początkowych 10 000 USDT. Kwoty używają liczb JS i dotychczasowego zaokrąglania.
 
-Do kolejnego etapu pozostają: bezpieczny magazyn sekretów w procesie backendu, jawne podłączenie wyłącznie Bybit Demo, synchronizacja sald/wykonań i niepewnych zleceń, trwałe identyfikatory idempotencji dla API giełdy, dziesiętna rachunkowość wykonanych transakcji, migracje i kopie zapasowe. Live wymaga osobnego przeglądu i implementacji; żadna z tych funkcji nie jest obecnie aktywna.
+Kolejne etapy obejmują sprawdzenie odczytu z obsługiwanym rachunkiem Demo, backtest na historii rzeczywistych cen oraz pełne uzgodnienie wykonań i zleceń przed ewentualnym dodaniem zleceń demonstracyjnych. Rozszerzenie rachunkowości obejmie częściowe wykonania, funding i operacje w różnych walutach. Live wymaga odrębnej decyzji, implementacji i przeglądu.
 
 Zastosowane zalecenia: [Electron security](https://www.electronjs.org/docs/latest/tutorial/security/), [utilityProcess](https://www.electronjs.org/docs/latest/api/utility-process), [Node SQLite](https://nodejs.org/api/sqlite.html). Konkretne ustawienia są sprawdzane również w testach tego projektu.

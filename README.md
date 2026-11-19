@@ -1,15 +1,17 @@
-# PoloQP Trading AI — Windows foundation v0.3.0
+# PoloqP Trading AI · Windows 0.4.0
 
-Wersja Windows rozwija istniejący prototyp HTML/JS. Ma osobny proces silnika, trwały zapis SQLite i trzy rozdzielone środowiska: **Paper**, **Bybit Demo**, **Live**. Tylko Paper wykonuje lokalne transakcje. Bybit Demo i Live pozostają niepołączone i blokują zlecenia; program nie przyjmuje kluczy API.
+Paper pozwala symulować Spot i kontrakty USDT na syntetycznych cenach lub na publicznych notowaniach BTCUSDT z Bybit Global. Każdy tryb Paper ma własne saldo, ustawienia i historię. Bybit Demo wyświetla saldo i pozycje z obsługiwanego rachunku po skonfigurowaniu klucza do odczytu w Windows. Wykonanie zleceń na giełdzie pozostaje wyłączone.
 
-Wymagane Windows 10/11 x64 i Node.js >=22.13:
+Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.4.0.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
+
+Do pracy ze źródłami potrzebujesz Node.js >=22.13:
 
 ```powershell
 npm ci
 npm start
 ```
 
-Zamknięcie okna pozostawia Paper w zasobniku; zakończenie programu jest dostępne w menu ikony. Po restarcie pozycje i historia wracają, a automat pozostaje zatrzymany. To wersja ze źródeł, bez instalatora i autostartu.
+Zamknięcie okna przenosi aplikację do zasobnika. Zakończenie programu jest dostępne w menu ikony. Po restarcie pozycje i historia wracają, a automat pozostaje zatrzymany.
 
 - [Obsługa Windows, lokalizacja danych i odzyskiwanie](docs/WINDOWS.md)
 - [Architektura, izolacja i ograniczenia](docs/ARCHITECTURE.md)
@@ -19,7 +21,10 @@ Zamknięcie okna pozostawia Paper w zasobniku; zakończenie programu jest dostę
 npm run check
 npm test
 npm run smoke:desktop
+npm run smoke:market
 ```
+
+Ostatnia komenda sprawdza w Windows oba rynki na rzeczywistych, publicznych notowaniach. Używa odrębnych, tymczasowych rachunków Paper.
 
 ## Zachowany prototyp przeglądarkowy v0.2
 

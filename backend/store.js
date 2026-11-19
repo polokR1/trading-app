@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 
-const ENVIRONMENTS = new Set(["paper", "bybit-demo", "live"]);
+const { ENVIRONMENTS } = require("./validation");
 const SCHEMA_VERSION = 1;
 const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 const SCHEMA = {
@@ -23,6 +23,14 @@ const SCHEMA = {
     created_at TEXT NOT NULL
   ) STRICT`
 };
+// Keep the exact original schema for the three older databases.
+const MARKET_PAPER_SCHEMA = {
+  ...SCHEMA,
+  metadata: `CREATE TABLE metadata (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    environment TEXT NOT NULL CHECK (environment = 'paper-market')
+  ) STRICT`
+};
 
 function invalid(message = "Local trading data is invalid or unavailable.") {
   return Object.assign(new Error(message), { code: "STORE_INVALID" });
@@ -34,8 +42,9 @@ function isObject(value) {
 
 class Store {
   constructor(rootDir, environment) {
-    if (!ENVIRONMENTS.has(environment) || typeof rootDir !== "string" || !rootDir) throw invalid();
+    if (!ENVIRONMENTS.includes(environment) || typeof rootDir !== "string" || !rootDir) throw invalid();
     this.environment = environment;
+    this.schema = environment === "paper-market" ? MARKET_PAPER_SCHEMA : SCHEMA;
     this.db = null;
     try {
       const directory = path.join(path.resolve(rootDir), environment);
@@ -65,7 +74,7 @@ class Store {
       const version = this.db.prepare("PRAGMA user_version").get().user_version;
       const tables = this.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
       if (version === 0 && tables.length === 0) {
-        this.db.exec(Object.values(SCHEMA).join(";\n") + "; PRAGMA user_version = 1;");
+        this.db.exec(Object.values(this.schema).join(";\n") + "; PRAGMA user_version = 1;");
         this.db.prepare("INSERT INTO metadata (id, environment) VALUES (1, ?)").run(this.environment);
       }
       this.db.exec("COMMIT");
@@ -80,11 +89,11 @@ class Store {
     const integrity = this.db.prepare("PRAGMA quick_check").all();
     if (integrity.length !== 1 || integrity[0].quick_check !== "ok") throw invalid();
     const tables = this.db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
-    if (tables.map(row => row.name).join(",") !== Object.keys(SCHEMA).sort().join(",")) throw invalid();
+    if (tables.map(row => row.name).join(",") !== Object.keys(this.schema).sort().join(",")) throw invalid();
     // A version alone cannot establish the presence of required constraints.
     const normalize = sql => sql.replace(/\s+/g, " ").trim();
     for (const table of tables) {
-      if (normalize(table.sql) !== normalize(SCHEMA[table.name])) throw invalid();
+      if (normalize(table.sql) !== normalize(this.schema[table.name])) throw invalid();
     }
     const metadata = this.db.prepare("SELECT id, environment FROM metadata").all();
     if (metadata.length !== 1 || metadata[0].id !== 1 || metadata[0].environment !== this.environment) throw invalid();

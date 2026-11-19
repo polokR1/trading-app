@@ -1,4 +1,4 @@
-# PoloQP Trading AI — fundament Windows
+# PoloqP Trading AI — fundament Windows
 
 ## Cel i zakres
 Rozwinąć istniejący prototyp z PR #1 bez usuwania jego kodu. Aplikacja Windows ma własny proces silnika, lokalny zapis i osobne środowiska `paper`, `bybit-demo`, `live`. W tym etapie wyłącznie Paper wykonuje lokalne transakcje. Żaden adapter nie wysyła żądań sieciowych ani zleceń na giełdę. Nie przyjmujemy i nie przechowujemy kluczy API.

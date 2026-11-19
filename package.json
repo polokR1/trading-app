@@ -1,15 +1,49 @@
 {
   "name": "poloqp-trading-ai",
-  "version": "0.3.0",
+  "productName": "PoloqP Trading AI",
+  "author": "PoloqP",
+  "version": "0.4.0",
   "private": true,
-  "description": "PoloQP Trading AI Windows foundation — local Paper only",
+  "description": "PoloqP Trading AI for Windows",
   "main": "desktop/main.js",
-  "engines": { "node": ">=22.13.0" },
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.js",
     "check": "node scripts/check.js",
-    "smoke:desktop": "node scripts/desktop-smoke.js"
+    "smoke:desktop": "node scripts/desktop-smoke.js",
+    "smoke:market": "node scripts/desktop-smoke.js --market",
+    "build:windows": "electron-builder --win nsis --x64 --publish never"
   },
-  "devDependencies": { "electron": "45.4.1" }
+  "devDependencies": {
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "minimatch@>=7.0.0 <11.0.1": "11.0.7"
+  },
+  "build": {
+    "appId": "com.poloqp.tradingai",
+    "files": ["package.json", "desktop/**/*", "backend/**/*", "!backend/read-demo-credential.ps1", "engine.js", "style.css"],
+    "extraResources": [{ "from": "backend/read-demo-credential.ps1", "to": "credentials/read-demo-credential.ps1" }],
+    "publish": null,
+    "win": {
+      "signExecutable": false
+    },
+    "nsis": {
+      "artifactName": "PoloqP-Trading-AI-Setup-${arch}-${version}.${ext}",
+      "oneClick": true,
+      "perMachine": false,
+      "packElevateHelper": false,
+      "runAfterFinish": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false,
+      "installerLanguages": ["pl_PL"],
+      "language": "1045"
+    }
+  }
 }
