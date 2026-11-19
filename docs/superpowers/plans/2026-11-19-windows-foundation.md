@@ -45,4 +45,7 @@
 - [x] Add reproducible scripts, lockfile, Windows CI and operating/architecture documentation.
 - [x] Run full tests, syntax checks, dependency audit and Windows app smoke.
 - [x] Independent review; fix material findings with regression tests.
-- [ ] Commit/push existing feature branch; update and verify draft PR #1.
+- [x] Commit/push existing feature branch; update and verify draft PR #1.
+
+## Delivery record
+Implementation commit `3e96989` pushed to `feature/demo-risk-dashboard`; draft PR #1 updated and verified on GitHub. Local final suite: 35/35, Windows Electron smoke PASS. Remote CI has its own status in the PR and is not inferred from local results.
