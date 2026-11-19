@@ -14,7 +14,11 @@ const commands = Object.freeze({
   run: (environment, market, enabled) => ({ type: "run", environment, market, enabled }),
   kill: environment => ({ type: "kill", environment }),
   arm: environment => ({ type: "arm", environment }),
-  refreshDemo: environment => ({ type: "refreshDemo", environment })
+  refreshDemo: environment => ({ type: "refreshDemo", environment }),
+  autoSnapshot: () => ({ type: "autoSnapshot", environment: "paper-auto" }),
+  autoConfigure: risk => ({ type: "autoConfigure", environment: "paper-auto", risk }),
+  autoStart: () => ({ type: "autoStart", environment: "paper-auto" }),
+  autoStop: () => ({ type: "autoStop", environment: "paper-auto" })
 });
 const denied = () => ({ ok: false, error: { code: "ACCESS_DENIED", message: "Niedozwolone źródło żądania." } });
 

@@ -3,7 +3,8 @@
 (() => {
   const $ = id => document.getElementById(id);
   const bridge = window.poloqp;
-  const names = { paper: "Paper · syntetyczny", "paper-market": "Paper · notowania Bybit", "bybit-demo": "Bybit Demo", live: "Live" };
+  const autoBook = "paper-auto";
+  const names = { paper: "Paper · syntetyczny", "paper-market": "Paper · notowania Bybit", [autoBook]: "Auto Paper", "bybit-demo": "Bybit Demo", live: "Live" };
   const environments = Object.keys(names);
   const paperBooks = ["paper", "paper-market"];
   const notices = {
@@ -26,6 +27,8 @@
     volatilityPct: "volatility-limit", auto: "auto"
   };
   const moneyFormat = new Intl.NumberFormat("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const countFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 0 });
+  const priceFormat = new Intl.NumberFormat("pl-PL", { maximumSignificantDigits: 10 });
   const dateFormat = new Intl.DateTimeFormat("pl-PL", { dateStyle: "medium", timeStyle: "medium" });
   const quoteLabels = {
     idle: "Brak odczytu notowań", loading: "Pobieranie notowania…", fresh: "Notowanie aktualne",
@@ -33,6 +36,10 @@
   };
   const demoLabels = {
     idle: "Brak odczytu konta", refreshing: "Odświeżanie konta…", ready: "Odczyt konta gotowy", unavailable: "Dane konta niedostępne"
+  };
+  const autoLabels = {
+    stopped: "Automat wstrzymany", running: "Automat działa",
+    waiting: "Automat czeka na dane", halted: "Automat zablokowany"
   };
   let activeEnvironment = "paper";
   let activeMarket = "spot";
@@ -46,11 +53,15 @@
   let displayedConfig = null;
   let demoRefreshPending = false;
   let demoRefreshError = "";
+  let autoSnapshotError = "";
 
   const key = (environment, market) => environment + ":" + market;
   const number = value => Number.isFinite(value) ? moneyFormat.format(value) : "—";
   const money = value => Number.isFinite(value) ? number(value) + " USDT" : "—";
   const percent = value => Number.isFinite(value) ? number(value) + "%" : "—";
+  const count = value => Number.isSafeInteger(value) ? countFormat.format(value) : "—";
+  const price = value => Number.isFinite(value) ? priceFormat.format(value) : "—";
+  const date = value => Number.isFinite(value) ? dateFormat.format(value) : "—";
   const sideName = (side, market) => market === "spot" ? "Kupno" : side === "long" ? "Long" : "Short";
   const ready = () => engineStatus.state === "ready";
   const terminal = () => ["failed", "stopping"].includes(engineStatus.state);
@@ -76,6 +87,16 @@
   }
 
   function acceptSnapshot(snapshot, environment) {
+    if (environment === autoBook) {
+      if (snapshot?.environment !== autoBook || !Object.hasOwn(autoLabels, snapshot.status)
+        || typeof snapshot.running !== "boolean" || !["low", "medium", "high"].includes(snapshot.risk)) {
+        throw new Error("Silnik zwrócił nieprawidłowy stan Auto Paper.");
+      }
+      const previous = snapshots.get(autoBook);
+      if (previous && snapshot.revision < previous.revision) return;
+      snapshots.set(autoBook, snapshot);
+      return;
+    }
     if (!snapshot || snapshot.environment !== environment || !snapshot.configs
       || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0) {
       throw new Error("Silnik zwrócił nieprawidłowy stan środowiska.");
@@ -104,9 +125,10 @@
   async function refreshSnapshot(environment) {
     if (pendingSnapshots.has(environment)) return pendingSnapshots.get(environment);
     const request = (async () => {
-      const response = await bridge.snapshot(environment);
+      const response = environment === autoBook ? await bridge.autoSnapshot() : await bridge.snapshot(environment);
       if (!response || !response.ok) throw new Error(errorMessage(response && response.error));
       acceptSnapshot(response.snapshot, environment);
+      if (environment === autoBook) autoSnapshotError = "";
     })();
     pendingSnapshots.set(environment, request);
     try {
@@ -122,7 +144,13 @@
     const environment = activeEnvironment;
     try {
       acceptStatus(await bridge.status());
-      if (ready()) await refreshSnapshot(environment);
+      if (ready() && !(environment === autoBook && busy)) {
+        if (environment === autoBook) {
+          await refreshSnapshot(environment).catch(error => { autoSnapshotError = errorMessage(error); });
+        } else {
+          await refreshSnapshot(environment);
+        }
+      }
     } catch (error) {
       engineStatus = { state: "failed", message: errorMessage(error) };
       window.clearInterval(pollTimer);
@@ -199,6 +227,23 @@
     } finally {
       demoRefreshPending = false;
       if (!closed && activeEnvironment === "bybit-demo") render();
+    }
+  }
+
+  async function autoCommand(method, ...args) {
+    if (busy || !ready() || activeEnvironment !== autoBook) return;
+    busy = true;
+    messages.delete(key(autoBook, "spot"));
+    render();
+    try {
+      const response = await bridge[method](...args);
+      if (!response || !response.ok) throw new Error(errorMessage(response && response.error));
+      acceptSnapshot(response.snapshot, autoBook);
+    } catch (error) {
+      recordMessage(autoBook, "spot", errorMessage(error), true);
+    } finally {
+      busy = false;
+      if (!closed) render();
     }
   }
 
@@ -297,7 +342,7 @@
 
   const demoDecimal = value => typeof value === "string" && value ? value.replace(".", ",") : "—";
 
-  function renderDemoTable(id, rows) {
+  function renderTable(id, rows) {
     const table = $(id);
     table.hidden = !rows.length;
     $(id + "-empty").hidden = Boolean(rows.length);
@@ -319,13 +364,78 @@
     if (!account) return;
     $("demo-equity").textContent = account.equityUsd == null ? "—" : demoDecimal(account.equityUsd) + " USD";
     renderTime("demo-updated", account.time);
-    renderDemoTable("demo-coins", account.coins.map(coin => [
+    renderTable("demo-coins", account.coins.map(coin => [
       coin.coin, demoDecimal(coin.walletBalance), demoDecimal(coin.equity)
     ]));
-    renderDemoTable("demo-positions", account.positions.map(position => [
+    renderTable("demo-positions", account.positions.map(position => [
       position.symbol, position.side === "Buy" ? "Long" : "Short", demoDecimal(position.size),
       demoDecimal(position.avgPrice), demoDecimal(position.markPrice), demoDecimal(position.unrealisedPnl)
     ]));
+  }
+
+  function renderAuto(snapshot) {
+    const status = snapshot?.status ?? "stopped";
+    const running = snapshot?.running === true;
+    const available = ready() && !busy && Boolean(snapshot);
+    const error = messages.get(key(autoBook, "spot"))?.text || autoSnapshotError;
+    const detail = snapshot?.message || "";
+    const label = snapshot ? autoLabels[status] : "Oczekiwanie na stan automatu";
+    $("auto-status").dataset.status = status;
+    if ($("auto-status").textContent !== label) $("auto-status").textContent = label;
+    if ($("auto-message").textContent !== detail) $("auto-message").textContent = detail;
+    $("auto-error").hidden = !error;
+    if ($("auto-error").textContent !== error) $("auto-error").textContent = error;
+    $("auto-risk").disabled = !available || running || Boolean(autoSnapshotError);
+    if (snapshot && !busy) $("auto-risk").value = snapshot.risk;
+    $("auto-start").disabled = !available || running || Boolean(autoSnapshotError);
+    $("auto-start").textContent = status === "halted" ? "Wznów po zatrzymaniu" : "Uruchom automat";
+    $("auto-stop").disabled = !available || !running;
+
+    const limits = snapshot?.limits;
+    $("auto-loss-budget").textContent = percent(limits?.riskPct);
+    $("auto-position-limit").textContent = count(limits?.maxPositions);
+    $("auto-exposure-limit").textContent = percent(limits?.exposurePct);
+    $("auto-drawdown-limit").textContent = percent(limits?.drawdownPct);
+    $("auto-cash").textContent = money(snapshot?.cash);
+    $("auto-equity").textContent = money(snapshot?.equity);
+    $("auto-realized").textContent = money(snapshot?.realized);
+    $("auto-realized").className = snapshot?.realized < 0 ? "negative" : snapshot?.realized > 0 ? "positive" : "";
+    $("auto-fees").textContent = money(snapshot?.fees);
+    $("auto-drawdown").textContent = percent(snapshot?.drawdownPct);
+
+    const market = snapshot?.market;
+    renderTime("auto-market-time", market?.time);
+    $("auto-market-total").textContent = count(market?.total);
+    $("auto-market-eligible").textContent = count(market?.eligible);
+    $("auto-market-analyzed").textContent = count(market?.analyzed);
+    renderTable("auto-candidates", (snapshot?.candidates || []).map(candidate => [
+      candidate.symbol, percent(candidate.netPct), percent(candidate.costPct), count(candidate.validationTrades),
+      percent(candidate.validationNetPct), candidate.reason || (candidate.eligible ? "Spełnia warunki" : "Pominięta")
+    ]));
+    renderTable("auto-positions", (snapshot?.positions || []).map(position => [
+      position.symbol, date(position.openedAt), price(position.qty), price(position.entry), price(position.mark),
+      price(position.stop) + " / " + price(position.take), number(position.net)
+    ]));
+    renderTable("auto-trades", (snapshot?.trades || []).map(trade => [
+      trade.symbol, date(trade.closedAt), price(trade.entry), price(trade.exit),
+      number(trade.fees), number(trade.pnl), trade.reason
+    ]));
+
+    renderTime("auto-news-time", market?.newsTime);
+    const news = snapshot?.news || [];
+    const list = $("auto-news");
+    list.hidden = !news.length;
+    $("auto-news-empty").hidden = Boolean(news.length);
+    list.replaceChildren();
+    for (const article of news) {
+      const item = document.createElement("li");
+      const title = document.createElement("strong");
+      title.textContent = article.title;
+      const attribution = document.createElement("small");
+      attribution.textContent = article.source + " · " + date(article.time);
+      item.append(title, attribution);
+      list.append(item);
+    }
   }
 
   function draw(prices) {
@@ -439,8 +549,16 @@
     const demo = activeEnvironment === "bybit-demo";
     for (const environment of environments) {
       const selected = environment === activeEnvironment;
+      $(environment + "-tab").disabled = busy;
       $(environment + "-tab").classList.toggle("active", selected);
       $(environment + "-tab").setAttribute("aria-pressed", String(selected));
+    }
+    const auto = activeEnvironment === autoBook;
+    $("standard-dashboard").hidden = auto;
+    $("auto-panel").hidden = !auto;
+    if (auto) {
+      renderAuto(snapshot);
+      return;
     }
     $("market").value = activeMarket;
     $("market-label").textContent = paper ? "Rynek" : "Rynek ustawień";
@@ -478,7 +596,7 @@
       ? (marketPaper ? "Możesz pobrać aktualne notowanie, aby ręcznie zamknąć pozycję lub sprawdzić SL/TP. "
         : "Możesz ręcznie zamknąć pozycję lub wykonać krok dla SL/TP. ")
         + "Odblokowanie dotyczy wyłącznie tego rachunku Paper i pozostawia oba rynki wstrzymane."
-      : "Awaryjne zatrzymanie wstrzymuje Spot i Futures na obu rachunkach Paper oraz blokuje nowe wejścia.";
+      : "Awaryjne zatrzymanie wstrzymuje wszystkie rachunki Paper, w tym Auto Paper, oraz blokuje nowe wejścia.";
     $("price-source").textContent = marketPaper ? "Ostatnia transakcja · Bybit" : "Sztuczny kurs · lokalna symulacja";
     $("order-note").textContent = marketPaper
       ? "Symulacja kupuje po cenie ask i sprzedaje po cenie bid. Pobranie notowania może otworzyć pozycję przy zapisanym trybie automatycznym."
@@ -498,7 +616,8 @@
     marketSelections[environment] = market;
     render();
     if (ready()) refreshSnapshot(environment).catch(error => {
-      recordMessage(environment, market, errorMessage(error), true);
+      if (environment === autoBook) autoSnapshotError = errorMessage(error);
+      else recordMessage(environment, market, errorMessage(error), true);
     }).finally(() => { if (!closed) render(); });
   }
 
@@ -537,11 +656,15 @@
   $("long").addEventListener("click", () => command("open", [activeMarket, "long"], "Otwarto pozycję w symulacji Paper."));
   $("short").addEventListener("click", () => command("open", [activeMarket, "short"], "Otwarto pozycję Short w symulacji Paper."));
   $("close").addEventListener("click", () => command("close", [activeMarket], "Zamknięto pozycję w symulacji Paper."));
-  $("kill").addEventListener("click", () => command("kill", [], "Awaryjnie zatrzymano Spot i Futures na obu rachunkach Paper.", (_snapshot, environment) => {
+  $("kill").addEventListener("click", () => command("kill", [], "Awaryjnie zatrzymano wszystkie rachunki Paper.", (_snapshot, environment) => {
     snapshots.delete(paperBooks.find(book => book !== environment));
+    snapshots.delete(autoBook);
   }));
   $("arm").addEventListener("click", () => command("arm", [], "Odblokowano wybrany rachunek Paper. Rynki pozostają wstrzymane."));
   $("demo-refresh").addEventListener("click", refreshDemo);
+  $("auto-risk").addEventListener("change", () => autoCommand("autoConfigure", $("auto-risk").value));
+  $("auto-start").addEventListener("click", () => autoCommand("autoStart"));
+  $("auto-stop").addEventListener("click", () => autoCommand("autoStop"));
   for (const [id, offset] of [["history-prev", -1], ["history-next", 1]]) {
     $(id).addEventListener("click", () => {
       historyPages.set(key(activeEnvironment, activeMarket), Math.max(0, historyPage() + offset));
@@ -559,7 +682,9 @@
   });
 
   render();
-  if (!bridge || ["snapshot", "configure", "open", "close", "step", "run", "kill", "arm", "refreshDemo", "status", "onStatus"].some(method => typeof bridge[method] !== "function")) {
+  const methods = ["snapshot", "configure", "open", "close", "step", "run", "kill", "arm", "refreshDemo",
+    "status", "onStatus", "autoSnapshot", "autoConfigure", "autoStart", "autoStop"];
+  if (!bridge || methods.some(method => typeof bridge[method] !== "function")) {
     engineStatus = { state: "failed", message: "Brak bezpiecznego połączenia z silnikiem aplikacji. Uruchom panel przez aplikację Windows." };
     render();
     return;

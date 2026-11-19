@@ -2,7 +2,7 @@
   "name": "poloqp-trading-ai",
   "productName": "PoloqP Trading AI",
   "author": "PoloqP",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "PoloqP Trading AI for Windows",
   "main": "desktop/main.js",
@@ -15,6 +15,7 @@
     "check": "node scripts/check.js",
     "smoke:desktop": "node scripts/desktop-smoke.js",
     "smoke:market": "node scripts/desktop-smoke.js --market",
+    "smoke:auto": "node scripts/desktop-smoke.js --auto",
     "build:windows": "electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {

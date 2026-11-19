@@ -6,12 +6,14 @@ flowchart LR
   P --> M[Main: kontrola nadawcy IPC]
   M --> W[Osobny proces silnika]
   W --> R[Istniejący engine.js: strategie, ryzyko, PnL]
+  W --> X[Auto Paper: skaner, model i portfel]
   W --> S[SQLite: transakcja snapshot + audyt]
   S --> A[paper/state.sqlite]
   S --> Q[paper-market/state.sqlite]
+  S --> F[paper-auto/state.sqlite]
   S --> B[bybit-demo/state.sqlite]
   S --> C[live/state.sqlite]
-  W -->|Publiczne GET| T[Bybit BTCUSDT]
+  W -->|Publiczne GET| T[Bybit: katalog, notowania, świece i komunikaty]
   W -->|Tylko odczyt po kliknięciu| D[Bybit Global Demo]
 ```
 
@@ -23,7 +25,7 @@ flowchart LR
 Zamknięcie okna pozostawia main, ikonę zasobnika i proces silnika. Awaria procesu nie powoduje automatycznego restartu lub ponowienia żądań; stan błędu blokuje sterowanie. Restart aplikacji odtwarza dane przy zatrzymanych timerach. Broker koreluje odpowiedzi; timeout nie wysyła drugi raz tej samej operacji.
 
 ## Granice środowisk
-Identyfikatory `paper`, `paper-market`, `bybit-demo`, `live` są zamkniętym zbiorem. Polecenie zawsze wskazuje środowisko oraz, gdzie potrzebne, rynek `spot` lub `futures`. Osobne bazy zapisują konfiguracje każdego trybu. Stan symulatora pozostaje oddzielony od widoku odczytu rachunku demo.
+Identyfikatory `paper`, `paper-market`, `paper-auto`, `bybit-demo`, `live` są zamkniętym zbiorem. Pola poleceń zależą od środowiska i, gdzie potrzebne, rynku `spot` lub `futures`. Auto Paper ma cztery osobne metody. Każda w głównym procesie otrzymuje na stałe `paper-auto`. Osobne bazy zapisują konfiguracje każdego trybu. Stan symulatora pozostaje oddzielony od widoku odczytu rachunku Demo.
 
 `backend/bybit.js` dopuszcza stałe ścieżki GET. Publiczne notowania BTCUSDT z `api.bybit.com` są pobierane bez poświadczeń. Odczyt `api-demo.bybit.com` sprawdza przez `query-api`, że klucz ma uprawnienie `readOnly=1`, następnie odczytuje portfel Unified i aktywne pozycje liniowe BTCUSDT. Klucz pochodzi z Menedżera poświadczeń Windows i trafia do oddzielnego procesu silnika przez prywatny potok. Poświadczenia nie są zapisywane w SQLite ani przesyłane do panelu. Odpowiedź rachunku po walidacji jest trzymana w pamięci. [Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo) · [Uprawnienia klucza](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
 
@@ -34,8 +36,12 @@ Schemat SQLite v1: `metadata` z tożsamością środowiska, `snapshots` z pełny
 
 Mutacja działa na klonie stanu. `BEGIN IMMEDIATE` i kontrola oczekiwanej rewizji serializują zapis. Snapshot i zdarzenie audytu są zatwierdzane razem przy `synchronous=FULL`; dopiero po COMMIT nowy stan trafia do pamięci i odpowiedzi. Przy błędzie zachowujemy ostatni potwierdzony stan, zatrzymujemy automat i wymagamy sprawdzenia przed restartem. Pliki są lokalne, bez szyfrowania i nie chronią przed złośliwym procesem działającym z prawami tego samego użytkownika.
 
+## Auto Paper
+
+`backend/auto-paper.js` zarządza anulowalnym pobieraniem notowań i analizą. `auto-scan.js` ustala listę kandydatów i sprawdza ich koszty oraz komunikaty na podstawie publicznych odczytów GET. `auto-model.js` analizuje świece lokalnie. `auto-portfolio.js` rozlicza wirtualny portfel i odrzuca niespójny zapis. Model i ceny nie są zapisywane w bazie Auto Paper. Baza zachowuje historię ostatnich 250 zamknięć, łączne wyniki, otwarte pozycje, profil i próg ostatniej sesji ryzyka. Zlecenia wirtualne są zatwierdzane wyłącznie w kroku silnika. Zatrzymanie anuluje spóźnione odczyty. [Reguły i limity Auto Paper](AUTO-PAPER.md)
+
 ## Zakres rachunkowości i dalsze etapy
-Oba tryby Paper przyjmują przykładowe prowizje i jedną pozycję na rynek. Tryb z publicznymi cenami oblicza wykonanie na najlepszej cenie zakupu lub sprzedaży i sprawdza SL/TP po stronie potrzebnej do zamknięcia. Nie modeluje poślizgu, głębokości, funding ani likwidacji. Limit straty nadal dotyczy rachunku od początkowych 10 000 USDT. Kwoty używają liczb JS i dotychczasowego zaokrąglania.
+Paper i Paper z notowaniami przyjmują przykładowe prowizje i jedną pozycję na rynek. Symulacje z publicznymi cenami obliczają wykonanie na najlepszej cenie zakupu lub sprzedaży i sprawdzają SL/TP po stronie potrzebnej do zamknięcia. Pomijają poślizg, głębokość, funding i likwidację. Kwoty używają liczb JS.
 
 Kolejne etapy obejmują sprawdzenie odczytu z obsługiwanym rachunkiem Demo, backtest na historii rzeczywistych cen oraz pełne uzgodnienie wykonań i zleceń przed ewentualnym dodaniem zleceń demonstracyjnych. Rozszerzenie rachunkowości obejmie częściowe wykonania, funding i operacje w różnych walutach. Live wymaga odrębnej decyzji, implementacji i przeglądu.
 

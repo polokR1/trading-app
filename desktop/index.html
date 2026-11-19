@@ -18,11 +18,13 @@
     <nav class="mode-tabs" aria-label="Rachunki Paper i środowiska Bybit">
       <button id="paper-tab" type="button" class="active" aria-pressed="true">Paper · syntetyczny</button>
       <button id="paper-market-tab" type="button" aria-pressed="false">Paper · notowania Bybit</button>
+      <button id="paper-auto-tab" data-environment="paper-auto" type="button" aria-controls="auto-panel" aria-pressed="false">Auto Paper</button>
       <button id="bybit-demo-tab" type="button" aria-pressed="false">Bybit Demo</button>
       <button id="live-tab" type="button" aria-pressed="false">Live</button>
     </nav>
 
     <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
+    <div id="standard-dashboard">
     <section class="toolbar" aria-label="Środowisko, rynek i sterowanie">
       <div><h2 id="environment-heading">Paper · syntetyczny</h2><p id="market-states" class="muted hint">Wczytywanie stanu rynków…</p></div>
       <div class="market-controls">
@@ -132,7 +134,98 @@
       <div id="history-pagination" class="actions history-pagination" hidden><button id="history-prev" type="button" disabled>Nowsze</button><span id="history-page" class="muted"></span><button id="history-next" type="button" disabled>Starsze</button></div>
       <p id="history-note" class="muted footnote"></p>
     </section>
-    <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomiony Paper może pracować dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji rynek jest wstrzymany.</p></footer>
+    </div>
+
+    <section id="auto-panel" hidden aria-labelledby="auto-heading">
+      <div class="panel auto-controls">
+        <div>
+          <h2 id="auto-heading">Auto Paper</h2>
+          <p class="muted hint">Symulowany handel Spot z USDT na publicznych notowaniach Bybit. Lokalny model szuka zakupów z dodatnią prognozą po kosztach i sprawdza wyniki na danych historycznych.</p>
+        </div>
+        <div class="auto-actions">
+          <label for="auto-risk">Poziom ryzyka</label>
+          <select id="auto-risk" disabled>
+            <option value="low">Niskie</option>
+            <option value="medium">Średnie</option>
+            <option value="high">Wysokie</option>
+          </select>
+          <button id="auto-start" type="button" class="primary" disabled>Uruchom automat</button>
+          <button id="auto-stop" type="button" class="danger" disabled>Zatrzymaj</button>
+        </div>
+        <div class="auto-state">
+          <div role="status" aria-live="polite">
+            <p id="auto-status" class="connection-state" data-status="stopped">Oczekiwanie na stan automatu</p>
+            <p id="auto-message" class="muted hint"></p>
+          </div>
+          <p id="auto-error" class="action-status error" role="alert" hidden></p>
+        </div>
+        <dl class="data-pairs auto-pairs" aria-label="Limity wybranego poziomu ryzyka">
+          <div><dt>Budżet straty na pozycję</dt><dd id="auto-loss-budget">—</dd></div>
+          <div><dt>Limit liczby pozycji przy zakupie</dt><dd id="auto-position-limit">—</dd></div>
+          <div><dt>Limit zaangażowania przy zakupie</dt><dd id="auto-exposure-limit">—</dd></div>
+          <div><dt>Próg zatrzymania przy obsunięciu</dt><dd id="auto-drawdown-limit">—</dd></div>
+        </dl>
+        <p class="muted hint footnote">Budżet straty jest częścią wartości rachunku i opiera się na planowanym stopie. Przy skoku ceny strata może być większa. Po zatrzymaniu pozycje pozostają zapisane do wznowienia automatu.</p>
+      </div>
+
+      <section class="metrics auto-metrics" aria-label="Wynik rachunku Auto Paper">
+        <div><small>Dostępne środki</small><strong id="auto-cash">—</strong></div>
+        <div><small>Wartość rachunku*</small><strong id="auto-equity">—</strong></div>
+        <div><small>Zrealizowany wynik netto</small><strong id="auto-realized">—</strong></div>
+        <div><small>Naliczone prowizje</small><strong id="auto-fees">—</strong></div>
+        <div><small>Bieżące obsunięcie*</small><strong id="auto-drawdown">—</strong></div>
+      </section>
+
+      <section class="panel auto-section" aria-labelledby="auto-market-heading">
+        <h3 id="auto-market-heading">Skan rynku Bybit Spot</h3>
+        <dl class="data-pairs auto-pairs">
+          <div><dt>Czas notowań</dt><dd><time id="auto-market-time">—</time></dd></div>
+          <div><dt>Pary z USDT</dt><dd id="auto-market-total">—</dd></div>
+          <div><dt>Pary po filtrze rynku</dt><dd id="auto-market-eligible">—</dd></div>
+          <div><dt>Pary ocenione przez model</dt><dd id="auto-market-analyzed">—</dd></div>
+        </dl>
+        <p class="muted hint">Prognoza dotyczy około godziny. Szacowany koszt uwzględnia prowizje, różnicę cen kupna i sprzedaży oraz zapas na zmianę ceny.</p>
+        <p id="auto-candidates-empty" class="muted">Brak ocenionych par.</p>
+        <div class="table-wrap">
+          <table id="auto-candidates" aria-label="Ocena par" hidden>
+            <thead><tr><th scope="col">Para</th><th scope="col">Prognoza netto</th><th scope="col">Szac. koszt</th><th scope="col">Próby historyczne</th><th scope="col">Śr. wynik netto prób</th><th scope="col">Decyzja</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel auto-section" aria-labelledby="auto-positions-heading">
+        <h3 id="auto-positions-heading">Otwarte pozycje</h3>
+        <p id="auto-positions-empty" class="muted">Brak otwartych pozycji.</p>
+        <div class="table-wrap">
+          <table id="auto-positions" aria-labelledby="auto-positions-heading" hidden>
+            <thead><tr><th scope="col">Para</th><th scope="col">Czas otwarcia</th><th scope="col">Ilość</th><th scope="col">Wejście (USDT)</th><th scope="col">Cena sprzedaży (USDT)*</th><th scope="col">Stop / cel (USDT)</th><th scope="col">Wynik netto (USDT)*</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="muted hint footnote">* Wartość rachunku i szacowany wynik pozycji zależą od dostępności aktualnych cen sprzedaży. Wynik netto uwzględnia prowizje.</p>
+      </section>
+
+      <section class="panel auto-section" aria-labelledby="auto-trades-heading">
+        <h3 id="auto-trades-heading">Ostatnie zamknięte transakcje</h3>
+        <p id="auto-trades-empty" class="muted">Brak zamkniętych transakcji.</p>
+        <div class="table-wrap auto-history" role="region" aria-labelledby="auto-trades-heading" tabindex="0">
+          <table id="auto-trades" aria-labelledby="auto-trades-heading" hidden>
+            <thead><tr><th scope="col">Para</th><th scope="col">Czas zamknięcia</th><th scope="col">Wejście (USDT)</th><th scope="col">Wyjście (USDT)</th><th scope="col">Prowizje (USDT)</th><th scope="col">Wynik netto (USDT)</th><th scope="col">Powód</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel auto-section" aria-labelledby="auto-news-heading">
+        <h3 id="auto-news-heading">Oficjalne komunikaty Bybit</h3>
+        <p class="muted hint">Ostatni odczyt <time id="auto-news-time">—</time></p>
+        <p id="auto-news-empty" class="muted">Brak pobranych komunikatów.</p>
+        <ul id="auto-news" class="auto-news" hidden></ul>
+      </section>
+    </section>
+
+    <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomione symulacje mogą pracować dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji symulacje są wstrzymane.</p></footer>
   </main>
 </body>
 </html>

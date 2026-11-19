@@ -2,6 +2,8 @@
 
 const engine = require("../engine");
 const { performance } = require("node:perf_hooks");
+const { AutoPaper } = require("./auto-paper");
+const { ENVIRONMENT: AUTO_PAPER } = require("./auto-portfolio");
 const { Store } = require("./store");
 const { RequestSlot } = require("./request-slot");
 const schema = require("./validation");
@@ -13,6 +15,7 @@ const QUOTE_INTERVAL_MS = 5000;
 const QUOTE_MAX_AGE_MS = 15000;
 const MAX_FUTURE_MS = 2000;
 const DEMO_INTERVAL_MS = 5000;
+const AUTO_COMMANDS = ["autoSnapshot", "autoConfigure", "autoStart", "autoStop"];
 const forMarkets = make => Object.fromEntries(schema.MARKETS.map(market => [market, make(market)]));
 const stopped = () => forMarkets(() => false);
 const stoppedBooks = () => Object.fromEntries(schema.PAPER_ENVIRONMENTS.map(book => [book, stopped()]));
@@ -87,6 +90,7 @@ class TradingService {
         this.states[environment] = loaded.snapshot;
         this.revisions[environment] = loaded.revision;
       }
+      this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow });
     } catch (cause) {
       this.close();
       cause.fatal = true;
@@ -163,6 +167,7 @@ class TradingService {
   stopAll() {
     for (const book of schema.PAPER_ENVIRONMENTS) this.stopBook(book);
     this.demoSlot.cancel();
+    this.autoPaper?.stop();
   }
 
   advance(next, market, quote) {
@@ -238,6 +243,7 @@ class TradingService {
   }
 
   dispatch(command) {
+    if (AUTO_COMMANDS.includes(command?.type)) return this.dispatchAuto(command);
     schema.command(command);
     const { type, environment, market } = command;
     if (type === "snapshot") return this.snapshot(environment);
@@ -246,6 +252,7 @@ class TradingService {
     if (type !== "configure") adapters.requirePaper(environment);
     if (type === "kill") {
       for (const book of schema.PAPER_ENVIRONMENTS) this.stopBook(book);
+      this.autoPaper.emergencyStop();
       for (const book of schema.PAPER_ENVIRONMENTS) this.commit(book, { ...this.states[book], halted: true }, { type });
       return this.snapshot(environment);
     }
@@ -297,8 +304,25 @@ class TradingService {
     return this.snapshot(environment);
   }
 
+  dispatchAuto(command) {
+    const { type, environment } = command;
+    const keys = type === "autoConfigure" ? ["type", "environment", "risk"] : ["type", "environment"];
+    if (environment !== AUTO_PAPER || Reflect.ownKeys(command).length !== keys.length
+        || !keys.every(key => Object.hasOwn(command, key))) {
+      throw error("VALIDATION_ERROR", "Nieprawidłowa operacja Auto Paper.");
+    }
+    if (type === "autoSnapshot") return this.autoPaper.snapshot();
+    if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+    switch (type) {
+      case "autoConfigure": return this.autoPaper.configure(command.risk);
+      case "autoStart": return this.autoPaper.start();
+      case "autoStop": return this.autoPaper.stop();
+    }
+  }
+
   tick() {
     if (this.fault || this.closed) return;
+    this.autoPaper.tick();
     const demo = this.demoSlot.take();
     if (demo) {
       if (demo.ok && recent(demo.value?.time, this.now(), 30000)) {
@@ -325,6 +349,7 @@ class TradingService {
     if (this.closed) return;
     this.closed = true;
     this.stopAll();
+    this.autoPaper?.close();
     for (const store of Object.values(this.stores)) store.close();
   }
 }

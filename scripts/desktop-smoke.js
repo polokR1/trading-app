@@ -8,7 +8,11 @@ if (!process.versions.electron) {
   const root = path.join(__dirname, "..");
   fs.mkdirSync(path.join(root, ".runtime"), { recursive: true });
   const scratch = fs.mkdtempSync(path.join(root, ".runtime", "desktop-smoke-"));
-  const environment = { ...process.env, POLOQP_SMOKE_DIRECTORY: scratch, POLOQP_SMOKE_MARKET_DATA: process.argv.includes("--market") ? "1" : "0" };
+  const environment = {
+    ...process.env, POLOQP_SMOKE_DIRECTORY: scratch,
+    POLOQP_SMOKE_MARKET_DATA: process.argv.includes("--market") ? "1" : "0",
+    POLOQP_SMOKE_AUTO_DATA: process.argv.includes("--auto") ? "1" : "0"
+  };
   delete environment.ELECTRON_RUN_AS_NODE;
   const child = spawn(require("electron"), [__filename], { env: environment, windowsHide: true, stdio: "inherit" });
   const timeout = setTimeout(() => child.kill(), 65000);
@@ -51,6 +55,11 @@ if (!process.versions.electron) {
   }
   async function snapshot(window, environment = "paper") {
     const reply = await page(window, `window.poloqp.snapshot(${JSON.stringify(environment)})`);
+    assert.equal(reply.ok, true, JSON.stringify(reply));
+    return reply.snapshot;
+  }
+  async function autoSnapshot(window) {
+    const reply = await page(window, "window.poloqp.autoSnapshot()");
     assert.equal(reply.ok, true, JSON.stringify(reply));
     return reply.snapshot;
   }
@@ -107,6 +116,53 @@ if (!process.versions.electron) {
     await until(window, `document.getElementById('paper-tab').getAttribute('aria-pressed') === 'true'`, "synthetic Paper selected");
     return evidence;
   }
+  async function exerciseAuto(window, online) {
+    await page(window, "document.getElementById('paper-auto-tab').click()");
+    await until(window, "!document.getElementById('auto-panel').hidden && !document.getElementById('auto-start').disabled", "Auto Paper loaded");
+    const initial = await autoSnapshot(window);
+    assert.equal(initial.environment, "paper-auto");
+    assert.equal(initial.cash, 10_000);
+    assert.equal(initial.running, false);
+    await page(window, "const autoRisk = document.getElementById('auto-risk'); autoRisk.value = 'high'; autoRisk.dispatchEvent(new Event('change'));");
+    await until(window, "document.getElementById('auto-risk').value === 'high' && !document.getElementById('auto-start').disabled", "Auto Paper risk changed");
+    assert.equal((await autoSnapshot(window)).risk, "high");
+    let evidence = null;
+    if (online) {
+      await page(window, "document.getElementById('auto-start').click()");
+      await until(window, "document.getElementById('auto-status').dataset.status === 'running'", "real Bybit prices, candles and announcements", 24000);
+      const active = await autoSnapshot(window);
+      assert.ok(active.running);
+      assert.ok(active.market.total > 20 && active.market.eligible > 0 && active.market.analyzed > 0);
+      assert.ok(Date.now() - active.market.time < 15000);
+      assert.ok(active.market.newsTime && active.news.length > 0);
+      assert.ok(active.candidates.some(item => Number.isFinite(item.netPct)));
+      evidence = {
+        market: active.market, headlines: active.news.length, candidates: active.candidates,
+        positions: active.positions, trades: active.trades
+      };
+      await capture(window, "desktop-auto-smoke.png");
+      window.close();
+      assert.equal(window.isVisible(), false);
+      const deadline = Date.now() + 16000;
+      do {
+        const next = await runtime.client.command({ type: "autoSnapshot", environment: "paper-auto" });
+        assert.equal(next.ok, true);
+        if (next.snapshot.market.time > active.market.time) evidence.backgroundQuote = next.snapshot.market.time;
+        if (!evidence.backgroundQuote) await wait(150);
+      } while (!evidence.backgroundQuote && Date.now() < deadline);
+      assert.ok(evidence.backgroundQuote, "Auto Paper refreshes public quotes with the dashboard hidden");
+      runtime.tray.emit("double-click");
+      await until(window, "!document.getElementById('auto-stop').disabled", "Auto Paper controls restored");
+      await page(window, "document.getElementById('auto-stop').click()");
+      await until(window, "document.getElementById('auto-status').dataset.status === 'stopped'", "Auto Paper paused");
+      const paused = await autoSnapshot(window);
+      assert.equal(paused.running, false);
+      assert.equal(paused.market.time, null);
+    }
+    await page(window, "document.getElementById('paper-tab').click()");
+    await until(window, "document.getElementById('auto-panel').hidden", "Returned to legacy Paper");
+    return evidence;
+  }
   app.whenReady().then(async () => {
     runtime = new DesktopRuntime(process.env.POLOQP_SMOKE_DIRECTORY);
     const tray = runtime.createTray(() => {});
@@ -123,7 +179,8 @@ if (!process.versions.electron) {
     assert.equal(isolation.process, "undefined");
     assert.equal(isolation.Buffer, "undefined");
     assert.equal(isolation.frozen, true);
-    assert.deepEqual(isolation.methods, ["arm", "close", "configure", "kill", "onStatus", "open", "refreshDemo", "run", "snapshot", "status", "step"]);
+    assert.deepEqual(isolation.methods, ["arm", "autoConfigure", "autoSnapshot", "autoStart", "autoStop",
+      "close", "configure", "kill", "onStatus", "open", "refreshDemo", "run", "snapshot", "status", "step"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);
@@ -139,6 +196,7 @@ if (!process.versions.electron) {
     assert.equal(unusedMarket.accounts.spot, null);
     assert.equal(unusedMarket.feed.spot.status, "idle");
     const marketEvidence = process.env.POLOQP_SMOKE_MARKET_DATA === "1" ? await exerciseMarkets(window) : null;
+    const autoEvidence = await exerciseAuto(window, process.env.POLOQP_SMOKE_AUTO_DATA === "1");
     const otherWindow = new BrowserWindow(windowOptions(runtime.session));
     restrictWindow(otherWindow);
     await otherWindow.loadURL(pageURL);
@@ -195,6 +253,9 @@ if (!process.versions.electron) {
     await page(window, `document.getElementById('kill').click()`);
     await until(window, `!document.getElementById('arm').disabled`, "Paper emergency halt displayed");
     assert.equal((await snapshot(window)).halted, true);
+    const haltedAuto = await autoSnapshot(window);
+    assert.equal(haltedAuto.status, "halted");
+    assert.equal(haltedAuto.running, false);
     await runtime.quit();
     assert.equal(tray.isDestroyed(), true);
     runtime = new DesktopRuntime(process.env.POLOQP_SMOKE_DIRECTORY);
@@ -209,6 +270,10 @@ if (!process.versions.electron) {
     assert.equal(restored.accounts.spot.trades.length, 1);
     assert.equal(restored.halted, true);
     assert.equal(restored.running.spot, false);
+    const restoredAuto = await autoSnapshot(reopened);
+    assert.equal(restoredAuto.risk, "high");
+    assert.equal(restoredAuto.running, false);
+    assert.equal(restoredAuto.status, "halted");
     if (marketEvidence) {
       const resumedMarket = await snapshot(reopened, "paper-market");
       for (const market of ["spot", "futures"]) {
@@ -246,9 +311,10 @@ if (!process.versions.electron) {
     assert.equal((await page(stopped, `window.poloqp.open('paper','spot','long')`)).ok, false);
     await until(stopped, `document.getElementById('engine-badge').textContent==='Silnik niedostępny' && document.getElementById('long').disabled && document.getElementById('run').disabled && document.getElementById('settings-fields').disabled`, "Engine crash visibly blocks UI");
     await runtime.quit();
-    const message = "PASS Electron: isolated renderer, sender validation, blocked renderer networking, isolated Paper and Demo, UI orders and halt, persisted position, tray, stopped restart and engine crash blocking.";
-    fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: true, message, marketEvidence }, null, 2));
+    const message = "PASS Electron: sender and renderer isolation, Paper and Auto controls, separate Demo, persisted data, emergency halt, tray, stopped restart and engine failure.";
+    fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: true, message, marketEvidence, autoEvidence }, null, 2));
     if (marketEvidence) console.log(JSON.stringify(marketEvidence));
+    if (autoEvidence) console.log(JSON.stringify(autoEvidence));
     app.exit(0);
   }).catch(async error => {
     fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: false, message: error.stack }));

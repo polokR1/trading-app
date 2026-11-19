@@ -14,6 +14,10 @@ if (process.isMainFrame) {
     kill: environment => invoke("kill", environment),
     arm: environment => invoke("arm", environment),
     refreshDemo: environment => invoke("refreshDemo", environment),
+    autoSnapshot: () => invoke("autoSnapshot"),
+    autoConfigure: risk => invoke("autoConfigure", risk),
+    autoStart: () => invoke("autoStart"),
+    autoStop: () => invoke("autoStop"),
     status: () => invoke("status"),
     onStatus: callback => {
       if (typeof callback !== "function") throw new TypeError("Wymagana funkcja.");

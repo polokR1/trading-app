@@ -3,11 +3,17 @@
 const { createHmac } = require("node:crypto");
 
 const SYMBOL = "BTCUSDT";
-const PUBLIC_TICKERS = "https://api.bybit.com/v5/market/tickers";
+const PUBLIC_ORIGIN = "https://api.bybit.com";
+const PUBLIC_TICKERS = `${PUBLIC_ORIGIN}/v5/market/tickers`;
 const DEMO_ORIGIN = "https://api-demo.bybit.com";
 const RECV_WINDOW = "5000";
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_BTC_PRICE = 10_000_000;
+const USDT_SYMBOL = /^[A-Z0-9]{1,32}USDT$/;
+const CANDLE_MINUTES = 15;
+const CANDLE_MS = CANDLE_MINUTES * 60_000;
+const CANDLE_LIMIT = 400;
+const NEWS_LIMIT = 20;
 const RATE_LIMIT_CODES = new Set([429, 10006, 10018]);
 const AUTH_CODES = new Set([-2015, -1, 10002, 10003, 10004, 10005, 10007, 10010, 33004]);
 const ERROR_MESSAGES = {
@@ -47,6 +53,76 @@ function btcPrice(value) {
   const price = Number(decimal(value));
   requireResponse(Number.isFinite(price) && price > 0 && price <= MAX_BTC_PRICE);
   return price;
+}
+
+function spotNumber(value) {
+  return typeof value === "string" && value.length <= 64 && /^\d+(?:\.\d+)?$/.test(value) ? Number(value) : NaN;
+}
+
+function spotList(result) {
+  requireResponse(result.category === "spot" && Array.isArray(result.list));
+  return result.list;
+}
+
+function uniqueUsdtRows(rows) {
+  const symbols = new Map();
+  for (const row of rows) {
+    const { symbol } = row ?? {};
+    if (typeof symbol !== "string" || !USDT_SYMBOL.test(symbol)) continue;
+    symbols.set(symbol, symbols.has(symbol) ? null : row);
+  }
+  return [...symbols.values()].filter(row => row !== null);
+}
+
+function completedCandles(list, time) {
+  requireResponse(list.length <= CANDLE_LIMIT);
+  const candles = [];
+  const startTimes = new Set();
+  for (const row of list) {
+    requireResponse(Array.isArray(row) && row.length === 7 && typeof row[0] === "string" && /^\d{1,16}$/.test(row[0]));
+    const start = Number(row[0]);
+    requireResponse(validTimestamp(start) && start % CANDLE_MS === 0 && !startTimes.has(start) && start <= time);
+    startTimes.add(start);
+    if (time - start < CANDLE_MS) continue;
+
+    const open = spotNumber(row[1]);
+    const high = spotNumber(row[2]);
+    const low = spotNumber(row[3]);
+    const close = spotNumber(row[4]);
+    const turnover = spotNumber(row[6]);
+    requireResponse(low > 0 && low <= Math.min(open, close) && high >= Math.max(open, close) && turnover >= 0);
+    candles.push({ time: start, open, high, low, close, turnover });
+  }
+  return candles.sort((a, b) => a.time - b.time);
+}
+
+function headlineText(value, maxLength) {
+  if (typeof value !== "string") return "";
+  return value.slice(0, maxLength * 2)
+    .replace(/&amp;/gi, "&")
+    .replace(/<[^<>]{0,200}>/gu, " ")
+    .replace(/[<>]/gu, "")
+    .replace(/\s+/gu, " ")
+    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .trim()
+    .slice(0, maxLength);
+}
+
+function headlines(list, time) {
+  requireResponse(Array.isArray(list) && list.length <= NEWS_LIMIT);
+  const news = [];
+  for (const row of list) {
+    const title = headlineText(row?.title, 220);
+    const publishedAt = row?.publishTime;
+    if (!title || !validTimestamp(publishedAt) || publishedAt > time) continue;
+
+    const key = row.type?.key;
+    const type = typeof key === "string" && /^[A-Za-z0-9_-]{1,48}$/.test(key) ? key.toLowerCase() : "";
+    const rawTags = Array.isArray(row.tags) ? row.tags.slice(0, 12) : [];
+    const tags = [...new Set(rawTags.map(tag => headlineText(tag, 40)).filter(Boolean))];
+    news.push({ source: "Bybit", title, time: publishedAt, type, tags });
+  }
+  return news.sort((a, b) => b.time - a.time);
 }
 
 function demoWallet(result) {
@@ -137,6 +213,47 @@ class BybitClient {
     return { price, bid, ask, time };
   }
 
+  async spotTickers({ signal } = {}) {
+    const { result, time } = await this.#get(`${PUBLIC_TICKERS}?category=spot`, signal);
+    const tickers = [];
+    for (const row of uniqueUsdtRows(spotList(result))) {
+      const bid = spotNumber(row.bid1Price);
+      const ask = spotNumber(row.ask1Price);
+      const price = spotNumber(row.lastPrice);
+      const turnover = spotNumber(row.turnover24h);
+      if (bid > 0 && ask >= bid && price > 0 && turnover >= 0) {
+        tickers.push({ symbol: row.symbol, bid, ask, price, turnover });
+      }
+    }
+    return { time, tickers };
+  }
+
+  async spotInstruments({ signal } = {}) {
+    const { result, time } = await this.#get(`${PUBLIC_ORIGIN}/v5/market/instruments-info?category=spot`, signal);
+    requireResponse(result.nextPageCursor === undefined || result.nextPageCursor === "");
+    const instruments = [];
+    for (const row of uniqueUsdtRows(spotList(result))) {
+      const { symbol, baseCoin: base, quoteCoin: quote, status } = row;
+      if (status === "Trading" && quote === "USDT" && typeof base === "string" && symbol === base + quote) {
+        instruments.push({ symbol, base, quote });
+      }
+    }
+    return { time, instruments };
+  }
+
+  async spotCandles(symbol, { signal } = {}) {
+    if (typeof symbol !== "string" || !USDT_SYMBOL.test(symbol)) throw new BybitError("VALIDATION_ERROR");
+    const url = `${PUBLIC_ORIGIN}/v5/market/kline?category=spot&symbol=${symbol}&interval=${CANDLE_MINUTES}&limit=${CANDLE_LIMIT}`;
+    const { result, time } = await this.#get(url, signal);
+    requireResponse(result.symbol === symbol);
+    return { time, candles: completedCandles(spotList(result), time) };
+  }
+
+  async spotNews({ signal } = {}) {
+    const { result, time } = await this.#get(`${PUBLIC_ORIGIN}/v5/announcements/index?locale=en-US&limit=${NEWS_LIMIT}`, signal);
+    return { time, news: headlines(result.list, time) };
+  }
+
   async demoAccount(credentials, { signal } = {}) {
     const { key, secret } = credentials ?? {};
     if (!validCredential(key) || !validCredential(secret)) throw new BybitError("DEMO_AUTH");
@@ -220,4 +337,4 @@ class BybitClient {
   }
 }
 
-module.exports = { BybitClient };
+module.exports = { BybitClient, USDT_SYMBOL };

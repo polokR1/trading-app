@@ -1,8 +1,8 @@
-# PoloqP Trading AI na Windows · 0.4.0
+# PoloqP Trading AI na Windows · 0.5.0
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.4.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.5.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
 
 Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają z tego samego katalogu danych Paper opisanego niżej.
 
@@ -30,6 +30,10 @@ Starsze notowanie pozostaje widoczne z oznaczeniem. Do wykonania lokalnego zlece
 
 Oba tryby mają oddzielne konta Spot i Futures po 10 000 wirtualnych USDT oraz własne limity i historię. W trybie z notowaniami prowizje nadal są przykładowe. Egzekucja zakłada wypełnienie po wyświetlanym bid lub ask. Model pomija głębokość arkusza, poślizg, rzeczywiste opłaty finansowania (funding) i likwidację. [Publiczne notowania Bybit V5](https://bybit-exchange.github.io/docs/v5/market/tickers)
 
+## Auto Paper
+
+Otwórz **Auto Paper**, wybierz poziom ryzyka i kliknij **Uruchom automat**. Skaner i lokalny model na bieżąco przetwarzają publiczne dane Spot USDT z Bybit. Przycisk **Zatrzymaj** wstrzymuje też symulowane wyjścia z pozycji. Do odczytów nie potrzeba klucza. [Strategia, prowizje, limity i zachowanie po wstrzymaniu](AUTO-PAPER.md)
+
 ## Odczyt rachunku Bybit Demo
 
 Odczyt wymaga klucza HMAC na osobnym rachunku **Bybit Global Demo Trading** i uprawnień **tylko do odczytu**. Korzystaj z tej funkcji, jeśli Bybit udostępnia ją Twojemu rachunkowi. Klucze Live, Testnet i kont innych regionalnych usług nie są przeznaczone do tej integracji. [Dokumentacja Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo)
@@ -45,17 +49,18 @@ Zmiana zakładki nie przełącza działającego procesu Paper na rachunek giełd
 ## Automat i zatrzymanie
 Po uruchomieniu aplikacji odświeżanie i symulowane transakcje automatyczne są wstrzymane, nawet jeśli zapisano preferencję automatycznych zleceń. Zapisz ustawienia i uruchom wybrany rynek. Każdy krok to jedna obserwacja ceny. Czas wyłączenia i uśpienia komputera nie jest uzupełniany zaległymi krokami.
 
-Awaryjne zatrzymanie z dowolnego panelu Paper zatrzymuje oba tryby i blokuje nowe wejścia. Blokady przetrwają restart. Można nadal ręcznie zamknąć pozycję albo wykonać krok obsługujący SL/TP. Tryb z notowaniami wymaga wówczas świeżej ceny. Ręczne odblokowanie dotyczy tylko wybranego trybu i nie uruchamia automatu. Blokada wynikająca z limitu straty lub obsunięcia pozostaje aktywna.
+Awaryjne zatrzymanie w zakładkach Paper zatrzymuje wszystkie trzy symulacje i blokuje nowe wejścia. Blokady przetrwają restart. W Paper i Paper z notowaniami można następnie ręcznie zamknąć pozycję albo wykonać krok obsługujący SL/TP. Tryb z notowaniami wymaga świeżej ceny. Ręczne odblokowanie dotyczy wybranego rachunku. W Auto Paper osobny przycisk **Wznów po zatrzymaniu** ponownie włącza pracę automatu.
 
 Zamknięcie okna pozostawia program w zasobniku Windows. Działające timery Paper kontynuują pracę. Menu ikony umożliwia ponowne otwarcie okna oraz zakończenie programu. Zakończenie zatrzymuje silnik. To proces aplikacji użytkownika, nie usługa Windows: nie działa po wylogowaniu, wyłączeniu ani w czasie uśpienia. Autostart nie jest instalowany.
 
 ## Dane i odzyskiwanie
-Domyślnie dane są pod `%APPDATA%\PoloqP Trading AI\trading-state`. Aktualizacja zachowuje dotychczasowe dane Paper i tworzy osobną bazę dla notowań. Istniejący folder może wyświetlać wcześniejszą pisownię nazwy w Eksploratorze Windows.
+Domyślnie dane są pod `%APPDATA%\PoloqP Trading AI\trading-state`. Aktualizacja zachowuje dotychczasowe dane Paper i tworzy osobną bazę dla Auto Paper. Istniejący folder może wyświetlać wcześniejszą pisownię nazwy w Eksploratorze Windows.
 
 ```text
 trading-state/
   paper/state.sqlite
   paper-market/state.sqlite
+  paper-auto/state.sqlite
   bybit-demo/state.sqlite
   live/state.sqlite
 ```
@@ -74,9 +79,10 @@ npm run check
 npm test
 npm run smoke:desktop
 npm run smoke:market
+npm run smoke:auto
 npm audit --audit-level=high
 ```
 
-Node 22 oznacza `node:sqlite` jako eksperymentalne i może wypisać ostrzeżenie. Oba testy uruchomieniowe wymagają graficznego Windows i używają tymczasowych baz. `smoke:market` wykonuje dodatkowo publiczne odczyty Bybit i symulowane transakcje Spot i Futures.
+Node 22 oznacza `node:sqlite` jako eksperymentalne i może wypisać ostrzeżenie. Testy uruchomieniowe wymagają środowiska graficznego i używają tymczasowych baz. `smoke:market` sprawdza publiczne notowania i symulowane transakcje Spot i Futures. `smoke:auto` sprawdza skanowanie par, świece, komunikaty oraz uruchomienie i zatrzymanie Auto Paper.
 
 Prototyp przeglądarkowy nadal działa przez otwarcie głównego `index.html`; jego sesja pozostaje ulotna i niezależna od baz wersji Windows.

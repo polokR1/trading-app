@@ -1,8 +1,10 @@
-# PoloqP Trading AI · Windows 0.4.0
+# PoloqP Trading AI · Windows 0.5.0
 
-Paper pozwala symulować Spot i kontrakty USDT na syntetycznych cenach lub na publicznych notowaniach BTCUSDT z Bybit Global. Każdy tryb Paper ma własne saldo, ustawienia i historię. Bybit Demo wyświetla saldo i pozycje z obsługiwanego rachunku po skonfigurowaniu klucza do odczytu w Windows. Wykonanie zleceń na giełdzie pozostaje wyłączone.
+Wybierz **Auto Paper**, ustaw ryzyko i kliknij **Uruchom automat**. Aplikacja skanuje aktywne pary Spot rozliczane w USDT z Bybit Global. Na najpłynniejszych parach ocenia przewagę po kosztach przy użyciu lokalnego modelu uczonego na świecach. Symulacja używa prawdziwych publicznych notowań i osobnego salda wirtualnego. [Zasady Auto Paper](docs/AUTO-PAPER.md)
 
-Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.4.0.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
+Pozostałe zakładki Paper obsługują dane syntetyczne oraz publiczne notowania BTCUSDT Spot i Futures. Bybit Demo udostępnia ręczny odczyt rachunku po skonfigurowaniu klucza do odczytu w Windows. Zlecenia giełdowe pozostają zablokowane.
+
+Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.5.0.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
 
 Do pracy ze źródłami potrzebujesz Node.js >=22.13:
 
@@ -15,6 +17,7 @@ Zamknięcie okna przenosi aplikację do zasobnika. Zakończenie programu jest do
 
 - [Obsługa Windows, lokalizacja danych i odzyskiwanie](docs/WINDOWS.md)
 - [Architektura, izolacja i ograniczenia](docs/ARCHITECTURE.md)
+- [Weryfikacja 0.5.0](docs/VERIFICATION-0.5.0.md)
 - [Projekt etapu](docs/superpowers/specs/2026-11-19-windows-foundation-design.md)
 
 ```powershell
@@ -22,9 +25,10 @@ npm run check
 npm test
 npm run smoke:desktop
 npm run smoke:market
+npm run smoke:auto
 ```
 
-Ostatnia komenda sprawdza w Windows oba rynki na rzeczywistych, publicznych notowaniach. Używa odrębnych, tymczasowych rachunków Paper.
+Sprawdzenia `smoke:market` i `smoke:auto` używają rzeczywistych publicznych danych Bybit i tymczasowych rachunków Paper.
 
 ## Zachowany prototyp przeglądarkowy v0.2
 

@@ -60,6 +60,25 @@ test("Bybit Demo and Live have independent configurations and no executable acco
   assert.equal(service.dispatch({type:"snapshot",environment:"bybit-demo"}).revision,demo.revision);
 });
 
+test("automatic Paper commands cannot route to other accounts and emergency halt persists", t => {
+  const f = setup(t);
+  const auto = (type, fields = {}) => ({ type, environment: "paper-auto", ...fields });
+  assert.throws(() => f.service.dispatch(auto("autoConfigure", { risk: "high", secret: "invalid field" })), { code: "VALIDATION_ERROR" });
+  assert.throws(() => f.service.dispatch(auto("autoStart", { environment: "live" })), { code: "VALIDATION_ERROR" });
+  assert.throws(() => f.service.dispatch(command("open", { environment: "paper-auto", side: "long" })), { code: "VALIDATION_ERROR" });
+  f.service.dispatch(auto("autoConfigure", { risk: "high" }));
+  assert.equal(f.service.dispatch(auto("autoStart")).running, true);
+  f.service.dispatch({ type: "kill", environment: "paper" });
+  assert.equal(f.service.dispatch(auto("autoSnapshot")).running, false);
+  f.restart();
+  const halted = f.service.dispatch(auto("autoSnapshot"));
+  assert.equal(halted.status, "halted");
+  assert.equal(halted.risk, "high");
+  assert.equal(halted.cash, 10_000);
+  assert.equal(f.service.dispatch(auto("autoStart")).running, true);
+  assert.equal(snapshot(f.service).halted, true);
+});
+
 test("risk halt survives restart and still permits stop-loss exits without new entries", t => {
   const f=setup(t);
   f.service.dispatch(command("configure", {market:"futures",patch:{risk:"high",size:100000,leverage:5,sessionLossPct:1}}));
