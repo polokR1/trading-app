@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>PoloQP Trading AI · Windows</title>
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="desktop.css">
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <header>
+    <div><small>PoloQP · Windows</small><h1>Trading AI</h1><p class="muted">Strategie, symulacja i kontrola ryzyka</p></div>
+    <span id="engine-badge" class="badge">Uruchamianie silnika</span>
+  </header>
+  <main>
+    <nav class="mode-tabs" aria-label="Środowisko handlu">
+      <button id="paper-tab" type="button" class="active" aria-pressed="true">Paper <small>Symulacja lokalna</small></button>
+      <button id="bybit-demo-tab" type="button" aria-pressed="false">Bybit Demo <small>Wykonanie wyłączone</small></button>
+      <button id="live-tab" type="button" aria-pressed="false">Live <small>Wykonanie wyłączone</small></button>
+    </nav>
+
+    <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
+    <section class="toolbar" aria-label="Środowisko, rynek i sterowanie">
+      <div><h2 id="environment-heading">Paper · symulacja lokalna</h2><p id="market-states" class="muted hint">Wczytywanie stanu rynków…</p></div>
+      <div class="market-controls">
+        <label>Rynek <select id="market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
+        <div class="actions"><button id="step" type="button" disabled>Następny krok</button><button id="run" type="button" class="primary" disabled>Uruchom rynek</button></div>
+      </div>
+    </section>
+    <p id="environment-notice" class="environment-notice">Paper używa sztucznych cen i lokalnych transakcji. Nie jest połączony z giełdą.</p>
+
+    <section id="safety-panel" class="safety-panel" aria-label="Zatrzymanie awaryjne Paper">
+      <div><strong id="safety-heading">Nowe wejścia są dostępne</strong><p id="safety-detail" class="muted hint">Stan blokady zostanie odczytany z silnika.</p></div>
+      <div class="actions"><button id="kill" type="button" class="danger" disabled>Zatrzymaj awaryjnie Paper</button><button id="arm" type="button" disabled>Wyłącz blokadę awaryjną</button></div>
+    </section>
+
+    <section id="metrics" class="metrics" aria-label="Wynik symulowanego rachunku">
+      <div><small>Saldo dostępne</small><strong id="cash">—</strong></div>
+      <div><small>Wartość konta</small><strong id="equity">—</strong></div>
+      <div><small>Zrealizowany P&amp;L netto</small><strong id="realized">—</strong></div>
+      <div><small>Niezrealizowany P&amp;L netto*</small><strong id="unrealized">—</strong></div>
+      <div><small>Naliczone prowizje</small><strong id="fees">—</strong></div>
+      <div><small>Bieżące obsunięcie</small><strong id="drawdown">—</strong></div>
+    </section>
+
+    <div class="grid dashboard-grid">
+      <div>
+        <section id="paper-data" class="panel chart" aria-labelledby="price-heading">
+          <div class="panel-head"><div><small>Sztuczny kurs · lokalna symulacja</small><h2 id="price-heading">BTC / USDT</h2></div><strong id="price">—</strong></div>
+          <canvas id="chart" role="img" aria-label="Wykres sztucznej ceny BTC"></canvas>
+          <p id="tick" class="muted">Oczekiwanie na dane.</p>
+          <h3>Otwarta pozycja</h3><p id="position">Wczytywanie pozycji…</p>
+          <h3>Ocena ryzyka silnika</h3><div id="risk-report" class="risk-report" role="status">Wczytywanie oceny ryzyka…</div>
+        </section>
+        <section id="exchange-data" class="panel locked" hidden aria-labelledby="exchange-heading">
+          <span class="lock-icon" aria-hidden="true">🔒</span>
+          <div><h2 id="exchange-heading">Wykonanie zleceń wyłączone</h2><p id="exchange-reason"></p><p>Nie pobieramy kursów, salda ani pozycji z giełdy. To środowisko nie ma lokalnego, fikcyjnego rachunku.</p><p class="muted">Możesz zapisać oddzielne ustawienia Spot i Futures. Sam zapis nie uruchamia handlu.</p><p class="muted">Ta wersja nie przyjmuje kluczy API ani danych logowania.</p></div>
+        </section>
+      </div>
+      <section class="panel settings-panel" aria-labelledby="settings-heading">
+        <div class="panel-head"><h2 id="settings-heading">Strategia i limity</h2><span id="config-state" class="config-state">Wczytywanie</span></div>
+        <form id="settings-form">
+          <fieldset id="settings-fields" disabled>
+            <legend class="visually-hidden">Ustawienia wybranego środowiska i rynku</legend>
+            <div class="fields">
+              <label>Strategia <select id="strategy"><option value="trend">Trend · średnie 5 / 12</option><option value="breakout">Wybicie · 8 kroków</option></select></label>
+              <label>Ryzyko na pozycję <select id="risk"><option value="low">Niskie · 0,5%</option><option value="medium">Średnie · 1%</option><option value="high">Wysokie · 2%</option></select></label>
+              <label>Żądana wartość w USDT <input id="size" type="number" min="1" max="100000000" step="0.01" required value="1000"></label>
+              <label id="leverage-field" hidden>Dźwignia <select id="leverage"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="5">5×</option></select></label>
+              <label>Limit straty sesji <select id="session-limit"><option value="1">1%</option><option value="2" selected>2%</option><option value="3">3%</option></select></label>
+              <label>Limit obsunięcia <select id="drawdown-limit"><option value="3">3%</option><option value="5" selected>5%</option><option value="10">10%</option></select></label>
+              <label>Próg zmienności na krok <select id="volatility-limit"><option value="1">1%</option><option value="2">2%</option><option value="3" selected>3%</option><option value="5">5%</option></select></label>
+            </div>
+            <label class="toggle"><input id="auto" type="checkbox"><span id="auto-label">Automatyczne wejścia przy krokach symulacji</span></label>
+          </fieldset>
+          <p id="config-note" class="muted hint">Ustawienia są zapisywane osobno dla każdego środowiska i rynku.</p>
+          <div class="actions save-actions"><button id="save" class="primary" type="submit" disabled>Zapisz ustawienia</button><button id="discard" type="button" disabled>Cofnij zmiany</button></div>
+        </form>
+        <p id="order-note" class="muted">Silnik ogranicza wartość pozycji według zapisanego ryzyka, dostępnych środków i prowizji.</p>
+        <div class="actions"><button id="long" type="button" class="primary" disabled>Kup</button><button id="short" type="button" hidden disabled>Short</button><button id="close" type="button" disabled>Zamknij pozycję</button></div>
+        <p id="action-status" class="action-status muted" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+
+    <section id="history-panel" class="panel history-panel" aria-labelledby="history-heading">
+      <div class="panel-head"><h2 id="history-heading">Historia zamkniętych transakcji</h2><span id="revision" class="muted"></span></div>
+      <p id="empty-history" class="muted">Oczekiwanie na historię…</p>
+      <div class="table-wrap"><table id="history" hidden><thead><tr><th>Krok</th><th>Kierunek</th><th>Wejście</th><th>Wyjście</th><th>P&amp;L brutto</th><th>Prowizje</th><th>P&amp;L netto</th><th>Powód</th></tr></thead><tbody></tbody></table></div>
+      <div id="history-pagination" class="actions history-pagination" hidden><button id="history-prev" type="button" disabled>Nowsze</button><span id="history-page" class="muted"></span><button id="history-next" type="button" disabled>Starsze</button></div>
+      <p class="muted footnote">* Niezrealizowany P&amp;L uwzględnia prowizję wejścia i szacowaną prowizję wyjścia. Model Futures nie uwzględnia funding, likwidacji, poślizgu ani depozytu utrzymania. To uproszczona symulacja, a nie wynik z giełdy.</p>
+    </section>
+    <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomiony Paper może pracować dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji rynek jest wstrzymany.</p></footer>
+  </main>
+</body>
+</html>

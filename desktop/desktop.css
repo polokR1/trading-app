@@ -1,0 +1,45 @@
+header p { margin: 7px 0 0; }
+main { padding-top: 18px; }
+.mode-tabs button { display: grid; gap: 4px; }
+.mode-tabs button small { font-size: .76rem; font-weight: 400; color: inherit; opacity: .8; }
+.engine-status { margin: 16px 0; padding: 10px 12px; border-left: 3px solid #61738e; background: #151e2a; color: #c3d0df; line-height: 1.5; overflow-wrap: anywhere; }
+.engine-status.ready { border-color: #75ebbb; }
+.engine-status.failed { border-color: #ff9d9d; color: #ffbebe; background: #35212a; }
+.badge.failed { color: #ffbebe; border-color: #76414d; }
+.badge.starting, .badge.stopping { color: #f0d58f; border-color: #6c5a34; }
+.market-controls { display: flex; align-items: center; justify-content: flex-end; gap: 14px; flex-wrap: wrap; }
+.market-controls label { gap: 8px; }
+.environment-notice { padding: 12px 14px; border: 1px solid #344760; border-radius: 8px; background: #142536; color: #c5def0; }
+.environment-notice.exchange { background: #30291b; border-color: #665633; color: #f1d99e; }
+.safety-panel { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px; border: 1px solid #344760; border-radius: 10px; }
+.safety-panel.halted { border-color: #76414d; background: #35212a; }
+.safety-panel strong { display: block; }
+.safety-panel p { max-width: 620px; }
+button.danger { color: #ffd4d4; background: #572b36; border-color: #a25364; }
+.dashboard-grid { align-items: start; }
+.config-state { color: #a6b6c9; font-size: .8rem; text-align: right; }
+.config-state.unsaved { color: #f0d58f; }
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+fieldset:disabled { opacity: .65; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.save-actions { margin-top: 14px; }
+.action-status { min-height: 1.55em; overflow-wrap: anywhere; margin-bottom: 0; }
+.action-status.error { color: #ffbebe; }
+.history-panel { margin-top: 14px; }
+.history-pagination { align-items: center; justify-content: flex-end; margin-top: 12px; }
+.chart #price { white-space: nowrap; font-size: 1.1rem; }
+#position { overflow-wrap: anywhere; }
+footer p { margin-bottom: 0; }
+@media (max-width: 960px) {
+  .toolbar { align-items: flex-start; flex-wrap: wrap; }
+  .market-controls { justify-content: flex-start; }
+  .safety-panel { align-items: flex-start; flex-wrap: wrap; }
+}
+@media (max-width: 760px) {
+  .settings-panel { grid-row: 2; }
+}
+@media (max-width: 420px) {
+  .mode-tabs button small { font-size: .67rem; }
+  .panel-head { flex-wrap: wrap; }
+  .market-controls { align-items: flex-start; }
+}

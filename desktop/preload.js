@@ -1,0 +1,24 @@
+"use strict";
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+if (process.isMainFrame) {
+  const invoke = (method, ...args) => ipcRenderer.invoke("poloqp:" + method, ...args);
+  contextBridge.exposeInMainWorld("poloqp", Object.freeze({
+    snapshot: environment => invoke("snapshot", environment),
+    configure: (environment, market, patch) => invoke("configure", environment, market, patch),
+    open: (environment, market, side) => invoke("open", environment, market, side),
+    close: (environment, market) => invoke("close", environment, market),
+    step: (environment, market) => invoke("step", environment, market),
+    run: (environment, market, enabled) => invoke("run", environment, market, enabled),
+    kill: environment => invoke("kill", environment),
+    arm: environment => invoke("arm", environment),
+    status: () => invoke("status"),
+    onStatus: callback => {
+      if (typeof callback !== "function") throw new TypeError("Wymagana funkcja.");
+      const listener = (_event, status) => callback(status);
+      ipcRenderer.on("poloqp:status-changed", listener);
+      return () => ipcRenderer.removeListener("poloqp:status-changed", listener);
+    }
+  }));
+}

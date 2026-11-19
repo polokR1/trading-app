@@ -1,4 +1,27 @@
-# PoloQP Trading AI — prototyp v0.2 (DEMO)
+# PoloQP Trading AI — Windows foundation v0.3.0
+
+Wersja Windows rozwija istniejący prototyp HTML/JS. Ma osobny proces silnika, trwały zapis SQLite i trzy rozdzielone środowiska: **Paper**, **Bybit Demo**, **Live**. Tylko Paper wykonuje lokalne transakcje. Bybit Demo i Live pozostają niepołączone i blokują zlecenia; program nie przyjmuje kluczy API.
+
+Wymagane Windows 10/11 x64 i Node.js >=22.13:
+
+```powershell
+npm ci
+npm start
+```
+
+Zamknięcie okna pozostawia Paper w zasobniku; zakończenie programu jest dostępne w menu ikony. Po restarcie pozycje i historia wracają, a automat pozostaje zatrzymany. To wersja ze źródeł, bez instalatora i autostartu.
+
+- [Obsługa Windows, lokalizacja danych i odzyskiwanie](docs/WINDOWS.md)
+- [Architektura, izolacja i ograniczenia](docs/ARCHITECTURE.md)
+- [Projekt etapu](docs/superpowers/specs/2026-11-19-windows-foundation-design.md)
+
+```powershell
+npm run check
+npm test
+npm run smoke:desktop
+```
+
+## Zachowany prototyp przeglądarkowy v0.2
 
 Repozytorium zawiera **lokalny prototyp przeglądarkowy**, który stanowi punkt wyjścia do budowy docelowej aplikacji Windows do obsługi Bybit Spot i Futures. Program **nie łączy się jeszcze z giełdą, nie korzysta z API i nie może wysłać prawdziwych zleceń**.
 
@@ -48,7 +71,9 @@ Testy (wymagany Node.js 18+):
 node --test tests/engine.test.js
 ```
 
-## Kolejne etapy
+## Historyczny plan prototypu v0.2
+
+Punkty 1–2 mają już fundament w wersji Windows v0.3. Szczegóły obecnego zakresu i pozostałych prac opisuje [architektura Windows](docs/ARCHITECTURE.md).
 
 1. Wyodrębnić backend aplikacji Windows, ze stanem utrwalanym w bazie SQLite, niezależny od okna UI.
 2. Wprowadzić adaptery środowisk **Paper**, **Bybit Demo** i **Bybit Live** z osobnymi identyfikatorami i uprawnieniami. Zachować wspólny interfejs strategii.
