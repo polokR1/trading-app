@@ -1,0 +1,29 @@
+:root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #0e141d; color: #e9eff6; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+header, main { max-width: 1150px; margin: auto; padding: 24px; }
+header, .toolbar, .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+header { padding-bottom: 0; }
+h1, h2, h3 { margin: 0; }
+h1 { font-size: 2rem; } h2 { font-size: 1.2rem; } h3 { font-size: 1rem; }
+small, .muted { color: #a6b6c9; }
+.badge { color: #75ebbb; border: 1px solid #285346; padding: 6px 12px; border-radius: 99px; }
+.metrics, .grid { display: grid; gap: 12px; margin: 14px 0; }
+.metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.grid { grid-template-columns: 1.35fr 1fr; }
+.metrics div, .panel { border: 1px solid #283548; border-radius: 12px; background: #151e2a; padding: 16px; }
+.metrics strong { display: block; margin-top: 7px; font-size: 1.2rem; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+label { display: grid; gap: 5px; } .toolbar label { display: flex; align-items: center; }
+input, select, button { font: inherit; color: inherit; background: #1d2b3b; border: 1px solid #344760; border-radius: 7px; padding: 8px; min-width: 0; }
+button { cursor: pointer; } button:disabled { opacity: .45; cursor: default; }
+button.primary { background: #75ebbb; color: #0e281e; border-color: #75ebbb; font-weight: 700; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.toggle { display: flex; align-items: center; margin-bottom: 14px; }
+canvas { width: 100%; height: 200px; display: block; margin-top: 12px; }
+.table-wrap { overflow: auto; } table { width: 100%; border-collapse: collapse; margin-top: 12px; white-space: nowrap; }
+th, td { border-bottom: 1px solid #283548; text-align: left; padding: 8px; }
+.positive { color: #75ebbb; } .negative { color: #ff9d9d; }
+@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .metrics { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 420px) { header, main { padding: 12px; } .toolbar { align-items: flex-start; } .fields { grid-template-columns: 1fr; } }
