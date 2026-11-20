@@ -14,7 +14,7 @@ const position = (symbol, side = "Buy") => ({
   symbol, side, size: "1.25", avgPrice: "2000", markPrice: "2010", unrealisedPnl: "12.5"
 });
 
-test("Live uses its fixed host, verifies read-only access and follows bounded USDT position pages", async () => {
+test("Live uses its fixed host for GETs and follows bounded USDT position pages", async () => {
   const calls = [];
   const client = new BybitClient({ now: () => now, fetch: async (input, init) => {
     const url = new URL(input);
@@ -45,18 +45,38 @@ test("Live uses its fixed host, verifies read-only access and follows bounded US
   assert.doesNotMatch(JSON.stringify(result), /fake-read-only-key|fake-secret/);
 });
 
-test("Live rejects writable, missing and invalid credentials before reading private account data", async () => {
+test("Live accepts a trading-enabled key exclusively for GET account reads", async () => {
   const calls = [];
-  const client = new BybitClient({ now: () => now, fetch: async input => {
+  const client = new BybitClient({ now: () => now, fetch: async (input, init) => {
     calls.push(input);
-    return respond({ readOnly: 0 });
+    assert.equal(init.method, "GET");
+    assert.equal(new URL(input).origin, "https://api.bybit.com");
+    assert.equal(init.body, undefined);
+    if (input.includes("/query-api")) return respond({ readOnly: 0 });
+    if (input.includes("/wallet-balance")) return respond(wallet);
+    return respond({ category: "linear", list: [], nextPageCursor: "" });
   } });
-  await assert.rejects(client.liveAccount(credentials), { code: "LIVE_READ_ONLY_REQUIRED" });
-  assert.equal(calls.length, 1);
+  const result = await client.liveAccount(credentials);
+  assert.equal(result.equityUsd, "1234.50");
+  assert.equal(calls.length, 3);
+});
+
+test("Live rejects unknown permission flags and missing or invalid credentials before reading private account data", async () => {
+  for (const flag of [undefined, null, true, false, "0", "1", -1, 2]) {
+    const calls = [];
+    const client = new BybitClient({ now: () => now, fetch: async input => {
+      calls.push(input);
+      return respond({ readOnly: flag });
+    } });
+    await assert.rejects(client.liveAccount(credentials), { code: "BYBIT_INVALID_RESPONSE" });
+    assert.equal(calls.length, 1);
+  }
+  const calls = [];
+  const client = new BybitClient({ fetch: async input => { calls.push(input); return respond({}); } });
   for (const value of [null, { key: "valid", secret: "" }, { key: "bad key", secret: "valid" }]) {
     await assert.rejects(client.liveAccount(value), { code: "LIVE_AUTH" });
   }
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 0);
 });
 
 test("Live accepts dated USDT futures alongside perpetual positions", async () => {

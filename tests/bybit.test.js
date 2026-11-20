@@ -117,11 +117,22 @@ test("Demo signs each exact GET and returns only wallet fields and active BTCUSD
   assert.deepEqual(calls.slice(1).sort(), Object.keys(SIGNATURES).slice(1).sort());
 });
 
-test("Demo never requests account data without the exact numeric read-only flag", async () => {
-  for (const readOnly of [0, true, "1", undefined]) {
+test("Demo accepts a trading-enabled key for GET account reads", async () => {
+  const calls = [];
+  const client = demoClient({
+    "/v5/user/query-api": reply({ readOnly: 0 }),
+    "/v5/account/wallet-balance": reply({ list: [{ accountType: "UNIFIED", totalEquity: "123", coin: [] }] }),
+    "/v5/position/list": reply({ category: "linear", nextPageCursor: "", list: [] })
+  }, calls);
+  assert.equal((await client.demoAccount(CREDENTIALS)).equityUsd, "123");
+  assert.equal(calls.length, 3);
+});
+
+test("Demo never requests account data with an unknown permission flag", async () => {
+  for (const readOnly of [true, false, "0", "1", undefined, null, 2]) {
     const calls = [];
     const client = demoClient({ "/v5/user/query-api": reply({ readOnly }) }, calls);
-    await assert.rejects(client.demoAccount(CREDENTIALS), { code: "DEMO_READ_ONLY_REQUIRED" });
+    await assert.rejects(client.demoAccount(CREDENTIALS), { code: "BYBIT_INVALID_RESPONSE" });
     assert.deepEqual(calls, ["/v5/user/query-api"]);
   }
 });

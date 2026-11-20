@@ -1,8 +1,8 @@
-# PoloqP Trading AI na Windows · 0.7.0
+# PoloqP Trading AI na Windows · 0.7.2
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.7.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.7.2.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
 
 Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają z tego samego katalogu danych Paper opisanego niżej.
 
@@ -38,7 +38,7 @@ Otwórz **Auto Paper**, wybierz poziom ryzyka i kliknij **Uruchom automat**. Ska
 
 Możesz teraz skonfigurować połączenie przez **Ustawienia → Połączenie z Bybit → Dodaj lub zmień API**. Wybierz osobno Demo lub Live i wpisz klucz oraz sekret w natywnym oknie Windows. Po zapisaniu użyj **Sprawdź połączenie**. W oknie ustawień pojawi się wynik rzeczywistego odczytu. Przycisk **Usuń zapisane API** wymaga potwierdzenia w oknie Windows. Opisana poniżej ręczna konfiguracja systemowa pozostaje obsługiwana.
 
-Odczyt wymaga klucza HMAC na osobnym rachunku **Bybit Global Demo Trading** i uprawnień **tylko do odczytu**. Korzystaj z tej funkcji, jeśli Bybit udostępnia ją Twojemu rachunkowi. Klucze Live, Testnet i kont innych regionalnych usług nie są przeznaczone do tej integracji. [Dokumentacja Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo)
+Odczyt wymaga klucza HMAC na osobnym rachunku **Bybit Global Demo Trading**. Podgląd obsługuje klucze tylko do odczytu oraz klucze z uprawnieniami handlowymi. Korzystaj z tej funkcji, jeśli Bybit udostępnia ją Twojemu rachunkowi. Każde środowisko używa własnego klucza i stałego hosta. [Dokumentacja Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo)
 
 1. W Windows otwórz **Menedżer poświadczeń → Poświadczenia systemu Windows → Dodaj poświadczenie ogólne**.
 2. W polu adresu wpisz `PoloqP/BybitDemo/ReadOnly`. W polu nazwy użytkownika wpisz klucz API Demo, a w polu hasła jego sekret. Wpis pozostaje w systemowym magazynie Windows.
@@ -54,7 +54,7 @@ Przycisk **Ustawienia** pozwala zapisać język polski lub angielski, minimalny 
 
 Wykres Auto Paper przedstawia ostatnie 96 zamkniętych świec 15-minutowych wybranej pary. Aktualizuje się co około minutę, gdy zakładka jest widoczna. Najedź myszą na wykres, aby odczytać czas i cenę zamknięcia. Przycisk odświeżenia umożliwia ponowienie błędnego odczytu.
 
-**Live** pokazuje prawdziwe saldo Unified i pozycje liniowe USDT z Bybit Global po dodaniu klucza tylko do odczytu. Ten adapter wymaga usługi Global Unified. Połączenia do innych regionalnych usług wymagają osobnej integracji. Odczyt rachunku ma godzinę ostatniej odpowiedzi i po 30 sekundach jest oznaczany jako wymagający odświeżenia.
+**Live** pokazuje prawdziwe saldo Unified i pozycje liniowe USDT z Bybit Global. Podgląd przyjmuje oba typy kluczy i wykonuje żądania GET. Ten adapter wymaga usługi Global Unified. Połączenia do innych regionalnych usług wymagają osobnej integracji. Odczyt rachunku ma godzinę ostatniej odpowiedzi i po 30 sekundach jest oznaczany jako wymagający odświeżenia.
 
 Przycisk **Pomoc** opisuje konfigurację kont, uruchamianie i zatrzymywanie, pracę w zasobniku oraz rozwiązania typowych błędów. Historia komunikatów pokazuje działania w bieżącej sesji, bez przechowywania kluczy lub sekretów.
 

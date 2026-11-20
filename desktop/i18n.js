@@ -2,6 +2,9 @@
 
 (function initializeLocalization() {
   const english = Object.freeze({
+    "Podłącz klucz Live, aby pobrać prawdziwe saldo i pozycje.": "Connect a Live API key to fetch your real balance and positions.",
+    "Dodaj klucz API i sekret w bezpiecznym oknie Windows. Podgląd konta obsługuje klucze tylko do odczytu oraz klucze z uprawnieniem handlu. Klucz zapisuje się w Menedżerze poświadczeń Windows.": "Enter the API key and secret in the secure Windows dialog. Account viewing supports read-only and trading-enabled keys. The key is stored in Windows Credential Manager.",
+    "Przygotuj klucz API konta Bybit Global Unified dla wybranego środowiska. Podgląd obsługuje klucze tylko do odczytu oraz klucze z uprawnieniem handlu.": "Prepare a Bybit Global Unified API key for the selected environment. Account viewing supports read-only and trading-enabled keys.",
     "Zarchiwizowano zlecenie Demo z nieustalonym wynikiem. Sam zapis nie zmienia stanu na Bybit.": "Archived the Demo order with an unresolved outcome. The archive entry does not change the order on Bybit.",
     "Bybit Demo zwrócił stan zlecenia. Zaktualizowano zapis.": "Bybit Demo returned the order status. The record has been updated.",
     "Odśwież zlecenia i zaczekaj na ponowne sprawdzenie.": "Refresh the orders and wait for another check.",

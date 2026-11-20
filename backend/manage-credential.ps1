@@ -144,8 +144,8 @@ public static class PoloqPCredentialSettings
                     "Utworz osobny klucz HMAC w Bybit Global Demo z uprawnieniami Spot Trade. Ten profil korzysta z wirtualnych srodkow Demo. Wklej klucz API i sekret.",
                     "Create a separate HMAC key in Bybit Global Demo with Spot Trade permissions. This profile uses virtual Demo funds. Paste the API key and secret.")
                 : Text(english,
-                    "Utworz klucz HMAC w " + name + " z uprawnieniami tylko do odczytu. Wklej ponizej klucz API oraz jego sekret.",
-                    "Create an HMAC key in " + name + " with read-only permissions. Paste the API key and its secret below.");
+                    "Wklej klucz HMAC i sekret z " + name + ". Podglad obsluguje klucze tylko do odczytu i klucze z uprawnieniem handlu. Korzysta z odczytu danych.",
+                    "Paste the HMAC key and secret from " + name + ". Account viewing supports read-only and trading-enabled keys. It uses data reads.");
             dialog.Controls.Add(MakeLabel(instruction, 18, 58));
             dialog.Controls.Add(MakeLabel(Text(english,
                 "Dane sa zapisywane w Menedzerze poswiadczen Windows dla tego uzytkownika. Po zapisaniu uzyj przycisku Sprawdz polaczenie w aplikacji.",

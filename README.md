@@ -1,14 +1,16 @@
-# PoloqP Trading AI · Windows 0.7.0
+# PoloqP Trading AI · Windows 0.7.2
 
 Wybierz **Auto Paper**, ustaw ryzyko i kliknij **Uruchom automat**. Aplikacja skanuje aktywne pary Spot rozliczane w USDT z Bybit Global. Na najpłynniejszych parach ocenia przewagę po kosztach przy użyciu lokalnego modelu uczonego na świecach. Symulacja używa prawdziwych publicznych notowań i osobnego salda wirtualnego. [Zasady Auto Paper](docs/AUTO-PAPER.md)
 
 Przyciski **Ustawienia** i **Pomoc** otwierają konfigurację PL/EN, filtry rynku, konfigurację API i instrukcje. Po kliknięciu akcji program wyświetla postęp i wynik. Sekcja **Co robi aplikacja** przechowuje ostatnie komunikaty bieżącej sesji. Wykres korzysta z publicznych zamkniętych świec Bybit.
 
-**Live** udostępnia odczyt prawdziwego salda Unified i pozycji liniowych USDT z Bybit Global. **Bybit Demo** odczytuje rachunek demonstracyjny. Dodaj odpowiedni klucz tylko do odczytu przez ustawienia programu. Natywne okno Windows zapisuje klucz i sekret w Menedżerze poświadczeń. Prywatny rachunek jest odczytywany na żądanie. Automatyczne transakcje w Auto Paper nadal rozliczają się na wirtualnym saldzie.
+**Live** udostępnia odczyt prawdziwego salda Unified i pozycji liniowych USDT z Bybit Global. **Bybit Demo** odczytuje rachunek demonstracyjny. Podgląd przyjmuje klucz tylko do odczytu oraz klucz z uprawnieniem handlu. Natywne okno Windows zapisuje klucz i sekret w Menedżerze poświadczeń. Prywatny rachunek jest odczytywany na żądanie. Automatyczne transakcje w Auto Paper nadal rozliczają się na wirtualnym saldzie.
 
 Zakładka **Bybit Demo** obsługuje ręczne zlecenia BTCUSDT Spot Limit na środkach demonstracyjnych. Składanie, anulowanie i odczyt wykonania korzystają z osobnego klucza Demo z uprawnieniem do handlu Spot. [Instrukcja zleceń Demo](docs/BYBIT-DEMO-ORDERS.md)
 
-Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.7.0.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
+Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.7.2.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
+
+Wersja 0.7.2 poprawia widoczność natywnego okna dodawania API i obsługę obu typów kluczy w podglądzie konta. [Wyniki weryfikacji](docs/VERIFICATION-0.7.2.md)
 
 Do pracy ze źródłami potrzebujesz Node.js >=22.13:
 

@@ -139,13 +139,14 @@ function createCredentialManager({
       : path.join(backendDirectory, "manage-credential.ps1");
     const systemDirectory = path.join(systemRoot, "System32");
     const file = path.join(systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
-    const args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "RemoteSigned",
+    const args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "RemoteSigned",
       "-File", helper, "-Environment", environment, "-Action", action, "-Language", language];
     const { code, output } = await new Promise(resolve => {
       try {
         execFile(file, args, {
           cwd: systemDirectory, encoding: "buffer", maxBuffer: 1024, signal,
-          timeout: action === "status" ? 10_000 : 300_000, shell: false, windowsHide: true
+          // Hide PowerShell's console while allowing its interactive WinForms window to appear.
+          timeout: action === "status" ? 10_000 : 300_000, shell: false, windowsHide: action === "status"
         }, (error, stdout, stderr) => {
           if (Buffer.isBuffer(stderr)) stderr.fill(0);
           resolve({ code: error ? error.code ?? "FAILED" : 0, output: stdout });

@@ -387,7 +387,7 @@ class BybitClient {
     if (!validCredential(key) || !validCredential(secret)) throw new BybitError("DEMO_AUTH");
 
     const keyInfo = await this.#demoGet("/v5/user/query-api", key, secret, signal);
-    if (keyInfo.result.readOnly !== 1) throw new BybitError("DEMO_READ_ONLY_REQUIRED");
+    requireResponse(keyInfo.result.readOnly === 0 || keyInfo.result.readOnly === 1);
 
     const [wallet, positions] = await Promise.all([
       this.#demoGet("/v5/account/wallet-balance?accountType=UNIFIED", key, secret, signal),
@@ -405,7 +405,7 @@ class BybitClient {
     if (!validCredential(key) || !validCredential(secret)) throw new BybitError("LIVE_AUTH");
     try {
       const keyInfo = await this.#signedGet(PUBLIC_ORIGIN, "/v5/user/query-api", key, secret, signal);
-      if (keyInfo.result.readOnly !== 1) throw new BybitError("LIVE_READ_ONLY_REQUIRED");
+      requireResponse(keyInfo.result.readOnly === 0 || keyInfo.result.readOnly === 1);
       const wallet = await this.#signedGet(PUBLIC_ORIGIN, "/v5/account/wallet-balance?accountType=UNIFIED", key, secret, signal);
       const positions = [];
       const seenCursors = new Set();

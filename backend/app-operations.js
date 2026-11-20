@@ -41,7 +41,7 @@ class AppOperations {
       environment, configured: null, reading: false, status: "idle", message: "Sprawdź zapisane połączenie API."
     }]));
     this.liveSlot = new RequestSlot();
-    this.live = { status: "idle", message: "Podłącz klucz Live tylko do odczytu, aby pobrać prawdziwe saldo i pozycje.", account: null };
+    this.live = { status: "idle", message: "Podłącz klucz Live, aby pobrać prawdziwe saldo i pozycje.", account: null };
     this.historyCache = new Map();
     this.historyPending = new Map();
     this.closed = false;

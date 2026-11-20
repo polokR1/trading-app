@@ -25,7 +25,10 @@ test("credential manager passes only fixed environment, action and language into
   const [{ file, args, options }] = calls;
   assert.equal(file, "D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
   assert.equal(options.shell, false);
-  assert.equal(options.windowsHide, true);
+  assert.equal(options.windowsHide, false);
+  const windowStyle = args.indexOf("-WindowStyle");
+  assert.ok(windowStyle >= 0);
+  assert.equal(args[windowStyle + 1], "Hidden");
   assert.ok(args.includes("-STA"));
   assert.deepEqual(args.slice(-6), ["-Environment", "live", "-Action", "save", "-Language", "en"]);
   assert.ok(output.every(byte => byte === 0));
@@ -43,6 +46,12 @@ test("native cancellation preserves the existing credential and status never exp
     const { run } = manager(callback => callback(null, Buffer.from(text), Buffer.alloc(0)));
     assert.deepEqual(await run("bybit-demo", action), expected);
   }
+});
+
+test("only background credential status checks hide every child window", async () => {
+  const { run, calls } = manager(callback => callback(null, Buffer.from("missing\n"), Buffer.alloc(0)));
+  await run("live", "status");
+  assert.equal(calls[0].options.windowsHide, true);
 });
 
 test("credential manager rejects arbitrary arguments and never returns helper diagnostic text", async () => {
