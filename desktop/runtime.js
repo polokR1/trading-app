@@ -24,7 +24,13 @@ const commands = Object.freeze({
   connectionStatus: environment => ({ type: "connectionStatus", environment }),
   manageConnection: (environment, action) => ({ type: "manageConnection", environment, action }),
   refreshAccount: environment => ({ type: "refreshAccount", environment }),
-  marketHistory: symbol => ({ type: "marketHistory", symbol })
+  marketHistory: symbol => ({ type: "marketHistory", symbol }),
+  demoOrdersSnapshot: () => ({ type: "demoOrdersSnapshot" }),
+  demoOrderConnection: action => ({ type: "demoOrderConnection", action }),
+  demoPlaceOrder: order => ({ type: "demoPlaceOrder", order }),
+  demoCancelOrder: linkId => ({ type: "demoCancelOrder", linkId }),
+  demoResolveUnknown: linkId => ({ type: "demoResolveUnknown", linkId }),
+  demoRefreshOrders: () => ({ type: "demoRefreshOrders" })
 });
 const denied = () => ({ ok: false, error: { code: "ACCESS_DENIED", message: "Niedozwolone źródło żądania." } });
 

@@ -81,6 +81,30 @@ if (!process.versions.electron) {
     assert.ok(chart.snapshot.candles.every(candle => candle.open > 0 && candle.close > 0));
     evidence.chart = { symbol: chart.snapshot.symbol, bars: chart.snapshot.candles.length, time: chart.snapshot.time };
     await capture(window, "product-chart.png");
+    assert.equal(await page(window, "document.getElementById('demo-orders-panel').hidden"), true);
+    await page(window, "document.getElementById('bybit-demo-tab').click()");
+    await until(window, "!document.getElementById('demo-orders-panel').hidden", "Demo exchange order panel visible");
+    await until(window, "window.poloqp.demoOrdersSnapshot().then(response => response.ok && typeof response.snapshot.connection.configured === 'boolean')", "Demo order credential presence resolved");
+    const demoOrders = await page(window, "window.poloqp.demoOrdersSnapshot()");
+    assert.equal(demoOrders.ok, true);
+    assert.equal(typeof demoOrders.snapshot.connection.configured, "boolean");
+    assert.equal(Object.hasOwn(demoOrders.snapshot.connection, "key"), false);
+    assert.equal(Object.hasOwn(demoOrders.snapshot.connection, "secret"), false);
+    assert.equal(await page(window, "document.getElementById('demo-order-confirmation').open"), false);
+    assert.equal(demoOrders.snapshot.orders.length, 0);
+    if (!demoOrders.snapshot.connection.configured) {
+      assert.equal(await page(window, "document.getElementById('demo-order-fields').disabled"), true);
+      assert.equal(await page(window, "document.getElementById('demo-orders-refresh').disabled"), true);
+      assert.ok(await page(window, "document.getElementById('demo-order-connection-status').textContent.length > 0"));
+      evidence.demoOrdersMissingKey = true;
+    }
+    await capture(window, "product-demo-orders.png");
+    await page(window, "document.getElementById('live-tab').click()");
+    await until(window, "document.getElementById('demo-orders-panel').hidden", "Demo order panel hidden in Live");
+    await page(window, "document.getElementById('paper-tab').click()");
+    await until(window, "document.getElementById('demo-orders-panel').hidden", "Demo order panel hidden in Paper");
+    await page(window, "document.getElementById('paper-auto-tab').click()");
+    await until(window, "!document.getElementById('auto-panel').hidden", "Auto tab restored");
     await page(window, "document.getElementById('open-help').click()");
     assert.equal(await page(window, "document.getElementById('application-help').open"), true);
     assert.ok(await page(window, "document.getElementById('application-help').textContent.includes('Podłączenie konta')"));

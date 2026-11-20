@@ -1,6 +1,8 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { createAccountCredentialReader, createCredentialManager } = require("../backend/windows-credentials");
 
 const platformOptions = {
@@ -109,4 +111,61 @@ test("unsupported hosts and absent packaged resources cannot launch credential m
     callback({ code: 11 }, Buffer.alloc(0), Buffer.alloc(0));
   } });
   await assert.rejects(read("live"), { code: "LIVE_CREDENTIALS_INVALID" });
+});
+
+test("Demo trading credentials have an explicit profile distinct from read-only Demo and Live", async () => {
+  const calls = [];
+  const read = createAccountCredentialReader({ ...platformOptions, execFile(_file, args, _options, callback) {
+    calls.push(args);
+    callback({ code: 10 }, Buffer.alloc(0), Buffer.alloc(0));
+  } });
+  assert.equal(await read("demo-trading"), null);
+  assert.deepEqual(calls[0].slice(-2), ["-Environment", "demo-trading"]);
+  assert.equal(await read("bybit-demo"), null);
+  assert.ok(calls[1].at(-1).endsWith("read-demo-credential.ps1"));
+  assert.equal(await read("live"), null);
+  assert.deepEqual(calls[2].slice(-2), ["-Environment", "live"]);
+  await assert.rejects(read("demo-trading/../../live"), { code: "VALIDATION_ERROR" });
+  await assert.rejects(read(["demo-trading"]), { code: "VALIDATION_ERROR" });
+  await assert.rejects(read({ toString: () => "live" }), { code: "VALIDATION_ERROR" });
+  assert.equal(calls.length, 3);
+});
+
+test("Demo trading manager permits bounded status, save and cancellation without exposing credentials", async () => {
+  for (const [action, text, expected] of [
+    ["status", "missing\n", { configured: false }],
+    ["status", "present\n", { configured: true }],
+    ["save", "canceled\n", { saved: false }],
+    ["remove", "canceled\n", { removed: false }]
+  ]) {
+    const { run, calls } = manager(callback => callback(null, Buffer.from(text), Buffer.alloc(0)));
+    assert.deepEqual(await run("demo-trading", action), expected);
+    assert.deepEqual(calls[0].args.slice(-6), ["-Environment", "demo-trading", "-Action", action, "-Language", "pl"]);
+  }
+  const invalid = createAccountCredentialReader({ ...platformOptions, execFile(_file, _args, _settings, callback) {
+    callback({ code: 11 }, Buffer.alloc(0), Buffer.alloc(0));
+  } });
+  await assert.rejects(invalid("demo-trading"), { code: "DEMO_TRADING_CREDENTIALS_INVALID" });
+  const unavailable = createAccountCredentialReader({ ...platformOptions, execFile(_file, _args, _settings, callback) {
+    callback({ code: 12 }, Buffer.from("private key diagnostic"), Buffer.alloc(0));
+  } });
+  await assert.rejects(unavailable("demo-trading"), error => error.code === "DEMO_TRADING_CREDENTIALS_UNAVAILABLE"
+    && !error.message.includes("private"));
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(invalid("demo-trading", { signal: controller.signal }), { code: "DEMO_TRADING_CREDENTIALS_CANCELED" });
+});
+
+test("native helpers map Demo trading to its fixed credential target and explain Spot Trade permissions", () => {
+  for (const filename of ["read-demo-credential.ps1", "manage-credential.ps1"]) {
+    const source = fs.readFileSync(path.join(__dirname, "..", "backend", filename), "utf8");
+    assert.match(source, /PoloqP\/BybitDemo\/Trading/);
+    assert.match(source, /PoloqP\/BybitDemo\/ReadOnly/);
+    assert.match(source, /PoloqP\/BybitLive\/ReadOnly/);
+    assert.match(source, /ValidateSet\('bybit-demo', 'live', 'demo-trading'\)/);
+  }
+  const dialog = fs.readFileSync(path.join(__dirname, "..", "backend", "manage-credential.ps1"), "utf8");
+  assert.match(dialog, /Spot Trade/);
+  assert.match(dialog, /virtual Demo funds/);
+  assert.match(dialog, /Bybit Global Demo/);
 });

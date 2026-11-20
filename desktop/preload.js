@@ -24,6 +24,12 @@ if (process.isMainFrame) {
     manageConnection: (environment, action) => invoke("manageConnection", environment, action),
     refreshAccount: environment => invoke("refreshAccount", environment),
     marketHistory: symbol => invoke("marketHistory", symbol),
+    demoOrdersSnapshot: () => invoke("demoOrdersSnapshot"),
+    demoOrderConnection: action => invoke("demoOrderConnection", action),
+    demoPlaceOrder: order => invoke("demoPlaceOrder", order),
+    demoCancelOrder: linkId => invoke("demoCancelOrder", linkId),
+    demoResolveUnknown: linkId => invoke("demoResolveUnknown", linkId),
+    demoRefreshOrders: () => invoke("demoRefreshOrders"),
     status: () => invoke("status"),
     onStatus: callback => {
       if (typeof callback !== "function") throw new TypeError("Wymagana funkcja.");

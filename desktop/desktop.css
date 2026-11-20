@@ -18,6 +18,15 @@ dialog .panel-head { position: sticky; top: -24px; background: #151e2a; padding:
 dialog #application-settings-form > fieldset > select { display: block; min-width: 150px; margin-bottom: 15px; }
 .connection-actions { margin: 12px 0; }
 .activity-panel { margin-top: 16px; }
+.demo-orders-panel { margin-top: 18px; }
+.demo-order-connection { border-top: 1px solid #344760; border-bottom: 1px solid #344760; padding: 14px 0; margin: 16px 0; }
+.demo-order-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.demo-orders-panel table { font-variant-numeric: tabular-nums; }
+.demo-orders-panel td { overflow-wrap: anywhere; }
+#demo-orders-message[data-kind="error"] { color: #ffbebe; }
+#demo-orders-message[data-kind="pending"] { color: #f0d58f; }
+#demo-order-confirmation-details { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; font-size: 1.1rem; line-height: 1.7; }
+@media (max-width: 760px) { .demo-order-fields { grid-template-columns: 1fr; } }
 .activity-panel h3 { margin: 0; }
 #activity-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
 #activity-list li { display: grid; grid-template-columns: 90px 1fr; gap: 12px; border-top: 1px solid #283548; padding: 9px 0; font-size: .9rem; overflow-wrap: anywhere; }

@@ -15,6 +15,7 @@ flowchart LR
   S --> C[live/state.sqlite]
   W -->|Publiczne GET| T[Bybit: katalog, notowania, świece i komunikaty]
   W -->|Tylko odczyt po kliknięciu| D[Bybit Global Demo i Live Unified]
+  W -->|Potwierdzone zlecenia i odczyt stanu| E[Bybit Demo Spot]
   W --> U[app-settings: język i filtry rynku]
 ```
 
@@ -28,9 +29,11 @@ Zamknięcie okna pozostawia main, ikonę zasobnika i proces silnika. Awaria proc
 ## Granice środowisk
 Identyfikatory `paper`, `paper-market`, `paper-auto`, `bybit-demo`, `live` są zamkniętym zbiorem. Pola poleceń zależą od środowiska i, gdzie potrzebne, rynku `spot` lub `futures`. Auto Paper ma cztery osobne metody. Każda w głównym procesie otrzymuje na stałe `paper-auto`. Osobne bazy zapisują konfiguracje każdego trybu. Stan symulatora pozostaje oddzielony od widoku odczytu rachunku Demo.
 
-`backend/bybit.js` dopuszcza stałe ścieżki GET. Publiczne notowania BTCUSDT z `api.bybit.com` są pobierane bez poświadczeń. Odczyt `api-demo.bybit.com` sprawdza przez `query-api`, że klucz ma uprawnienie `readOnly=1`, następnie odczytuje portfel Unified i aktywne pozycje liniowe BTCUSDT. Klucz pochodzi z Menedżera poświadczeń Windows i trafia do oddzielnego procesu silnika przez prywatny potok. Poświadczenia nie są zapisywane w SQLite ani przesyłane do panelu. Odpowiedź rachunku po walidacji jest trzymana w pamięci. [Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo) · [Uprawnienia klucza](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
+`backend/bybit.js` dopuszcza stałe ścieżki odczytu i dwie operacje zapisu do hosta Demo. Publiczne notowania BTCUSDT z `api.bybit.com` są pobierane bez poświadczeń. Podgląd `api-demo.bybit.com` sprawdza przez `query-api`, że klucz ma uprawnienie `readOnly=1`, następnie odczytuje portfel Unified i aktywne pozycje liniowe BTCUSDT. Klucz pochodzi z Menedżera poświadczeń Windows i trafia do oddzielnego procesu silnika przez prywatny potok. Poświadczenia nie są zapisywane w SQLite ani przesyłane do panelu. Odpowiedź rachunku po walidacji jest trzymana w pamięci. [Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo) · [Uprawnienia klucza](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
 
-Silnik uruchamia maksymalnie jedno żądanie na rynek. Wynik może zmienić bazę dopiero na kroku serwisu, po sprawdzeniu instrumentu, cen i czasu odpowiedzi. Każda zaakceptowana próbka musi być nowsza od poprzedniej i mieć mniej niż 15 sekund. Czas ważności jest dodatkowo mierzony niezależnym zegarem monotonicznym, więc cofnięcie zegara Windows nie przywraca ważności ceny. Spóźniony wynik anulowanego żądania jest odrzucany. Adresy, przekierowania i ścieżki są poza kontrolą panelu. Zapisane wcześniej ceny można zobaczyć po restarcie, a pierwsze wykonanie wymaga nowego notowania. Pakiet nie zawiera kodu wysyłającego zlecenia giełdowe.
+Silnik uruchamia maksymalnie jedno żądanie notowania na rynek. Wynik może zmienić bazę dopiero na kroku serwisu, po sprawdzeniu instrumentu, cen i czasu odpowiedzi. Każda zaakceptowana próbka musi być nowsza od poprzedniej i mieć mniej niż 15 sekund. Czas ważności jest dodatkowo mierzony niezależnym zegarem monotonicznym, więc cofnięcie zegara Windows nie przywraca ważności ceny. Spóźniony wynik anulowanego żądania jest odrzucany. Adresy, przekierowania i ścieżki są poza kontrolą panelu. Zapisane wcześniej ceny można zobaczyć po restarcie, a pierwsze wykonanie lokalne wymaga nowego notowania.
+
+`backend/demo-orders.js` utrwala zamiar wysłania zlecenia i `orderLinkId` przed POST. Odpowiedź z przyjęcia zlecenia nie zmienia wykonanej ilości. Stan potwierdza odczyt zleceń bieżących i historii. Utrata odpowiedzi lub restart podczas wysyłania zachowuje ten sam identyfikator do uzgodnienia. Anulowanie podlega takiemu samemu sprawdzeniu. Szczegóły i identyfikator rachunku Demo są zapisane w osobnej bazie. Wszystkie POST dotyczą Spot BTCUSDT i idą pod stały host `api-demo.bybit.com`. Klucz Live pozostaje odczytowy. [Przyjęcie zlecenia Bybit](https://bybit-exchange.github.io/docs/v5/order/create-order) · [Przyjęcie anulowania](https://bybit-exchange.github.io/docs/v5/order/cancel-order)
 
 ## Zapis i spójność
 
@@ -49,6 +52,6 @@ Mutacja działa na klonie stanu. `BEGIN IMMEDIATE` i kontrola oczekiwanej rewizj
 ## Zakres rachunkowości i dalsze etapy
 Paper i Paper z notowaniami przyjmują przykładowe prowizje i jedną pozycję na rynek. Symulacje z publicznymi cenami obliczają wykonanie na najlepszej cenie zakupu lub sprzedaży i sprawdzają SL/TP po stronie potrzebnej do zamknięcia. Pomijają poślizg, głębokość, funding i likwidację. Kwoty używają liczb JS.
 
-Kolejne etapy obejmują sprawdzenie odczytu z obsługiwanym rachunkiem Demo, backtest na historii rzeczywistych cen oraz pełne uzgodnienie wykonań i zleceń przed ewentualnym dodaniem zleceń demonstracyjnych. Rozszerzenie rachunkowości obejmie częściowe wykonania, funding i operacje w różnych walutach. Live wymaga odrębnej decyzji, implementacji i przeglądu.
+Kolejne etapy obejmują sprawdzenie zleceń z uwierzytelnionym rachunkiem Demo, uzgodnienie poszczególnych wykonań i backtest na historii cen. Rozszerzenie rachunkowości obejmie prowizje rzeczywistych wykonań, funding i operacje w różnych walutach. Live wymaga pomyślnej próby Demo i osobnego wdrożenia.
 
 Zastosowane zalecenia: [Electron security](https://www.electronjs.org/docs/latest/tutorial/security/), [utilityProcess](https://www.electronjs.org/docs/latest/api/utility-process), [Node SQLite](https://nodejs.org/api/sqlite.html). Konkretne ustawienia są sprawdzane również w testach tego projektu.

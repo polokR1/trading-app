@@ -17,12 +17,21 @@ const CANDLE_LIMIT = 400;
 const NEWS_LIMIT = 20;
 const RATE_LIMIT_CODES = new Set([429, 10006, 10018]);
 const AUTH_CODES = new Set([-2015, -1, 10002, 10003, 10004, 10005, 10007, 10010, 33004]);
+const ORDER_LINK_ID = /^[A-Za-z0-9_-]{1,36}$/;
+const ORDER_ID = /^[A-Za-z0-9-]{1,64}$/;
+const ORDER_STATUSES = new Set(["New", "PartiallyFilled", "Untriggered", "Rejected", "PartiallyFilledCanceled", "Filled", "Cancelled", "Triggered", "Deactivated"]);
+const CREATE_REJECTION_CODES = new Set([
+  170121, 170124, 170130, 170131, 170132, 170133, 170134, 170136, 170137, 170140,
+  170192, 170193, 170194, 170210, 170371, 170372, 170381, 170382
+]);
 const ERROR_MESSAGES = {
   BYBIT_UNAVAILABLE: "Nie udało się połączyć z Bybit lub pobrać danych.",
   BYBIT_INVALID_RESPONSE: "Bybit zwrócił nieprawidłowe lub niepełne dane.",
   BYBIT_RATE_LIMITED: "Bybit ograniczył liczbę zapytań.",
   DEMO_AUTH: "Bybit Demo nie mógł uwierzytelnić odczytu. Sprawdź klucz i czas systemowy.",
   DEMO_READ_ONLY_REQUIRED: "Odczyt konta wymaga klucza Bybit Demo z uprawnieniami tylko do odczytu.",
+  DEMO_TRADE_PERMISSION_REQUIRED: "Handel Demo wymaga osobnego klucza Demo z uprawnieniem SpotTrade do zapisu.",
+  DEMO_ORDER_REJECTED: "Bybit Demo odrzucił zlecenie. Sprawdź środki i parametry zlecenia.",
   LIVE_AUTH: "Bybit nie zaakceptował odczytu Live. Sprawdź klucz, region konta i czas systemowy.",
   LIVE_READ_ONLY_REQUIRED: "Odczyt konta Live wymaga klucza z uprawnieniami tylko do odczytu.",
   VALIDATION_ERROR: "Wybrany rynek Bybit nie jest obsługiwany."
@@ -45,6 +54,49 @@ function validTimestamp(value) {
 
 function validCredential(value) {
   return typeof value === "string" && /^[\x21-\x7e]{1,128}$/.test(value);
+}
+
+function requireCredentials(credentials) {
+  const { key, secret } = credentials ?? {};
+  if (!validCredential(key) || !validCredential(secret)) throw new BybitError("DEMO_AUTH");
+  return { key, secret };
+}
+
+function positiveDecimal(value) {
+  return typeof value === "string" && value.length <= 48 && /^\d+(?:\.\d+)?$/.test(value)
+    && Number.isFinite(Number(value)) && Number(value) > 0;
+}
+
+function validLinkId(value) {
+  return typeof value === "string" && ORDER_LINK_ID.test(value);
+}
+
+function orderAcknowledgement(result, linkId) {
+  requireResponse(typeof result.orderId === "string" && ORDER_ID.test(result.orderId) && result.orderLinkId === linkId);
+  return { orderId: result.orderId };
+}
+
+function demoOrder(result, linkId, time) {
+  requireResponse(result.category === "spot" && Array.isArray(result.list) && result.list.length <= 1);
+  requireResponse(result.nextPageCursor === undefined || result.nextPageCursor === "");
+  if (result.list.length === 0) return null;
+  const item = result.list[0];
+  requireResponse(item?.symbol === SYMBOL && item.orderLinkId === linkId
+    && typeof item.orderId === "string" && ORDER_ID.test(item.orderId) && ORDER_STATUSES.has(item.orderStatus));
+  const filledQty = decimal(item.cumExecQty);
+  requireResponse(Number.isFinite(Number(filledQty)) && Number(filledQty) >= 0 && !filledQty.startsWith("-"));
+  let avgPrice = null;
+  if (item.avgPrice !== "" && item.avgPrice != null) {
+    decimal(item.avgPrice);
+    requireResponse(Number.isFinite(Number(item.avgPrice)) && Number(item.avgPrice) >= 0);
+    if (Number(item.avgPrice) > 0) avgPrice = item.avgPrice;
+  }
+  requireResponse(Number(filledQty) === 0 ? avgPrice === null : avgPrice !== null);
+  requireResponse(item.orderStatus !== "Filled" || Number(filledQty) > 0);
+  requireResponse(typeof item.updatedTime === "string" && /^\d{1,16}$/.test(item.updatedTime));
+  const updatedAt = Number(item.updatedTime);
+  requireResponse(validTimestamp(updatedAt) && updatedAt <= time + 2000);
+  return { orderId: item.orderId, status: item.orderStatus, filledQty, avgPrice, updatedAt };
 }
 
 function decimal(value) {
@@ -270,6 +322,66 @@ class BybitClient {
     return { time, news: headlines(result.list, time) };
   }
 
+  async spotOrderRules({ signal } = {}) {
+    const { result } = await this.#get(PUBLIC_ORIGIN + "/v5/market/instruments-info?category=spot&symbol=" + SYMBOL, signal);
+    const list = spotList(result);
+    requireResponse(list.length === 1);
+    const item = list[0];
+    requireResponse(item?.symbol === SYMBOL && item.status === "Trading" && item.baseCoin === "BTC" && item.quoteCoin === "USDT");
+    const { tickSize } = item.priceFilter ?? {};
+    const { basePrecision, minOrderAmt, maxOrderAmt } = item.lotSizeFilter ?? {};
+    requireResponse([tickSize, basePrecision, minOrderAmt].every(positiveDecimal));
+    if (maxOrderAmt != null) requireResponse(positiveDecimal(maxOrderAmt) && Number(maxOrderAmt) >= Number(minOrderAmt));
+    return { tickSize, basePrecision, minOrderAmt, ...(maxOrderAmt == null ? {} : { maxOrderAmt }) };
+  }
+
+  async demoTradingIdentity(credentials, { signal } = {}) {
+    const { key, secret } = requireCredentials(credentials);
+    const { result } = await this.#demoGet("/v5/user/query-api", key, secret, signal);
+    if (result.readOnly !== 0 || !Array.isArray(result.permissions?.Spot) || !result.permissions.Spot.includes("SpotTrade")) {
+      throw new BybitError("DEMO_TRADE_PERMISSION_REQUIRED");
+    }
+    const uid = typeof result.userID === "number" && Number.isSafeInteger(result.userID)
+      ? String(result.userID) : result.userID;
+    requireResponse(typeof uid === "string" && /^[1-9]\d{0,31}$/.test(uid));
+    return uid;
+  }
+
+  async demoCreateOrder(credentials, order, { signal } = {}) {
+    const auth = requireCredentials(credentials);
+    const keys = ["side", "qty", "price", "linkId"];
+    if (!order || typeof order !== "object" || Array.isArray(order) || Reflect.ownKeys(order).length !== keys.length
+        || !keys.every(key => Object.hasOwn(order, key)) || !["Buy", "Sell"].includes(order.side)
+        || !positiveDecimal(order.qty) || !positiveDecimal(order.price) || !validLinkId(order.linkId)) {
+      throw new BybitError("VALIDATION_ERROR");
+    }
+    const body = JSON.stringify({
+      category: "spot", symbol: SYMBOL, side: order.side, orderType: "Limit", qty: order.qty, price: order.price,
+      timeInForce: "GTC", orderLinkId: order.linkId, isLeverage: 0, orderFilter: "Order"
+    });
+    const { result } = await this.#demoPost("/v5/order/create", auth, body, signal);
+    return orderAcknowledgement(result, order.linkId);
+  }
+
+  async demoCancelOrder(credentials, linkId, { signal } = {}) {
+    const auth = requireCredentials(credentials);
+    if (!validLinkId(linkId)) throw new BybitError("VALIDATION_ERROR");
+    const body = JSON.stringify({ category: "spot", symbol: SYMBOL, orderLinkId: linkId, orderFilter: "Order" });
+    const { result } = await this.#demoPost("/v5/order/cancel", auth, body, signal);
+    return orderAcknowledgement(result, linkId);
+  }
+
+  async demoFindOrder(credentials, linkId, { signal } = {}) {
+    const { key, secret } = requireCredentials(credentials);
+    if (!validLinkId(linkId)) throw new BybitError("VALIDATION_ERROR");
+    const query = "?category=spot&symbol=" + SYMBOL + "&orderLinkId=" + encodeURIComponent(linkId) + "&orderFilter=Order&limit=2";
+    const realtime = await this.#demoGet("/v5/order/realtime" + query, key, secret, signal);
+    const found = demoOrder(realtime.result, linkId, realtime.time);
+    if (found) return found;
+    const history = await this.#demoGet("/v5/order/history" + query, key, secret, signal);
+    return demoOrder(history.result, linkId, history.time);
+  }
+
   async demoAccount(credentials, { signal } = {}) {
     const { key, secret } = credentials ?? {};
     if (!validCredential(key) || !validCredential(secret)) throw new BybitError("DEMO_AUTH");
@@ -347,7 +459,23 @@ class BybitClient {
     });
   }
 
+  async #demoPost(endpoint, { key, secret }, body, signal) {
+    if (endpoint !== "/v5/order/create" && endpoint !== "/v5/order/cancel") throw new BybitError("VALIDATION_ERROR");
+    const now = this.#now();
+    if (!validTimestamp(now)) throw new BybitError("DEMO_AUTH");
+    const timestamp = String(now);
+    const signature = createHmac("sha256", secret).update(timestamp + key + RECV_WINDOW + body).digest("hex");
+    return this.#request(DEMO_ORIGIN + endpoint, signal, {
+      "X-BAPI-API-KEY": key, "X-BAPI-TIMESTAMP": timestamp, "X-BAPI-RECV-WINDOW": RECV_WINDOW,
+      "X-BAPI-SIGN": signature, "Content-Type": "application/json"
+    }, body);
+  }
+
   async #get(url, callerSignal, auth) {
+    return this.#request(url, callerSignal, auth);
+  }
+
+  async #request(url, callerSignal, auth, body) {
     const deadline = new AbortController();
     const signal = callerSignal ? AbortSignal.any([callerSignal, deadline.signal]) : deadline.signal;
     if (signal.aborted) throw new BybitError("BYBIT_UNAVAILABLE");
@@ -359,7 +487,7 @@ class BybitClient {
     });
     const timer = setTimeout(() => deadline.abort(), this.#timeoutMs);
     try {
-      return await Promise.race([aborted, this.#readResponse(url, signal, auth)]);
+      return await Promise.race([aborted, this.#readResponse(url, signal, auth, body)]);
     } catch (error) {
       if (error instanceof BybitError) throw error;
       throw new BybitError("BYBIT_UNAVAILABLE");
@@ -369,13 +497,14 @@ class BybitClient {
     }
   }
 
-  async #readResponse(url, signal, auth) {
+  async #readResponse(url, signal, auth, body) {
     const response = await this.#fetch(url, {
-      method: "GET",
+      method: body === undefined ? "GET" : "POST",
       redirect: "error",
       credentials: "omit",
       cache: "no-store",
       headers: { Accept: "application/json", ...auth },
+      ...(body === undefined ? {} : { body }),
       signal
     });
     if (signal.aborted || !response.ok || response.redirected) {
@@ -387,6 +516,9 @@ class BybitClient {
 
     const payload = await readJson(response, signal);
     requireResponse(payload && Number.isSafeInteger(payload.retCode));
+    if (body !== undefined && url === DEMO_ORIGIN + "/v5/order/create" && CREATE_REJECTION_CODES.has(payload.retCode)) {
+      throw Object.assign(new BybitError("DEMO_ORDER_REJECTED"), { exchangeCode: payload.retCode });
+    }
     if (RATE_LIMIT_CODES.has(payload.retCode)) throw new BybitError("BYBIT_RATE_LIMITED");
     if (auth && AUTH_CODES.has(payload.retCode)) throw new BybitError("DEMO_AUTH");
     if (payload.retCode !== 0) throw new BybitError("BYBIT_UNAVAILABLE");

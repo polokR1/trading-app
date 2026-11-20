@@ -180,7 +180,8 @@ if (!process.versions.electron) {
     assert.equal(isolation.Buffer, "undefined");
     assert.equal(isolation.frozen, true);
     assert.deepEqual(isolation.methods, ["appSettings", "arm", "autoConfigure", "autoSnapshot", "autoStart", "autoStop",
-      "close", "configure", "connectionStatus", "kill", "manageConnection", "marketHistory", "onStatus", "open",
+      "close", "configure", "connectionStatus", "demoCancelOrder", "demoOrderConnection", "demoOrdersSnapshot",
+      "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "kill", "manageConnection", "marketHistory", "onStatus", "open",
       "refreshAccount", "refreshDemo", "run", "saveAppSettings", "snapshot", "status", "step"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);

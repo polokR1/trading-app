@@ -34,7 +34,7 @@ class ServiceClient extends EventEmitter {
     if (!message || typeof message !== "object") return this.fail("Nieprawidłowa odpowiedź silnika.");
     if (message.kind === "ready" && this.status.state === "starting") {
       clearTimeout(this.startupTimer);
-      this.setStatus("ready", "Silnik lokalny działa. Wykonywanie zleceń na giełdzie jest wyłączone.");
+      this.setStatus("ready", "Silnik działa. Zlecenia giełdowe są dostępne w Bybit Demo. Live działa w trybie odczytu.");
       return;
     }
     if (message.kind === "fatal") return this.fail("Błąd silnika lub zapisu. Handel jest zablokowany; uruchom aplikację ponownie po sprawdzeniu danych.");

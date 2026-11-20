@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('bybit-demo', 'live')][string]$Environment,
+    [Parameter(Mandatory = $true)][ValidateSet('bybit-demo', 'live', 'demo-trading')][string]$Environment,
     [Parameter(Mandatory = $true)][ValidateSet('save', 'remove', 'status')][string]$Action,
     [ValidateSet('pl', 'en')][string]$Language = 'pl'
 )
@@ -122,7 +122,7 @@ public static class PoloqPCredentialSettings
         };
     }
 
-    private static string SaveDialog(string target, string name, bool english)
+    private static string SaveDialog(string target, string name, bool english, bool demoTrading)
     {
         using (Form dialog = new Form())
         using (TextBox apiKey = new TextBox())
@@ -131,7 +131,7 @@ public static class PoloqPCredentialSettings
         using (Button save = new Button())
         using (Button cancel = new Button())
         {
-            dialog.Text = "PoloqP Trading AI - " + name + " API";
+            dialog.Text = "PoloqP Trading AI - " + name + (demoTrading ? " Spot Trade API" : " API");
             dialog.ClientSize = new Size(590, 406);
             dialog.Font = new Font("Segoe UI", 10F);
             dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -139,9 +139,14 @@ public static class PoloqPCredentialSettings
             dialog.MinimizeBox = false;
             dialog.StartPosition = FormStartPosition.CenterScreen;
             dialog.AutoScaleMode = AutoScaleMode.Dpi;
-            dialog.Controls.Add(MakeLabel(Text(english,
-                "Utworz klucz HMAC w Bybit Global " + name + " z uprawnieniami tylko do odczytu. Wklej ponizej klucz API oraz jego sekret.",
-                "Create an HMAC key in Bybit Global " + name + " with read-only permissions. Paste the API key and its secret below."), 18, 58));
+            string instruction = demoTrading
+                ? Text(english,
+                    "Utworz osobny klucz HMAC w Bybit Global Demo z uprawnieniami Spot Trade. Ten profil korzysta z wirtualnych srodkow Demo. Wklej klucz API i sekret.",
+                    "Create a separate HMAC key in Bybit Global Demo with Spot Trade permissions. This profile uses virtual Demo funds. Paste the API key and secret.")
+                : Text(english,
+                    "Utworz klucz HMAC w " + name + " z uprawnieniami tylko do odczytu. Wklej ponizej klucz API oraz jego sekret.",
+                    "Create an HMAC key in " + name + " with read-only permissions. Paste the API key and its secret below.");
+            dialog.Controls.Add(MakeLabel(instruction, 18, 58));
             dialog.Controls.Add(MakeLabel(Text(english,
                 "Dane sa zapisywane w Menedzerze poswiadczen Windows dla tego uzytkownika. Po zapisaniu uzyj przycisku Sprawdz polaczenie w aplikacji.",
                 "Credentials are stored in Windows Credential Manager for this user. After saving, use Check connection in the application."), 78, 58));
@@ -203,16 +208,21 @@ public static class PoloqPCredentialSettings
     public static int Run(string environment, string action, string language)
     {
         bool english = language == "en";
-        string name = environment == "live" ? "Live" : "Demo";
-        string target = environment == "live" ? "PoloqP/BybitLive/ReadOnly" : "PoloqP/BybitDemo/ReadOnly";
+        bool demoTrading = environment == "demo-trading";
+        string name = environment == "live" ? "Bybit Global Live" : "Bybit Global Demo";
+        string target;
+        if (environment == "live") target = "PoloqP/BybitLive/ReadOnly";
+        else if (demoTrading) target = "PoloqP/BybitDemo/Trading";
+        else if (environment == "bybit-demo") target = "PoloqP/BybitDemo/ReadOnly";
+        else throw new InvalidOperationException();
         string result;
         if (action == "status") result = Exists(target) ? "present" : "missing";
-        else if (action == "save") result = SaveDialog(target, name, english);
+        else if (action == "save") result = SaveDialog(target, name, english, demoTrading);
         else if (action == "remove")
         {
             DialogResult confirm = MessageBox.Show(Text(english,
-                "Usunac zapisany klucz API Bybit " + name + " z tego komputera?",
-                "Remove the saved Bybit " + name + " API key from this computer?"),
+                "Usunac zapisany klucz API " + name + (demoTrading ? " Spot Trade" : "") + " z tego komputera?",
+                "Remove the saved " + name + (demoTrading ? " Spot Trade" : "") + " API key from this computer?"),
                 "PoloqP Trading AI", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (confirm != DialogResult.Yes) result = "canceled";
             else

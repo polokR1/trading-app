@@ -12,7 +12,7 @@
   const notices = {
     paper: "Ceny są generowane lokalnie. Środki, zlecenia i wyniki są symulowane.",
     "paper-market": "Źródłem cen są publiczne notowania globalnego Bybit. Środki, zlecenia i wyniki są symulowane lokalnie.",
-    "bybit-demo": "Ręczny podgląd sald i pozycji konta Bybit Demo w trybie tylko do odczytu.",
+    "bybit-demo": "Konto Bybit Global Demo. Salda, pozycje i ręczne zlecenia korzystają ze środków demonstracyjnych giełdy.",
     live: "Rzeczywisty rachunek Bybit Live. Salda i pozycje pochodzą z giełdy po ręcznym odczycie."
   };
   const markets = { spot: "Spot", futures: "Futures USDT" };
@@ -391,6 +391,7 @@
     const account = demo?.account;
     $("demo-panel").dataset.environment = activeEnvironment;
     $("demo-heading").textContent = activeEnvironment === "live" ? "Rzeczywiste konto Bybit Live" : "Konto Bybit Demo";
+    $("account-configure").textContent = activeEnvironment === "live" ? "Skonfiguruj API Live" : "API do podglądu konta";
     $("demo-positions-heading").textContent = activeEnvironment === "live"
       ? "Otwarte pozycje kontraktów USDT" : "Otwarte pozycje BTCUSDT Futures";
     $("demo-positions-heading").textContent = activeEnvironment === "live" ? "Otwarte pozycje kontraktów USDT" : "Otwarte pozycje BTCUSDT Futures";
@@ -578,6 +579,7 @@
   function render() {
     window.clearTimeout(quoteExpiryTimer);
     renderStatus();
+    window.poloqpDemoOrders?.update(activeEnvironment, engineStatus);
     const snapshot = activeSnapshot();
     const paper = paperBooks.includes(activeEnvironment);
     const marketPaper = activeEnvironment === "paper-market";
@@ -597,6 +599,7 @@
       return;
     }
     $("market").value = activeMarket;
+    $("standard-market-controls").hidden = !paper;
     $("market-label").textContent = paper ? "Rynek" : "Rynek ustawień";
     $("environment-heading").textContent = names[activeEnvironment];
     $("market-states").hidden = !paper;

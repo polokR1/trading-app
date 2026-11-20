@@ -1,8 +1,8 @@
-# PoloqP Trading AI na Windows · 0.6.0
+# PoloqP Trading AI na Windows · 0.7.0
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.6.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.7.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
 
 Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają z tego samego katalogu danych Paper opisanego niżej.
 
@@ -44,7 +44,7 @@ Odczyt wymaga klucza HMAC na osobnym rachunku **Bybit Global Demo Trading** i up
 2. W polu adresu wpisz `PoloqP/BybitDemo/ReadOnly`. W polu nazwy użytkownika wpisz klucz API Demo, a w polu hasła jego sekret. Wpis pozostaje w systemowym magazynie Windows.
 3. W aplikacji wybierz **Bybit Demo → Odczytaj rachunek demo**. Silnik sprawdzi typ klucza, odczyta portfel Unified oraz aktywne pozycje kontraktu BTCUSDT. Wynik ma godzinę ostatniego odczytu i jest widoczny do zakończenia aplikacji.
 
-Odczyt działa wyłącznie po naciśnięciu przycisku. W zakładce **Live** nadal obowiązuje blokada rzeczywistych transakcji. Program nie może tworzyć, zmieniać ani anulować zleceń na Bybit.
+Odczyt działa wyłącznie po naciśnięciu przycisku. Zakładka **Live** działa w trybie odczytu. W zakładce **Bybit Demo** można osobno podłączyć klucz do ręcznego składania zleceń Spot na środkach demonstracyjnych. [Obsługa zleceń Demo](BYBIT-DEMO-ORDERS.md)
 
 Zmiana zakładki nie przełącza działającego procesu Paper na rachunek giełdowy. Zapisuj ustawienia wybranego rynku jawnie. Zmiana parametrów dotyczy kolejnych wejść; nie powiększa otwartej pozycji ani nie przesuwa jej SL/TP.
 
@@ -54,7 +54,7 @@ Przycisk **Ustawienia** pozwala zapisać język polski lub angielski, minimalny 
 
 Wykres Auto Paper przedstawia ostatnie 96 zamkniętych świec 15-minutowych wybranej pary. Aktualizuje się co około minutę, gdy zakładka jest widoczna. Najedź myszą na wykres, aby odczytać czas i cenę zamknięcia. Przycisk odświeżenia umożliwia ponowienie błędnego odczytu.
 
-**Live** pokazuje prawdziwe saldo Unified i pozycje liniowe USDT z Bybit Global po dodaniu klucza tylko do odczytu. Ten adapter wymaga usługi Global Unified. Połączenia do innych regionalnych usług wymagają osobnej integracji. Odczyt rachunku ma godzinę ostatniej odpowiedzi i po 30 sekundach jest oznaczany jako wymagający odświeżenia. Program nie wysyła zleceń giełdowych.
+**Live** pokazuje prawdziwe saldo Unified i pozycje liniowe USDT z Bybit Global po dodaniu klucza tylko do odczytu. Ten adapter wymaga usługi Global Unified. Połączenia do innych regionalnych usług wymagają osobnej integracji. Odczyt rachunku ma godzinę ostatniej odpowiedzi i po 30 sekundach jest oznaczany jako wymagający odświeżenia.
 
 Przycisk **Pomoc** opisuje konfigurację kont, uruchamianie i zatrzymywanie, pracę w zasobniku oraz rozwiązania typowych błędów. Historia komunikatów pokazuje działania w bieżącej sesji, bez przechowywania kluczy lub sekretów.
 
@@ -74,6 +74,7 @@ trading-state/
   paper-market/state.sqlite
   paper-auto/state.sqlite
   app-settings/state.sqlite
+  demo-orders/state.sqlite
   bybit-demo/state.sqlite
   live/state.sqlite
 ```

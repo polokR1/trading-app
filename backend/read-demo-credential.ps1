@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('bybit-demo', 'live')][string]$Environment = 'bybit-demo'
+    [ValidateSet('bybit-demo', 'live', 'demo-trading')][string]$Environment = 'bybit-demo'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -46,7 +46,11 @@ public static class PoloqPDemoCredential
 
     public static int Read(string environment)
     {
-        string target = environment == "live" ? "PoloqP/BybitLive/ReadOnly" : "PoloqP/BybitDemo/ReadOnly";
+        string target;
+        if (environment == "live") target = "PoloqP/BybitLive/ReadOnly";
+        else if (environment == "demo-trading") target = "PoloqP/BybitDemo/Trading";
+        else if (environment == "bybit-demo") target = "PoloqP/BybitDemo/ReadOnly";
+        else return Unavailable;
         IntPtr pointer;
         if (!CredReadW(target, GenericCredential, 0, out pointer))
             return Marshal.GetLastWin32Error() == ErrorNotFound ? Missing : Unavailable;

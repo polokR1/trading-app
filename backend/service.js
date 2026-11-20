@@ -10,6 +10,7 @@ const schema = require("./validation");
 const adapters = require("./adapters");
 const { AppSettings } = require("./app-settings");
 const { AppOperations, APP_COMMANDS } = require("./app-operations");
+const { DemoOrders, DEMO_ORDER_COMMANDS } = require("./demo-orders");
 
 const MARKET_PAPER = "paper-market";
 const DEMO = "bybit-demo";
@@ -98,6 +99,8 @@ class TradingService {
       this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
         scanSettings: () => this.appSettings.state.settings });
       this.appOperations = new AppOperations(this, { readAccountCredentials, manageCredentials });
+      this.demoOrders = new DemoOrders(root, { bybit: () => this.getBybit(), now, monotonicNow,
+        readCredentials: readAccountCredentials, manageCredentials, language: () => this.appSettings.state.language });
     } catch (cause) {
       this.close();
       cause.fatal = true;
@@ -252,6 +255,10 @@ class TradingService {
   }
 
   dispatch(command) {
+    if (DEMO_ORDER_COMMANDS.includes(command?.type)) {
+      if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+      return this.demoOrders.dispatch(command);
+    }
     if (APP_COMMANDS.includes(command?.type)) return this.appOperations.dispatch(command);
     if (AUTO_COMMANDS.includes(command?.type)) return this.dispatchAuto(command);
     schema.command(command);
@@ -334,6 +341,7 @@ class TradingService {
     if (this.fault || this.closed) return;
     this.autoPaper.tick();
     this.appOperations.tick();
+    this.demoOrders.tick();
     const demo = this.demoSlot.take();
     if (demo) {
       if (demo.ok && recent(demo.value?.time, this.now(), 30000)) {
@@ -362,6 +370,7 @@ class TradingService {
     this.stopAll();
     this.autoPaper?.close();
     this.appOperations?.close();
+    this.demoOrders?.close();
     this.appSettings?.close();
     for (const store of Object.values(this.stores)) store.close();
   }

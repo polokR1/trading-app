@@ -9,6 +9,7 @@ const allowedResources = new Set([
   pageURL,
   pathToFileURL(path.join(__dirname, "renderer.js")).href,
   pathToFileURL(path.join(__dirname, "ui.js")).href,
+  pathToFileURL(path.join(__dirname, "demo-orders-ui.js")).href,
   pathToFileURL(path.join(__dirname, "i18n.js")).href,
   pathToFileURL(path.join(__dirname, "desktop.css")).href,
   pathToFileURL(path.join(__dirname, "..", "style.css")).href
