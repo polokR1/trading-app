@@ -23,6 +23,8 @@ const OPEN = new Set(["New", "PartiallyFilled"]);
 const EXCHANGE_TERMINAL = new Set(["Filled", "Cancelled", "Rejected", "PartiallyFilledCanceled", "Deactivated"]);
 const TERMINAL = new Set([...EXCHANGE_TERMINAL, "Unresolved"]);
 const LOCAL = new Set(["sending", "unknown", "acknowledged"]);
+const CONNECTION_ERRORS = new Set(["DEMO_TRADING_CREDENTIALS_MISSING", "DEMO_TRADING_CREDENTIALS_INVALID",
+  "DEMO_TRADING_CREDENTIALS_UNAVAILABLE", "ACCOUNT_MISMATCH", "DEMO_AUTH", "DEMO_KEY_ENVIRONMENT", "DEMO_TRADE_PERMISSION_REQUIRED"]);
 const COMMANDS = {
   demoOrdersSnapshot: ["type"],
   demoOrderConnection: ["type", "action"],
@@ -39,6 +41,7 @@ const messages = {
   DEMO_TRADING_CREDENTIALS_UNAVAILABLE: "Nie można odczytać klucza zleceń Demo w Windows.",
   DEMO_TRADE_PERMISSION_REQUIRED: "Wymagany jest klucz Bybit Demo z uprawnieniem Spot Trade.",
   DEMO_AUTH: "Bybit Demo odrzucił klucz. Sprawdź środowisko, uprawnienia i zegar Windows.",
+  DEMO_KEY_ENVIRONMENT: "Klucz nie pasuje do Bybit Demo. Utwórz osobny klucz w Bybit → Demo Trading → API. Klucz Live nie działa w Demo.",
   BYBIT_RATE_LIMITED: "Bybit ograniczył połączenia. Zaczekaj i odśwież zlecenia.",
   ACCOUNT_MISMATCH: "Zlecenia oczekują na uzgodnienie na innym rachunku Demo. Przywróć jego klucz.",
   ORDER_REJECTED: "Bybit Demo odrzucił zlecenie. Sprawdź saldo i parametry zlecenia."
@@ -126,7 +129,7 @@ class DemoOrders {
     Object.assign(this, dependencies);
     this.operation = new RequestSlot();
     this.credential = new RequestSlot();
-    this.connection = { configured: null, status: "idle", message: "Sprawdź konfigurację klucza zleceń Demo." };
+    this.connection = { configured: null, verified: false, status: "idle", message: "Sprawdź konfigurację klucza zleceń Demo." };
     this.message = "Sprawdź połączenie i przygotuj zlecenie Demo.";
     this.lastSyncAt = null;
     this.nextSyncAt = 0;
@@ -186,6 +189,7 @@ class DemoOrders {
     signal.throwIfAborted();
     if (!matching(account, ACCOUNT)) throw failure("DEMO_AUTH");
     if (this.state.orders.some(order => active(order) && order.account !== account)) throw failure("ACCOUNT_MISMATCH");
+    this.connection = { configured: true, verified: true, status: "ready", message: "Połączenie z Bybit Demo potwierdzone." };
     return { credentials, account };
   }
   async place(ticket, signal) {
@@ -212,6 +216,10 @@ class DemoOrders {
         this.update(order, { status: "Rejected" }, "demo-create-rejected");
         throw failure("ORDER_REJECTED");
       }
+      if (CONNECTION_ERRORS.has(error.code)) {
+        this.update(order, { status: "unknown" }, "demo-create-uncertain");
+        throw error;
+      }
     }
     signal.throwIfAborted();
     if (!matching(reply?.orderId, ORDER_ID)) {
@@ -226,7 +234,10 @@ class DemoOrders {
     this.update(order, { cancelRequestedAt: this.now() }, "demo-cancel-intent");
     let reply;
     try { reply = await this.bybit().demoCancelOrder(credentials, order.linkId, { signal }); }
-    catch { /* Reconciliation remains authoritative after an uncertain cancellation. */ }
+    catch (error) {
+      // Keep the durable cancel intent until reconciliation confirms the exchange state.
+      if (CONNECTION_ERRORS.has(error.code)) throw error;
+    }
     signal.throwIfAborted();
     return reply?.orderId === order.orderId
       ? "Bybit Demo przyjął żądanie anulowania. Czekam na potwierdzenie stanu."
@@ -256,6 +267,8 @@ class DemoOrders {
       if (JSON.stringify(orders) !== JSON.stringify(this.state.orders)) this.save(orders, "demo-reconcile");
       this.lastSyncAt = now;
     }
+    const connectionFailure = results.find(result => result.status === "rejected" && CONNECTION_ERRORS.has(result.reason?.code));
+    if (connectionFailure) throw connectionFailure.reason;
     return updates.size === pending.length ? "Zaktualizowano stan zleceń Bybit Demo."
       : "Bybit Demo nie potwierdził części stanów. Zapisane zlecenia oczekują na uzgodnienie.";
   }
@@ -279,7 +292,7 @@ class DemoOrders {
     this.watch = false;
     this.absent.clear();
     this.credential.nextAt = 0;
-    this.connection = { ...this.connection, status: "editing", message: "Dokończ operację w oknie Windows." };
+    this.connection = { ...this.connection, verified: false, status: "editing", message: "Dokończ operację w oknie Windows." };
     this.credential.start(this.monotonicNow(), 0, async signal => {
       const result = await this.manageCredentials(PROFILE, action, { signal, language: this.language() });
       signal.throwIfAborted();
@@ -294,7 +307,7 @@ class DemoOrders {
       case "demoOrdersSnapshot":
         if (this.connection.configured === null && !this.credential.busy
             && this.credential.start(this.monotonicNow(), 10000, signal => this.manageCredentials(PROFILE, "status", { signal }))) {
-          this.connection = { configured: null, status: "checking", message: "Sprawdzanie klucza zleceń Demo…" };
+          this.connection = { configured: null, verified: false, status: "checking", message: "Sprawdzanie klucza zleceń Demo…" };
         }
         return this.snapshot();
       case "demoOrderConnection":
@@ -332,9 +345,11 @@ class DemoOrders {
     if (credential) {
       if (credential.ok) {
         const { configured, saved, removed } = credential.value;
-        this.connection = { configured, status: "ready", message: saved ? "Zapisano klucz zleceń Demo."
-          : removed ? "Usunięto klucz zleceń Demo." : configured ? "Klucz zleceń Demo jest zapisany." : messages.DEMO_TRADING_CREDENTIALS_MISSING };
-      } else this.connection = { ...this.connection, status: "error", message: "Nie udało się obsłużyć klucza zleceń Demo." };
+        const verified = configured === true && !saved && !removed && this.connection.verified;
+        this.connection = { configured, verified, status: verified ? "ready" : configured ? "unverified" : "idle",
+          message: verified ? "Połączenie z Bybit Demo potwierdzone." : removed ? "Usunięto klucz zleceń Demo."
+            : configured ? "Klucz zapisany. Kliknij Odśwież zlecenia, aby sprawdzić połączenie." : messages.DEMO_TRADING_CREDENTIALS_MISSING };
+      } else this.connection = { ...this.connection, verified: false, status: "error", message: "Nie udało się obsłużyć klucza zleceń Demo." };
     }
     const result = this.operation.take();
     const monotonic = this.monotonicNow();
@@ -342,8 +357,10 @@ class DemoOrders {
       if (result.error?.fatal) throw result.error;
       this.message = result.ok ? result.value : (result.error.code === "ORDER_RULES" ? result.error.message
         : messages[result.error.code] ?? "Operacja Bybit Demo nie powiodła się. Sprawdź ustawienia i spróbuj odświeżyć.");
-      if (!result.ok && ["DEMO_TRADING_CREDENTIALS_MISSING", "ACCOUNT_MISMATCH", "DEMO_AUTH", "DEMO_TRADE_PERMISSION_REQUIRED"].includes(result.error.code)) {
+      if (!result.ok && CONNECTION_ERRORS.has(result.error.code)) {
         this.watch = false;
+        this.absent.clear();
+        this.connection = { ...this.connection, verified: false, status: "error", message: this.message };
       }
       this.nextSyncAt = monotonic + (result.error?.code === "BYBIT_RATE_LIMITED" ? 60_000 : SYNC_INTERVAL);
     }

@@ -111,12 +111,43 @@ test("Live rejects repeated cursors, foreign settlement, duplicate positions and
 test("Live authentication failures retain their environment and do not fall back to Demo", async () => {
   for (const failure of [
     () => new Response("", { status: 401 }),
-    () => Response.json({ retCode: 10003, time: now, result: {} })
+    ...[-2015, -1, 10002, 10004, 10005, 10007, 10010, 33004]
+      .map(retCode => () => Response.json({ retCode, time: now, result: {} }))
   ]) {
     const calls = [];
     const client = new BybitClient({ fetch: async url => { calls.push(url); return failure(); } });
     await assert.rejects(client.liveAccount(credentials), { code: "LIVE_AUTH" });
     assert.equal(calls.length, 1);
     assert.ok(calls[0].startsWith("https://api.bybit.com/"));
+  }
+});
+
+test("Live numeric key-environment failures give Live guidance at every read stage without retries or upstream details", async () => {
+  const endpoints = ["/v5/user/query-api", "/v5/account/wallet-balance", "/v5/position/list"];
+  for (const failedEndpoint of endpoints) {
+    const calls = [];
+    const client = new BybitClient({ now: () => now, fetch: async (input, init) => {
+      const url = new URL(input);
+      calls.push(url.pathname);
+      assert.equal(url.origin, "https://api.bybit.com");
+      assert.equal(init.method, "GET");
+      assert.equal(init.body, undefined);
+      assert.equal(init.redirect, "error");
+      assert.equal(new Headers(init.headers).get("x-bapi-api-key"), credentials.key);
+      if (url.pathname === failedEndpoint) {
+        return Response.json({ retCode: 10003, retMsg: credentials.key + credentials.secret, time: now, result: {} });
+      }
+      if (url.pathname === "/v5/user/query-api") return respond({ readOnly: 1 });
+      return respond(wallet);
+    } });
+    await assert.rejects(client.liveAccount(credentials), error => {
+      assert.equal(error.code, "LIVE_KEY_ENVIRONMENT");
+      assert.equal(error.message, "Bybit Live nie zaakceptował klucza. Sprawdź, czy klucz jest poprawny i pochodzi z właściwego środowiska Live oraz regionu konta.");
+      assert.equal(error.cause, undefined);
+      assert.equal(error.exchangeCode, undefined);
+      assert.doesNotMatch(String(error) + JSON.stringify(error), /fake-read-only-key|fake-secret|Demo Trading/);
+      return true;
+    });
+    assert.deepEqual(calls, endpoints.slice(0, endpoints.indexOf(failedEndpoint) + 1));
   }
 });

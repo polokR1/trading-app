@@ -88,10 +88,16 @@ if (!process.versions.electron) {
     const demoOrders = await page(window, "window.poloqp.demoOrdersSnapshot()");
     assert.equal(demoOrders.ok, true);
     assert.equal(typeof demoOrders.snapshot.connection.configured, "boolean");
+    assert.equal(demoOrders.snapshot.connection.verified, false);
     assert.equal(Object.hasOwn(demoOrders.snapshot.connection, "key"), false);
     assert.equal(Object.hasOwn(demoOrders.snapshot.connection, "secret"), false);
     assert.equal(await page(window, "document.getElementById('demo-order-confirmation').open"), false);
     assert.equal(demoOrders.snapshot.orders.length, 0);
+    await until(window, "document.getElementById('demo-orders-refresh').disabled === " + !demoOrders.snapshot.connection.configured,
+      "Demo verification state rendered");
+    assert.equal(await page(window, "document.getElementById('demo-order-fields').disabled"), true);
+    assert.equal(await page(window, "document.getElementById('demo-orders-refresh').disabled"), !demoOrders.snapshot.connection.configured);
+    evidence.demoOrdersRequireVerification = true;
     if (!demoOrders.snapshot.connection.configured) {
       assert.equal(await page(window, "document.getElementById('demo-order-fields').disabled"), true);
       assert.equal(await page(window, "document.getElementById('demo-orders-refresh').disabled"), true);

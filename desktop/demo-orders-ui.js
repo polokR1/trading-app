@@ -53,7 +53,7 @@
   }
 
   function connected() {
-    return snapshot?.connection?.configured === true && snapshot.connection.status !== "editing";
+    return snapshot?.connection?.configured === true && snapshot.connection.verified === true && snapshot.connection.status === "ready";
   }
 
   function estimate() {
@@ -75,8 +75,8 @@
         : connected() ? "Klucz do zleceń Demo jest zapisany w Windows." : "Dodaj klucz Demo do zleceń, aby rozpocząć."));
     $("demo-order-connection-status").dataset.status = connection?.status === "error" ? "unavailable" : editing || checking ? "loading" : connected() ? "ready" : "idle";
     $("demo-order-key-save").disabled = locked || editing;
-    $("demo-order-key-remove").disabled = locked || editing || !connected();
-    $("demo-orders-refresh").disabled = locked || editing || !connected();
+    $("demo-order-key-remove").disabled = locked || editing || connection?.configured !== true;
+    $("demo-orders-refresh").disabled = locked || editing || connection?.configured !== true;
     $("demo-order-fields").disabled = locked || editing || !connected() || unresolved();
     $("demo-order-confirm-send").disabled = locked || !review || !connected();
     const notice = localMessage || snapshot?.message || "Dodaj klucz Demo do zleceń, aby rozpocząć.";
@@ -104,14 +104,14 @@
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = t("Zarchiwizuj nieustalony wynik");
-        button.disabled = locked;
+        button.disabled = locked || !connected();
         button.addEventListener("click", () => reviewResolution(order));
         action.append(button);
       } else if (order.canCancel === true && !order.cancelRequested) {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = t("Anuluj zlecenie");
-        button.disabled = locked;
+        button.disabled = locked || !connected();
         button.addEventListener("click", () => reviewCancellation(order));
         action.append(button);
       } else if (order.status === "unknown") action.textContent = t("Odśwież, aby ustalić wynik.");
@@ -125,6 +125,10 @@
     if (!value || !value.connection || !Array.isArray(value.orders)) throw new Error("Nieprawidłowy stan zleceń Demo.");
     const first = snapshot === null;
     snapshot = value;
+    if (!connected() && review) {
+      review = null;
+      $("demo-order-confirmation").close();
+    }
     if (lastStatus === "editing" && value.connection.status !== "editing") {
       localMessage = "";
       localKind = "";
@@ -204,7 +208,7 @@
   }
 
   function reviewCancellation(order) {
-    if (pending || !order.canCancel || order.cancelRequested) return;
+    if (!engineReady || pending || !connected() || !order.canCancel || order.cancelRequested) return;
     review = { type: "cancel", linkId: order.linkId };
     $("demo-order-confirmation-heading").textContent = t("Potwierdź anulowanie zlecenia Demo");
     $("demo-order-confirmation-details").textContent = t(order.side === "Buy" ? "Kup BTC" : "Sprzedaj BTC")
@@ -216,7 +220,7 @@
   }
 
   function reviewResolution(order) {
-    if (pending || order.canResolve !== true) return;
+    if (!engineReady || pending || !connected() || order.canResolve !== true) return;
     review = { type: "resolve", linkId: order.linkId };
     $("demo-order-confirmation-heading").textContent = t("Potwierdź zarchiwizowanie wyniku Demo");
     $("demo-order-confirmation-details").textContent = order.linkId + " · "
@@ -235,7 +239,7 @@
   $("demo-order-confirm-back").addEventListener("click", () => { review = null; $("demo-order-confirmation").close(); });
   $("demo-order-confirmation").addEventListener("cancel", () => { review = null; });
   $("demo-order-confirm-send").addEventListener("click", () => {
-    if (!review || pending || !engineReady) return;
+    if (!review || pending || !engineReady || !connected()) return;
     const action = review;
     review = null;
     $("demo-order-confirmation").close();

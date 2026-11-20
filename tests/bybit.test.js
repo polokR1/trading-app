@@ -137,6 +137,50 @@ test("Demo never requests account data with an unknown permission flag", async (
   }
 });
 
+test("Demo identifies numeric key-environment failures without forwarding upstream details or trying another host", async () => {
+  const operations = [
+    [client => client.demoAccount(CREDENTIALS), "GET", "/v5/user/query-api"],
+    [client => client.demoTradingIdentity(CREDENTIALS), "GET", "/v5/user/query-api"],
+    [client => client.demoCreateOrder(CREDENTIALS, { side: "Buy", qty: "0.0001", price: "60000", linkId: "demo-test" }), "POST", "/v5/order/create"],
+    [client => client.demoCancelOrder(CREDENTIALS, "demo-test"), "POST", "/v5/order/cancel"],
+    [client => client.demoFindOrder(CREDENTIALS, "demo-test"), "GET", "/v5/order/realtime"]
+  ];
+  for (const [operation, method, path] of operations) {
+    const calls = [];
+    const client = new BybitClient({ now: () => SIGNING_TIME, fetch: async (input, init) => {
+      const url = new URL(input);
+      calls.push(url.href);
+      assert.equal(url.origin, "https://api-demo.bybit.com");
+      assert.equal(url.pathname, path);
+      assert.equal(init.method, method);
+      assert.equal(new Headers(init.headers).get("x-bapi-api-key"), CREDENTIALS.key);
+      return reply({}, { retCode: 10003, retMsg: CREDENTIALS.key + CREDENTIALS.secret });
+    } });
+    await assert.rejects(operation(client), error => {
+      assert.equal(error.code, "DEMO_KEY_ENVIRONMENT");
+      assert.equal(error.message, "Klucz nie pasuje do Bybit Demo. Utwórz osobny klucz w Bybit → Demo Trading → API. Klucz Live nie działa w Demo.");
+      assert.equal(error.cause, undefined);
+      assert.equal(error.exchangeCode, undefined);
+      assert.doesNotMatch(String(error) + JSON.stringify(error), /mock-demo-key|mock-demo-secret/);
+      return true;
+    });
+    assert.equal(calls.length, 1);
+  }
+});
+
+test("Demo keeps other authentication failures generic and requires a numeric authenticated code for environment guidance", async () => {
+  for (const code of [-2015, -1, 10002, 10004, 10005, 10007, 10010, 33004]) {
+    const client = demoClient({ "/v5/user/query-api": reply({}, { retCode: code }) });
+    await assert.rejects(client.demoAccount(CREDENTIALS), { code: "DEMO_AUTH" });
+  }
+  const unauthorized = demoClient({ "/v5/user/query-api": new Response("", { status: 401 }) });
+  await assert.rejects(unauthorized.demoAccount(CREDENTIALS), { code: "DEMO_AUTH" });
+  const invalid = demoClient({ "/v5/user/query-api": reply({}, { retCode: "10003" }) });
+  await assert.rejects(invalid.demoAccount(CREDENTIALS), { code: "BYBIT_INVALID_RESPONSE" });
+  const publicClient = new BybitClient({ fetch: async () => reply({}, { retCode: 10003 }) });
+  await assert.rejects(publicClient.quote("spot"), { code: "BYBIT_UNAVAILABLE" });
+});
+
 test("Demo refuses missing, oversized and control-character credentials before making a request", async () => {
   let calls = 0;
   const client = new BybitClient({ fetch: async () => { calls++; } });
@@ -176,7 +220,7 @@ test("transport classifies rate limits, permission failures and redirects withou
   await assert.rejects(redirect.quote("futures"), { code: "BYBIT_UNAVAILABLE" });
 
   const sensitive = "echoed-credentials-in-upstream-error";
-  const demo = demoClient({ "/v5/user/query-api": reply({}, { retCode: 10003, retMsg: sensitive }) });
+  const demo = demoClient({ "/v5/user/query-api": reply({}, { retCode: 10004, retMsg: sensitive }) });
   const offline = new BybitClient({ fetch: async () => { throw new Error(sensitive); } });
   for (const [operation, code] of [[demo.demoAccount(CREDENTIALS), "DEMO_AUTH"], [offline.quote("spot"), "BYBIT_UNAVAILABLE"]]) {
     await assert.rejects(operation, error => {

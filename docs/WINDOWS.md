@@ -1,8 +1,8 @@
-# PoloqP Trading AI na Windows · 0.7.2
+# PoloqP Trading AI na Windows · 0.7.3
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.7.2.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.7.3.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
 
 Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają z tego samego katalogu danych Paper opisanego niżej.
 
@@ -45,6 +45,8 @@ Odczyt wymaga klucza HMAC na osobnym rachunku **Bybit Global Demo Trading**. Pod
 3. W aplikacji wybierz **Bybit Demo → Odczytaj rachunek demo**. Silnik sprawdzi typ klucza, odczyta portfel Unified oraz aktywne pozycje kontraktu BTCUSDT. Wynik ma godzinę ostatniego odczytu i jest widoczny do zakończenia aplikacji.
 
 Odczyt działa wyłącznie po naciśnięciu przycisku. Zakładka **Live** działa w trybie odczytu. W zakładce **Bybit Demo** można osobno podłączyć klucz do ręcznego składania zleceń Spot na środkach demonstracyjnych. [Obsługa zleceń Demo](BYBIT-DEMO-ORDERS.md)
+
+Gdy pojawi się komunikat **Klucz nie pasuje do Bybit Demo**, sprawdź, czy klucz powstał po przełączeniu konta Bybit na **Demo Trading**. Klucz rachunku Live jest przeznaczony do innego środowiska. Dla zleceń Demo utwórz klucz HMAC z uprawnieniem **Spot Trade**, zapisz go przez **Bybit Demo → Dodaj API do zleceń Demo** i kliknij **Odśwież zlecenia**. Formularz odblokuje się dopiero po potwierdzeniu połączenia. Test odświeżenia nie wysyła zleceń. Nasz lokalny automat **Auto Paper** wymaga tylko publicznych notowań i działa bez klucza Demo.
 
 Zmiana zakładki nie przełącza działającego procesu Paper na rachunek giełdowy. Zapisuj ustawienia wybranego rynku jawnie. Zmiana parametrów dotyczy kolejnych wejść; nie powiększa otwartej pozycji ani nie przesuwa jej SL/TP.
 

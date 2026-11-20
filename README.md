@@ -1,4 +1,4 @@
-# PoloqP Trading AI · Windows 0.7.2
+# PoloqP Trading AI · Windows 0.7.3
 
 Wybierz **Auto Paper**, ustaw ryzyko i kliknij **Uruchom automat**. Aplikacja skanuje aktywne pary Spot rozliczane w USDT z Bybit Global. Na najpłynniejszych parach ocenia przewagę po kosztach przy użyciu lokalnego modelu uczonego na świecach. Symulacja używa prawdziwych publicznych notowań i osobnego salda wirtualnego. [Zasady Auto Paper](docs/AUTO-PAPER.md)
 
@@ -8,9 +8,9 @@ Przyciski **Ustawienia** i **Pomoc** otwierają konfigurację PL/EN, filtry rynk
 
 Zakładka **Bybit Demo** obsługuje ręczne zlecenia BTCUSDT Spot Limit na środkach demonstracyjnych. Składanie, anulowanie i odczyt wykonania korzystają z osobnego klucza Demo z uprawnieniem do handlu Spot. [Instrukcja zleceń Demo](docs/BYBIT-DEMO-ORDERS.md)
 
-Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.7.2.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
+Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.7.3.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
 
-Wersja 0.7.2 poprawia widoczność natywnego okna dodawania API i obsługę obu typów kluczy w podglądzie konta. [Wyniki weryfikacji](docs/VERIFICATION-0.7.2.md)
+Wersja 0.7.3 rozpoznaje odrzucenie klucza lub środowiska API i pokazuje instrukcję konfiguracji Demo. Formularz zleceń Demo wymaga potwierdzonego połączenia z giełdą. Samo zapisanie klucza w Windows nie odblokowuje zleceń. [Wyniki weryfikacji](docs/VERIFICATION-0.7.3.md)
 
 Do pracy ze źródłami potrzebujesz Node.js >=22.13:
 

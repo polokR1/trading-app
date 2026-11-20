@@ -6,6 +6,33 @@ const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { TradingService } = require("../backend/service");
 
+for (const [environment, code, expected] of [
+  ["bybit-demo", "DEMO_KEY_ENVIRONMENT", "Klucz nie pasuje do Bybit Demo. Utwórz osobny klucz w Bybit → Demo Trading → API. Klucz Live nie działa w Demo."],
+  ["live", "LIVE_KEY_ENVIRONMENT", "Bybit Live nie zaakceptował klucza. Sprawdź, czy klucz jest poprawny i pochodzi z właściwego środowiska Live oraz regionu konta."]
+]) {
+  test(environment + " shows safe environment-specific instructions after a rejected key", async t => {
+    const root = mkdtempSync(path.join(tmpdir(), "poloqp-key-environment-"));
+    const rejectKey = async () => { throw Object.assign(new Error("private provider response"), { code }); };
+    const service = new TradingService(root, {
+      readCredentials: async () => ({ key: "test-key", secret: "test-secret" }),
+      readAccountCredentials: async () => ({ key: "test-key", secret: "test-secret" }),
+      bybit: { demoAccount: rejectKey, liveAccount: rejectKey }
+    });
+    t.after(() => { service.close(); rmSync(root, { recursive: true, force: true }); });
+    service.dispatch({ type: "refreshAccount", environment });
+    for (let step = 0; step < 3; step++) {
+      await new Promise(resolve => setImmediate(resolve));
+      service.tick();
+    }
+    const snapshot = service.snapshot(environment);
+    const read = snapshot.accountRead ?? snapshot.demo;
+    assert.equal(read.status, "unavailable");
+    assert.equal(read.message, expected);
+    assert.equal(read.account, null);
+    assert.doesNotMatch(JSON.stringify(snapshot), /private provider|test-key|test-secret/);
+  });
+}
+
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), "poloqp-operations-"));
   const time = Date.now();

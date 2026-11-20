@@ -37,6 +37,8 @@ Silnik uruchamia maksymalnie jedno żądanie notowania na rynek. Wynik może zmi
 
 ## Zapis i spójność
 
+Panel zleceń Demo rozdziela obecność wpisu poświadczeń (`configured`) od weryfikacji rachunku i uprawnienia Spot Trade (`verified`). Flaga weryfikacji jest ulotna, resetuje się po zmianie klucza oraz restarcie, a po błędzie autoryzacji blokuje akcje formularza. Odczyt **Odśwież zlecenia** pozostaje dostępny do sprawdzenia i odzyskania połączenia. Każda operacja adaptera nadal przechodzi odrębną kontrolę tożsamości i UID. Odpowiedź `10003` ma osobny kod i stały komunikat dla Demo oraz Live; program nie przełącza hosta automatycznie.
+
 `backend/app-operations.js` obsługuje odczyt wykresu i prywatnego rachunku oraz konfigurację połączeń. `backend/app-settings.js` waliduje i zapisuje język oraz filtry w osobnej bazie `app-settings/state.sqlite`. Klucze są wprowadzane w odrębnym oknie Windows przez dołączony moduł `manage-credential.ps1`. Panel otrzymuje jedynie informację o obecności klucza i wyniku operacji. Demo i Live używają różnych stałych nazw w Menedżerze poświadczeń. Anulowanie zachowuje wcześniejszy wpis.
 
 Odczyt Live używa stałego hosta `api.bybit.com`, przyjmuje oba typy uprawnień `readOnly=0` i `readOnly=1` i pobiera konto Unified oraz pozycje liniowe USDT z ograniczoną paginacją. Niezależnie od typu klucza ten adapter wykonuje wyłącznie GET. Nie przełącza hosta automatycznie. Klucze innych regionalnych usług wymagają osobnej integracji. Rachunek i wykres są odczytywane asynchronicznie bez blokowania timera silnika.

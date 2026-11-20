@@ -17,34 +17,53 @@ function fixture(t) {
   let now = 1800000000000;
   let time = 0;
   let createError = false;
+  let identityError = null;
+  let findError = null;
+  let cancelError = null;
+  let configured = true;
   let holdCreate;
   const credentials = { key: "private-test-key", secret: "private-test-secret" };
   const client = {
-    async demoTradingIdentity(received) { assert.equal(received, credentials); return account; },
+    async demoTradingIdentity(received) {
+      assert.equal(received, credentials);
+      if (identityError) throw Object.assign(new Error("private diagnostics"), { code: identityError });
+      return account;
+    },
     async spotOrderRules() {
       return { tickSize: "0.1", basePrecision: "0.000001", minOrderAmt: "5", maxOrderAmt: "500000" };
     },
     async demoCreateOrder(_, details) {
       sent.push(["create", details]);
       if (holdCreate) await holdCreate;
-      if (createError) throw new Error("private diagnostics");
+      if (createError) throw Object.assign(new Error("private diagnostics"), { code: createError });
       return { orderId: "bybit-test-order" };
     },
     async demoCancelOrder(_, linkId) {
       sent.push(["cancel", linkId]);
+      if (cancelError) throw Object.assign(new Error("private diagnostics"), { code: cancelError });
       return { orderId: "bybit-test-order" };
     },
-    async demoFindOrder(_, linkId) { sent.push(["read", linkId]); return remote.get(linkId) ?? null; }
+    async demoFindOrder(_, linkId) {
+      sent.push(["read", linkId]);
+      if (findError) throw Object.assign(new Error("private diagnostics"), { code: findError });
+      return remote.get(linkId) ?? null;
+    }
   };
   const open = () => new DemoOrders(root, {
     bybit: () => client, now: () => now, monotonicNow: () => time, language: () => "pl",
     readCredentials: async profile => { assert.equal(profile, "demo-trading"); return credentials; },
-    manageCredentials: async profile => { assert.equal(profile, "demo-trading"); return { configured: true }; }
+    manageCredentials: async (profile, action) => {
+      assert.equal(profile, "demo-trading");
+      if (action === "save") configured = true;
+      if (action === "remove") configured = false;
+      return action === "status" ? { configured } : { configured, saved: action === "save", removed: action === "remove" };
+    }
   });
   let manager = open();
   t.after(() => { manager.close(); fs.rmSync(root, { recursive: true, force: true }); });
   return {
-    remote, sent, get now() { return now; }, failCreate() { createError = true; },
+    remote, sent, get now() { return now; }, failCreate(code = "NETWORK_ERROR") { createError = code; },
+    failIdentity(code) { identityError = code; }, failFind(code) { findError = code; }, failCancel(code) { cancelError = code; },
     setAccount(value) { account = value; },
     hold(promise) { holdCreate = promise; },
     restart() { manager.close(); manager = open(); },
@@ -57,6 +76,99 @@ function fixture(t) {
     }
   };
 }
+
+test("a saved Demo key stays unverified until a successful read-only refresh, including zero orders", async t => {
+  const f = fixture(t);
+  assert.equal(f.dispatch("demoOrdersSnapshot").connection.verified, false);
+  let state = await f.drain();
+  assert.equal(state.connection.configured, true);
+  assert.equal(state.connection.verified, false);
+  assert.notEqual(state.connection.status, "ready");
+  assert.match(state.connection.message, /Odśwież zlecenia/);
+  f.dispatch("demoRefreshOrders");
+  state = await f.drain();
+  assert.equal(state.connection.verified, true);
+  assert.equal(state.connection.status, "ready");
+  assert.match(state.connection.message, /potwierdzone/);
+  assert.equal(state.orders.length, 0);
+  assert.equal(state.lastSyncAt, f.now);
+  assert.deepEqual(f.sent, [], "verifying an empty book must not mutate the exchange");
+});
+
+test("auth, environment and permission failures clear verified state and a read-only retry recovers", async t => {
+  const f = fixture(t);
+  for (const code of ["DEMO_AUTH", "DEMO_KEY_ENVIRONMENT", "DEMO_TRADE_PERMISSION_REQUIRED",
+    "DEMO_TRADING_CREDENTIALS_INVALID", "DEMO_TRADING_CREDENTIALS_UNAVAILABLE", "DEMO_TRADING_CREDENTIALS_MISSING"]) {
+    f.dispatch("demoRefreshOrders");
+    assert.equal((await f.drain()).connection.verified, true);
+    f.failIdentity(code);
+    f.dispatch("demoRefreshOrders");
+    const state = await f.drain();
+    assert.equal(state.connection.verified, false, code);
+    assert.equal(state.connection.status, "error", code);
+    assert.equal(state.connection.message, state.message, code);
+    assert.ok(!JSON.stringify(state).includes("private"));
+    f.failIdentity(null);
+  }
+  f.dispatch("demoRefreshOrders");
+  assert.equal((await f.drain()).connection.verified, true);
+  assert.deepEqual(f.sent, []);
+});
+
+test("saving, removing and restarting never reuse an earlier connection verification", async t => {
+  const f = fixture(t);
+  for (const action of ["save", "remove", "save"]) {
+    f.dispatch("demoRefreshOrders");
+    assert.equal((await f.drain()).connection.verified, true);
+    assert.equal(f.dispatch("demoOrderConnection", { action }).connection.verified, false);
+    const state = await f.drain();
+    assert.equal(state.connection.verified, false);
+    assert.equal(state.connection.configured, action !== "remove");
+    assert.notEqual(state.connection.status, "ready");
+  }
+  f.dispatch("demoRefreshOrders");
+  assert.equal((await f.drain()).connection.verified, true);
+  f.restart();
+  assert.equal(f.dispatch("demoOrdersSnapshot").connection.verified, false);
+});
+
+test("auth failure during create retains an unknown intent and invalidates the connection without retry", async t => {
+  const f = fixture(t);
+  f.failCreate("DEMO_KEY_ENVIRONMENT");
+  f.dispatch("demoPlaceOrder", { order: ticket });
+  const state = await f.drain();
+  assert.equal(state.orders[0].status, "unknown");
+  assert.equal(state.connection.verified, false);
+  assert.equal(state.connection.status, "error");
+  assert.equal(state.connection.message, state.message);
+  assert.deepEqual(f.sent.map(([method]) => method), ["create"]);
+  f.restart();
+  assert.equal(f.dispatch("demoOrdersSnapshot").orders[0].status, "unknown");
+});
+
+test("auth failure in an order read or cancellation cannot leave a green connection", async t => {
+  const f = fixture(t);
+  f.dispatch("demoPlaceOrder", { order: ticket });
+  const { linkId } = (await f.drain()).orders[0];
+  f.failFind("DEMO_AUTH");
+  f.dispatch("demoRefreshOrders");
+  let state = await f.drain();
+  assert.equal(state.connection.status, "error");
+  assert.equal(state.connection.verified, false);
+  assert.equal(state.orders[0].status, "acknowledged");
+  f.failFind(null);
+  f.remote.set(linkId, { orderId: "bybit-test-order", status: "New", filledQty: "0", avgPrice: null, updatedAt: f.now });
+  f.dispatch("demoRefreshOrders");
+  assert.equal((await f.drain()).connection.verified, true);
+  f.failCancel("DEMO_TRADE_PERMISSION_REQUIRED");
+  f.dispatch("demoCancelOrder", { linkId });
+  state = await f.drain();
+  assert.equal(state.connection.status, "error");
+  assert.equal(state.connection.verified, false);
+  assert.equal(state.orders[0].status, "New");
+  assert.equal(state.orders[0].cancelRequested, true);
+  assert.deepEqual(f.sent.map(([method]) => method), ["create", "read", "read", "cancel"]);
+});
 
 test("rejects invalid order increments and notional without attempting an exchange mutation", async t => {
   const f = fixture(t);

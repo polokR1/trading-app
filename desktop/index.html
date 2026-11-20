@@ -42,7 +42,7 @@
       <div class="demo-order-connection">
         <p id="demo-order-connection-status" class="connection-state" role="status">Sprawdzanie klucza do zleceń Demo…</p>
         <div class="actions"><button id="demo-order-key-save" type="button">Dodaj API do zleceń Demo</button><button id="demo-order-key-remove" type="button" disabled>Usuń API do zleceń Demo</button></div>
-        <p class="muted footnote">Klucz Demo do zleceń jest zapisywany osobno od klucza tylko do odczytu. Wymaga uprawnień Spot do składania zleceń na koncie demonstracyjnym.</p>
+        <p class="muted footnote">Utwórz klucz w Bybit → Demo Trading → profil → API z uprawnieniem Spot Trade. Klucz Live nie działa w Demo. Po zapisaniu wybierz Odśwież zlecenia, aby potwierdzić połączenie.</p>
       </div>
       <form id="demo-order-form">
         <fieldset id="demo-order-fields" disabled>
@@ -307,7 +307,7 @@
       <h3>Podłączenie konta</h3>
       <ol><li>Przygotuj klucz API konta Bybit Global Unified dla wybranego środowiska. Podgląd obsługuje klucze tylko do odczytu oraz klucze z uprawnieniem handlu.</li><li>Otwórz Ustawienia, wybierz Demo albo Live i kliknij Dodaj lub zmień API.</li><li>Wpisz klucz i sekret w oknie Windows, a potem kliknij Sprawdź połączenie.</li><li>W zakładce konta wybierz Odśwież dane konta, aby zobaczyć jego aktualny stan.</li></ol>
       <h3>Zlecenia demonstracyjne na giełdzie</h3>
-      <p>W zakładce Bybit Demo dodaj osobny klucz API z uprawnieniami Spot do zleceń. Wybierz kupno lub sprzedaż BTC, podaj ilość i cenę Limit, sprawdź podsumowanie i potwierdź wysłanie. Status oraz wykonana ilość pochodzą z odpowiedzi giełdy. Jeśli wynik wysłania jest nieznany, wybierz Odśwież zlecenia i poczekaj na rozstrzygnięcie. Anulowanie wymaga osobnego potwierdzenia.</p>
+      <p>W Bybit przełącz konto na Demo Trading, otwórz profil → API i utwórz osobny klucz z uprawnieniem Spot Trade. W aplikacji wybierz Bybit Demo → Dodaj API do zleceń Demo. Po zapisaniu kliknij Odśwież zlecenia. Formularz odblokuje się po potwierdzeniu połączenia. Następnie sprawdź i potwierdź zlecenie Limit BTCUSDT. Wykonanie oraz anulowanie potwierdza giełda. Klucz Live nie działa w Demo.</p>
       <h3>Zatrzymanie i praca w tle</h3>
       <p>Zatrzymaj wstrzymuje zakupy, sprzedaż i odczyt cen Auto Paper. Pozycje pozostają zapisane. Zamknięcie okna chowa aplikację do zasobnika. Wybierz Zakończ w menu ikony, aby zamknąć program. Po restarcie automat wymaga ponownego uruchomienia.</p>
       <h3>Gdy wystąpi błąd</h3>

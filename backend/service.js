@@ -38,6 +38,7 @@ function readError(cause, fallback) {
     BYBIT_RATE_LIMITED: "Bybit ograniczył liczbę odczytów. Spróbuj ponownie za chwilę.",
     BYBIT_INVALID_RESPONSE: "Bybit zwrócił dane, których aplikacja nie może zweryfikować.",
     DEMO_AUTH: "Bybit nie zaakceptował poświadczenia. Sprawdź klucz Demo i czas systemowy.",
+    DEMO_KEY_ENVIRONMENT: "Klucz nie pasuje do Bybit Demo. Utwórz osobny klucz w Bybit → Demo Trading → API. Klucz Live nie działa w Demo.",
     DEMO_READ_ONLY_REQUIRED: "Zapisz klucz Bybit Demo z uprawnieniami tylko do odczytu.",
     DEMO_CREDENTIALS_MISSING: "Dodaj poświadczenie Bybit Demo w Menedżerze poświadczeń Windows.",
     DEMO_CREDENTIALS_INVALID: "Popraw zapis klucza i sekretu w Menedżerze poświadczeń Windows.",

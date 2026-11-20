@@ -141,15 +141,20 @@ public static class PoloqPCredentialSettings
             dialog.AutoScaleMode = AutoScaleMode.Dpi;
             string instruction = demoTrading
                 ? Text(english,
-                    "Utworz osobny klucz HMAC w Bybit Global Demo z uprawnieniami Spot Trade. Ten profil korzysta z wirtualnych srodkow Demo. Wklej klucz API i sekret.",
-                    "Create a separate HMAC key in Bybit Global Demo with Spot Trade permissions. This profile uses virtual Demo funds. Paste the API key and secret.")
+                    "W Bybit przelacz konto na Demo Trading, potem Profil > API. Utworz osobny klucz HMAC z uprawnieniem Spot Trade. Klucz Live nie dziala w Demo. Srodki Demo sa wirtualne.",
+                    "In Bybit, switch to Demo Trading, then Profile > API. Create a separate HMAC key with Spot Trade permission. A Live key cannot connect to Demo. Uses virtual Demo funds.")
                 : Text(english,
                     "Wklej klucz HMAC i sekret z " + name + ". Podglad obsluguje klucze tylko do odczytu i klucze z uprawnieniem handlu. Korzysta z odczytu danych.",
                     "Paste the HMAC key and secret from " + name + ". Account viewing supports read-only and trading-enabled keys. It uses data reads.");
             dialog.Controls.Add(MakeLabel(instruction, 18, 58));
-            dialog.Controls.Add(MakeLabel(Text(english,
-                "Dane sa zapisywane w Menedzerze poswiadczen Windows dla tego uzytkownika. Po zapisaniu uzyj przycisku Sprawdz polaczenie w aplikacji.",
-                "Credentials are stored in Windows Credential Manager for this user. After saving, use Check connection in the application."), 78, 58));
+            string afterSave = demoTrading
+                ? Text(english,
+                    "Dane sa zapisywane w Menedzerze poswiadczen Windows. Po zapisaniu kliknij Odswiez zlecenia w aplikacji, aby sprawdzic polaczenie Demo.",
+                    "Credentials are stored in Windows Credential Manager. After saving, click Refresh orders in the application to check the Demo connection.")
+                : Text(english,
+                    "Dane sa zapisywane w Menedzerze poswiadczen Windows dla tego uzytkownika. Po zapisaniu uzyj przycisku Sprawdz polaczenie w aplikacji.",
+                    "Credentials are stored in Windows Credential Manager for this user. After saving, use Check connection in the application.");
+            dialog.Controls.Add(MakeLabel(afterSave, 78, 58));
             dialog.Controls.Add(MakeLabel("API Key", 145, 25));
             apiKey.SetBounds(22, 173, 544, 30);
             apiKey.MaxLength = MaxTokenLength;

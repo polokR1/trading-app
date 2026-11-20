@@ -16,7 +16,7 @@ const CANDLE_MS = CANDLE_MINUTES * 60_000;
 const CANDLE_LIMIT = 400;
 const NEWS_LIMIT = 20;
 const RATE_LIMIT_CODES = new Set([429, 10006, 10018]);
-const AUTH_CODES = new Set([-2015, -1, 10002, 10003, 10004, 10005, 10007, 10010, 33004]);
+const AUTH_CODES = new Set([-2015, -1, 10002, 10004, 10005, 10007, 10010, 33004]);
 const ORDER_LINK_ID = /^[A-Za-z0-9_-]{1,36}$/;
 const ORDER_ID = /^[A-Za-z0-9-]{1,64}$/;
 const ORDER_STATUSES = new Set(["New", "PartiallyFilled", "Untriggered", "Rejected", "PartiallyFilledCanceled", "Filled", "Cancelled", "Triggered", "Deactivated"]);
@@ -29,10 +29,12 @@ const ERROR_MESSAGES = {
   BYBIT_INVALID_RESPONSE: "Bybit zwrócił nieprawidłowe lub niepełne dane.",
   BYBIT_RATE_LIMITED: "Bybit ograniczył liczbę zapytań.",
   DEMO_AUTH: "Bybit Demo nie mógł uwierzytelnić odczytu. Sprawdź klucz i czas systemowy.",
+  DEMO_KEY_ENVIRONMENT: "Klucz nie pasuje do Bybit Demo. Utwórz osobny klucz w Bybit → Demo Trading → API. Klucz Live nie działa w Demo.",
   DEMO_READ_ONLY_REQUIRED: "Odczyt konta wymaga klucza Bybit Demo z uprawnieniami tylko do odczytu.",
   DEMO_TRADE_PERMISSION_REQUIRED: "Handel Demo wymaga osobnego klucza Demo z uprawnieniem SpotTrade do zapisu.",
   DEMO_ORDER_REJECTED: "Bybit Demo odrzucił zlecenie. Sprawdź środki i parametry zlecenia.",
   LIVE_AUTH: "Bybit nie zaakceptował odczytu Live. Sprawdź klucz, region konta i czas systemowy.",
+  LIVE_KEY_ENVIRONMENT: "Bybit Live nie zaakceptował klucza. Sprawdź, czy klucz jest poprawny i pochodzi z właściwego środowiska Live oraz regionu konta.",
   LIVE_READ_ONLY_REQUIRED: "Odczyt konta Live wymaga klucza z uprawnieniami tylko do odczytu.",
   VALIDATION_ERROR: "Wybrany rynek Bybit nie jest obsługiwany."
 };
@@ -435,6 +437,7 @@ class BybitClient {
       throw new BybitError("BYBIT_INVALID_RESPONSE");
     } catch (error) {
       if (error.code === "DEMO_AUTH") throw new BybitError("LIVE_AUTH");
+      if (error.code === "DEMO_KEY_ENVIRONMENT") throw new BybitError("LIVE_KEY_ENVIRONMENT");
       throw error;
     }
   }
@@ -520,6 +523,7 @@ class BybitClient {
       throw Object.assign(new BybitError("DEMO_ORDER_REJECTED"), { exchangeCode: payload.retCode });
     }
     if (RATE_LIMIT_CODES.has(payload.retCode)) throw new BybitError("BYBIT_RATE_LIMITED");
+    if (auth && payload.retCode === 10003) throw new BybitError("DEMO_KEY_ENVIRONMENT");
     if (auth && AUTH_CODES.has(payload.retCode)) throw new BybitError("DEMO_AUTH");
     if (payload.retCode !== 0) throw new BybitError("BYBIT_UNAVAILABLE");
     requireResponse(validTimestamp(payload.time) && payload.result &&

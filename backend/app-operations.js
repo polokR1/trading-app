@@ -11,8 +11,10 @@ const COMMANDS = {
 };
 const READ_ERRORS = {
   DEMO_AUTH: "Bybit odrzucił klucz. Sprawdź środowisko, uprawnienia oraz zegar Windows.",
+  DEMO_KEY_ENVIRONMENT: "Klucz nie pasuje do Bybit Demo. Utwórz osobny klucz w Bybit → Demo Trading → API. Klucz Live nie działa w Demo.",
   DEMO_READ_ONLY_REQUIRED: "Wymagany jest klucz z uprawnieniami tylko do odczytu.",
   LIVE_AUTH: "Bybit odrzucił klucz Live. Sprawdź środowisko, uprawnienia oraz zegar Windows.",
+  LIVE_KEY_ENVIRONMENT: "Bybit Live nie zaakceptował klucza. Sprawdź, czy klucz jest poprawny i pochodzi z właściwego środowiska Live oraz regionu konta.",
   LIVE_READ_ONLY_REQUIRED: "Podgląd rachunku wymaga klucza Live tylko do odczytu.",
   BYBIT_RATE_LIMITED: "Bybit ograniczył odczyty. Spróbuj ponownie za minutę.",
   BYBIT_INVALID_RESPONSE: "Bybit zwrócił nieprawidłową odpowiedź.",
