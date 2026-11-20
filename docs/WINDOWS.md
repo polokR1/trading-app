@@ -1,8 +1,8 @@
-# PoloqP Trading AI na Windows · 0.5.0
+# PoloqP Trading AI na Windows · 0.6.0
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.5.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.6.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
 
 Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają z tego samego katalogu danych Paper opisanego niżej.
 
@@ -36,6 +36,8 @@ Otwórz **Auto Paper**, wybierz poziom ryzyka i kliknij **Uruchom automat**. Ska
 
 ## Odczyt rachunku Bybit Demo
 
+Możesz teraz skonfigurować połączenie przez **Ustawienia → Połączenie z Bybit → Dodaj lub zmień API**. Wybierz osobno Demo lub Live i wpisz klucz oraz sekret w natywnym oknie Windows. Po zapisaniu użyj **Sprawdź połączenie**. W oknie ustawień pojawi się wynik rzeczywistego odczytu. Przycisk **Usuń zapisane API** wymaga potwierdzenia w oknie Windows. Opisana poniżej ręczna konfiguracja systemowa pozostaje obsługiwana.
+
 Odczyt wymaga klucza HMAC na osobnym rachunku **Bybit Global Demo Trading** i uprawnień **tylko do odczytu**. Korzystaj z tej funkcji, jeśli Bybit udostępnia ją Twojemu rachunkowi. Klucze Live, Testnet i kont innych regionalnych usług nie są przeznaczone do tej integracji. [Dokumentacja Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo)
 
 1. W Windows otwórz **Menedżer poświadczeń → Poświadczenia systemu Windows → Dodaj poświadczenie ogólne**.
@@ -46,7 +48,17 @@ Odczyt działa wyłącznie po naciśnięciu przycisku. W zakładce **Live** nada
 
 Zmiana zakładki nie przełącza działającego procesu Paper na rachunek giełdowy. Zapisuj ustawienia wybranego rynku jawnie. Zmiana parametrów dotyczy kolejnych wejść; nie powiększa otwartej pozycji ani nie przesuwa jej SL/TP.
 
-## Automat i zatrzymanie
+## Ustawienia, wykres i pomoc
+
+Przycisk **Ustawienia** pozwala zapisać język polski lub angielski, minimalny obrót, maksymalny spread i liczbę analizowanych par. Parametry skanowania zmieniaj po wstrzymaniu automatu. Język można zmieniać podczas pracy. Parametry stop loss, take profit i czasu pozycji pokazują reguły obecnego modelu. Są stałe w tej wersji.
+
+Wykres Auto Paper przedstawia ostatnie 96 zamkniętych świec 15-minutowych wybranej pary. Aktualizuje się co około minutę, gdy zakładka jest widoczna. Najedź myszą na wykres, aby odczytać czas i cenę zamknięcia. Przycisk odświeżenia umożliwia ponowienie błędnego odczytu.
+
+**Live** pokazuje prawdziwe saldo Unified i pozycje liniowe USDT z Bybit Global po dodaniu klucza tylko do odczytu. Ten adapter wymaga usługi Global Unified. Połączenia do innych regionalnych usług wymagają osobnej integracji. Odczyt rachunku ma godzinę ostatniej odpowiedzi i po 30 sekundach jest oznaczany jako wymagający odświeżenia. Program nie wysyła zleceń giełdowych.
+
+Przycisk **Pomoc** opisuje konfigurację kont, uruchamianie i zatrzymywanie, pracę w zasobniku oraz rozwiązania typowych błędów. Historia komunikatów pokazuje działania w bieżącej sesji, bez przechowywania kluczy lub sekretów.
+
+## Sterowanie pracą automatu
 Po uruchomieniu aplikacji odświeżanie i symulowane transakcje automatyczne są wstrzymane, nawet jeśli zapisano preferencję automatycznych zleceń. Zapisz ustawienia i uruchom wybrany rynek. Każdy krok to jedna obserwacja ceny. Czas wyłączenia i uśpienia komputera nie jest uzupełniany zaległymi krokami.
 
 Awaryjne zatrzymanie w zakładkach Paper zatrzymuje wszystkie trzy symulacje i blokuje nowe wejścia. Blokady przetrwają restart. W Paper i Paper z notowaniami można następnie ręcznie zamknąć pozycję albo wykonać krok obsługujący SL/TP. Tryb z notowaniami wymaga świeżej ceny. Ręczne odblokowanie dotyczy wybranego rachunku. W Auto Paper osobny przycisk **Wznów po zatrzymaniu** ponownie włącza pracę automatu.
@@ -61,6 +73,7 @@ trading-state/
   paper/state.sqlite
   paper-market/state.sqlite
   paper-auto/state.sqlite
+  app-settings/state.sqlite
   bybit-demo/state.sqlite
   live/state.sqlite
 ```
@@ -80,6 +93,7 @@ npm test
 npm run smoke:desktop
 npm run smoke:market
 npm run smoke:auto
+npm run smoke:product
 npm audit --audit-level=high
 ```
 

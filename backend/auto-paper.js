@@ -15,8 +15,8 @@ function commandError(message) {
 }
 
 class AutoPaper {
-  constructor(root, { bybit, now, monotonicNow, analyze }) {
-    Object.assign(this, { bybit, now, monotonicNow, analyze });
+  constructor(root, { bybit, now, monotonicNow, analyze, scanSettings }) {
+    Object.assign(this, { bybit, now, monotonicNow, analyze, scanSettings });
     this.quotes = new RequestSlot();
     this.scanner = new RequestSlot();
     this.running = false;
@@ -207,7 +207,8 @@ class AutoPaper {
     if (time < this.rateLimitedUntil) return;
     this.quotes.start(time, QUOTE_INTERVAL_MS, signal => this.bybit().spotTickers({ signal }));
     if (market && !this.state.halt) {
-      this.scanner.start(time, SCAN_INTERVAL_MS, signal => scan(this.bybit(), market, signal, this.now, this.analyze));
+      this.scanner.start(time, SCAN_INTERVAL_MS, signal =>
+        scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.()));
     }
   }
 }

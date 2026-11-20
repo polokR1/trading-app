@@ -35,6 +35,10 @@ const AUTO_PAPER_SCHEMA = {
   ...SCHEMA,
   metadata: MARKET_PAPER_SCHEMA.metadata.replace("'paper-market'", "'paper-auto'")
 };
+const SETTINGS_SCHEMA = {
+  ...SCHEMA,
+  metadata: MARKET_PAPER_SCHEMA.metadata.replace("'paper-market'", "'app-settings'")
+};
 
 function invalid(message = "Local trading data is invalid or unavailable.") {
   return Object.assign(new Error(message), { code: "STORE_INVALID" });
@@ -46,10 +50,10 @@ function isObject(value) {
 
 class Store {
   constructor(rootDir, environment) {
-    if ((!ENVIRONMENTS.includes(environment) && environment !== "paper-auto")
+    if ((!ENVIRONMENTS.includes(environment) && !["paper-auto", "app-settings"].includes(environment))
         || typeof rootDir !== "string" || !rootDir) throw invalid();
     this.environment = environment;
-    this.schema = environment === "paper-auto" ? AUTO_PAPER_SCHEMA
+    this.schema = environment === "app-settings" ? SETTINGS_SCHEMA : environment === "paper-auto" ? AUTO_PAPER_SCHEMA
       : environment === "paper-market" ? MARKET_PAPER_SCHEMA : SCHEMA;
     this.db = null;
     try {

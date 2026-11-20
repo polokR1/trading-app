@@ -18,7 +18,13 @@ const commands = Object.freeze({
   autoSnapshot: () => ({ type: "autoSnapshot", environment: "paper-auto" }),
   autoConfigure: risk => ({ type: "autoConfigure", environment: "paper-auto", risk }),
   autoStart: () => ({ type: "autoStart", environment: "paper-auto" }),
-  autoStop: () => ({ type: "autoStop", environment: "paper-auto" })
+  autoStop: () => ({ type: "autoStop", environment: "paper-auto" }),
+  appSettings: () => ({ type: "appSettings" }),
+  saveAppSettings: patch => ({ type: "saveAppSettings", patch }),
+  connectionStatus: environment => ({ type: "connectionStatus", environment }),
+  manageConnection: (environment, action) => ({ type: "manageConnection", environment, action }),
+  refreshAccount: environment => ({ type: "refreshAccount", environment }),
+  marketHistory: symbol => ({ type: "marketHistory", symbol })
 });
 const denied = () => ({ ok: false, error: { code: "ACCESS_DENIED", message: "Niedozwolone źródło żądania." } });
 

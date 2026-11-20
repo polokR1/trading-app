@@ -14,7 +14,8 @@ flowchart LR
   S --> B[bybit-demo/state.sqlite]
   S --> C[live/state.sqlite]
   W -->|Publiczne GET| T[Bybit: katalog, notowania, świece i komunikaty]
-  W -->|Tylko odczyt po kliknięciu| D[Bybit Global Demo]
+  W -->|Tylko odczyt po kliknięciu| D[Bybit Global Demo i Live Unified]
+  W --> U[app-settings: język i filtry rynku]
 ```
 
 ## Odpowiedzialności
@@ -32,6 +33,11 @@ Identyfikatory `paper`, `paper-market`, `paper-auto`, `bybit-demo`, `live` są z
 Silnik uruchamia maksymalnie jedno żądanie na rynek. Wynik może zmienić bazę dopiero na kroku serwisu, po sprawdzeniu instrumentu, cen i czasu odpowiedzi. Każda zaakceptowana próbka musi być nowsza od poprzedniej i mieć mniej niż 15 sekund. Czas ważności jest dodatkowo mierzony niezależnym zegarem monotonicznym, więc cofnięcie zegara Windows nie przywraca ważności ceny. Spóźniony wynik anulowanego żądania jest odrzucany. Adresy, przekierowania i ścieżki są poza kontrolą panelu. Zapisane wcześniej ceny można zobaczyć po restarcie, a pierwsze wykonanie wymaga nowego notowania. Pakiet nie zawiera kodu wysyłającego zlecenia giełdowe.
 
 ## Zapis i spójność
+
+`backend/app-operations.js` obsługuje odczyt wykresu i prywatnego rachunku oraz konfigurację połączeń. `backend/app-settings.js` waliduje i zapisuje język oraz filtry w osobnej bazie `app-settings/state.sqlite`. Klucze są wprowadzane w odrębnym oknie Windows przez dołączony moduł `manage-credential.ps1`. Panel otrzymuje jedynie informację o obecności klucza i wyniku operacji. Demo i Live używają różnych stałych nazw w Menedżerze poświadczeń. Anulowanie zachowuje wcześniejszy wpis.
+
+Odczyt Live używa stałego hosta `api.bybit.com`, wymaga uprawnienia `readOnly=1` i pobiera konto Unified oraz pozycje liniowe USDT z ograniczoną paginacją. Nie przełącza hosta automatycznie. Klucze innych regionalnych usług wymagają osobnej integracji. Rachunek i wykres są odczytywane asynchronicznie bez blokowania timera silnika.
+
 Schemat SQLite v1: `metadata` z tożsamością środowiska, `snapshots` z pełnym stanem i rewizją, `audit_events` z jednym zdarzeniem per rewizja. Przy otwarciu: wersja, struktura tabel, tożsamość, `quick_check`, JSON i schemat domenowy muszą przejść kontrolę. Nie migrujemy nieznanych wersji ani nie resetujemy po błędzie.
 
 Mutacja działa na klonie stanu. `BEGIN IMMEDIATE` i kontrola oczekiwanej rewizji serializują zapis. Snapshot i zdarzenie audytu są zatwierdzane razem przy `synchronous=FULL`; dopiero po COMMIT nowy stan trafia do pamięci i odpowiedzi. Przy błędzie zachowujemy ostatni potwierdzony stan, zatrzymujemy automat i wymagamy sprawdzenia przed restartem. Pliki są lokalne, bez szyfrowania i nie chronią przed złośliwym procesem działającym z prawami tego samego użytkownika.

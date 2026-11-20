@@ -18,6 +18,12 @@ if (process.isMainFrame) {
     autoConfigure: risk => invoke("autoConfigure", risk),
     autoStart: () => invoke("autoStart"),
     autoStop: () => invoke("autoStop"),
+    appSettings: () => invoke("appSettings"),
+    saveAppSettings: patch => invoke("saveAppSettings", patch),
+    connectionStatus: environment => invoke("connectionStatus", environment),
+    manageConnection: (environment, action) => invoke("manageConnection", environment, action),
+    refreshAccount: environment => invoke("refreshAccount", environment),
+    marketHistory: symbol => invoke("marketHistory", symbol),
     status: () => invoke("status"),
     onStatus: callback => {
       if (typeof callback !== "function") throw new TypeError("Wymagana funkcja.");

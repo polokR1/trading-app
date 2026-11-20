@@ -8,6 +8,8 @@ const { Store } = require("./store");
 const { RequestSlot } = require("./request-slot");
 const schema = require("./validation");
 const adapters = require("./adapters");
+const { AppSettings } = require("./app-settings");
+const { AppOperations, APP_COMMANDS } = require("./app-operations");
 
 const MARKET_PAPER = "paper-market";
 const DEMO = "bybit-demo";
@@ -60,7 +62,9 @@ function initialSnapshot(environment) {
 class TradingService {
   constructor(root, {
     bybit, now = Date.now, monotonicNow = () => performance.now(),
-    readCredentials = options => require("./windows-credentials").readDemoCredentials(options)
+    readCredentials = options => require("./windows-credentials").readDemoCredentials(options),
+    readAccountCredentials = (environment, options) => require("./windows-credentials").readAccountCredentials(environment, options),
+    manageCredentials = (environment, action, options) => require("./windows-credentials").manageCredentials(environment, action, options)
   } = {}) {
     this.bybit = bybit;
     this.now = now;
@@ -90,7 +94,10 @@ class TradingService {
         this.states[environment] = loaded.snapshot;
         this.revisions[environment] = loaded.revision;
       }
-      this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow });
+      this.appSettings = new AppSettings(root);
+      this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
+        scanSettings: () => this.appSettings.state.settings });
+      this.appOperations = new AppOperations(this, { readAccountCredentials, manageCredentials });
     } catch (cause) {
       this.close();
       cause.fatal = true;
@@ -144,6 +151,7 @@ class TradingService {
     const view = { ...state, revision: this.revisions[environment], running: this.running[environment] ?? stopped(), capabilities, figures, risks };
     if (environment === MARKET_PAPER) view.feed = forMarkets(market => this.feed(market));
     if (environment === DEMO) view.demo = this.demo;
+    if (environment === "live") view.accountRead = this.appOperations.accountView();
     return structuredClone(view);
   }
 
@@ -231,6 +239,7 @@ class TradingService {
 
   refreshDemo(environment) {
     if (environment !== DEMO) throw error("ENVIRONMENT_BLOCKED", "Odczyt konta jest dostępny wyłącznie dla Bybit Demo.");
+    if (this.appOperations?.managerSlots[DEMO].busy) throw error("QUOTE_WAIT", "Najpierw zakończ konfigurację połączenia.");
     const started = this.demoSlot.start(this.monotonicNow(), DEMO_INTERVAL_MS, async signal => {
       const credentials = await this.readCredentials({ signal });
       if (signal.aborted) return;
@@ -243,6 +252,7 @@ class TradingService {
   }
 
   dispatch(command) {
+    if (APP_COMMANDS.includes(command?.type)) return this.appOperations.dispatch(command);
     if (AUTO_COMMANDS.includes(command?.type)) return this.dispatchAuto(command);
     schema.command(command);
     const { type, environment, market } = command;
@@ -323,6 +333,7 @@ class TradingService {
   tick() {
     if (this.fault || this.closed) return;
     this.autoPaper.tick();
+    this.appOperations.tick();
     const demo = this.demoSlot.take();
     if (demo) {
       if (demo.ok && recent(demo.value?.time, this.now(), 30000)) {
@@ -350,6 +361,8 @@ class TradingService {
     this.closed = true;
     this.stopAll();
     this.autoPaper?.close();
+    this.appOperations?.close();
+    this.appSettings?.close();
     for (const store of Object.values(this.stores)) store.close();
   }
 }

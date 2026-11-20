@@ -179,8 +179,9 @@ if (!process.versions.electron) {
     assert.equal(isolation.process, "undefined");
     assert.equal(isolation.Buffer, "undefined");
     assert.equal(isolation.frozen, true);
-    assert.deepEqual(isolation.methods, ["arm", "autoConfigure", "autoSnapshot", "autoStart", "autoStop",
-      "close", "configure", "kill", "onStatus", "open", "refreshDemo", "run", "snapshot", "status", "step"]);
+    assert.deepEqual(isolation.methods, ["appSettings", "arm", "autoConfigure", "autoSnapshot", "autoStart", "autoStop",
+      "close", "configure", "connectionStatus", "kill", "manageConnection", "marketHistory", "onStatus", "open",
+      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "snapshot", "status", "step"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);
@@ -189,6 +190,7 @@ if (!process.versions.electron) {
     const starting = await snapshot(window);
     assert.equal(starting.environment, "paper");
     assert.equal(starting.running.spot, false);
+    await page(window, "document.getElementById('paper-tab').click()");
     await until(window, `!document.getElementById('settings-fields').disabled`, "Paper loaded");
     window.setSize(1280, 1100);
     await capture(window, "desktop-smoke.png");
@@ -223,9 +225,9 @@ if (!process.versions.electron) {
     await until(window, `!document.getElementById('settings-fields').disabled && document.getElementById('environment-heading').textContent.startsWith('Bybit Demo')`, "Bybit Demo loaded");
     assert.equal(await page(window, `document.getElementById('metrics').hidden && document.getElementById('long').disabled && document.getElementById('run').disabled`), true);
     await capture(window, "desktop-bybit-smoke.png");
-    await page(window, `document.getElementById('size').value='1111'; document.getElementById('size').dispatchEvent(new Event('input')); document.getElementById('save').click()`);
-    await until(window, `document.getElementById('config-state').textContent==='Zapisano' && document.getElementById('action-status').textContent==='Ustawienia zapisano.'`, "Bybit Demo config saved");
-    assert.equal((await snapshot(window, "bybit-demo")).configs.spot.size, 1111);
+    assert.equal(await page(window, "document.getElementById('strategy-panel').hidden"), true);
+    assert.equal(await page(window, "document.getElementById('account-configure').hidden"), false);
+    assert.equal((await snapshot(window, "bybit-demo")).configs.spot.size, 1000);
     await page(window, `document.getElementById('live-tab').click()`);
     await until(window, `!document.getElementById('settings-fields').disabled && document.getElementById('environment-heading').textContent.startsWith('Live')`, "Live loaded");
     assert.equal(await page(window, `document.getElementById('size').value`), "1000");
@@ -264,6 +266,7 @@ if (!process.versions.electron) {
     if (reopened.webContents.isLoading()) await once(reopened.webContents, "did-finish-load");
     await ready(runtime.client);
     const restored = await snapshot(reopened);
+    await page(reopened, "document.getElementById('paper-tab').click()");
     assert.equal(restored.configs.spot.size, 725);
     assert.deepEqual(restored.accounts.spot.position, position);
     assert.equal(restored.figures.spot.realized, realized);
@@ -305,6 +308,7 @@ if (!process.versions.electron) {
     if (stopped.webContents.isLoading()) await once(stopped.webContents, "did-finish-load");
     await ready(runtime.client);
     assert.equal((await snapshot(stopped)).running.spot, false);
+    await page(stopped, "document.getElementById('paper-tab').click()");
     runtime.client.child.kill();
     await once(runtime.client.child, "exit");
     assert.equal((await page(stopped, `window.poloqp.status()`)).state, "failed");

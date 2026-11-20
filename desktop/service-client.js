@@ -55,7 +55,8 @@ class ServiceClient extends EventEmitter {
     if (this.status.state !== "ready") return Promise.resolve(unavailable());
     const id = this.nextId++;
     return new Promise(resolve => {
-      const timer = setTimeout(() => this.fail("Przekroczono czas odpowiedzi silnika. Handel jest zablokowany; zlecenie nie będzie ponawiane."), this.timeoutMs);
+      const timeout = command.type === "marketHistory" ? Math.max(15000, this.timeoutMs) : this.timeoutMs;
+      const timer = setTimeout(() => this.fail("Przekroczono czas odpowiedzi silnika. Handel jest zablokowany; zlecenie nie będzie ponawiane."), timeout);
       this.pending.set(id, { resolve, timer });
       try { this.child.postMessage({ kind: "command", id, command }); }
       catch { this.fail("Nie udało się skontaktować z silnikiem. Handel jest zablokowany."); }

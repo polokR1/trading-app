@@ -3,13 +3,11 @@
 const { MARKETS } = require("../engine");
 const { analyzePair, netReturn, MIN_NET_PCT, BAR_MS, TAKE_PCT } = require("./auto-model");
 const { USDT_SYMBOL } = require("./bybit");
+const { SCAN_DEFAULTS } = require("./app-settings");
 
 const FEE = MARKETS.spot.fee;
 const PRICE_BUFFER = 0.001;
-const MAX_SPREAD_PCT = 0.20;
 const MAX_PRICE_DRIFT_PCT = 0.50;
-const MIN_TURNOVER = 1_000_000;
-const ANALYSIS_SIZE = 8;
 const NEWS_AGE_MS = 7 * 24 * 60 * 60_000;
 const FEED_MAX_AGE_MS = 5 * 60_000;
 
@@ -21,8 +19,9 @@ function latestClosedBar(time) {
   return Math.floor(time / BAR_MS) * BAR_MS - BAR_MS;
 }
 
-function tradable(ticker) {
-  return ticker && ticker.turnover >= MIN_TURNOVER && 100 * (ticker.ask - ticker.bid) / ticker.ask <= MAX_SPREAD_PCT;
+function tradable(ticker, settings) {
+  return ticker && ticker.turnover >= settings.minTurnover
+    && 100 * (ticker.ask - ticker.bid) / ticker.ask <= settings.maxSpreadPct;
 }
 
 function costPct(ticker) {
@@ -46,7 +45,7 @@ async function fetchBatch(bybit, signal) {
   return [instruments.value, news.status === "fulfilled" ? news.value : null];
 }
 
-async function scan(bybit, market, signal, now, analyze = analyzePair) {
+async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS) {
   const [list, newsFeed] = await fetchBatch(bybit, signal);
   const at = now();
   if (!recent(list.time, at, FEED_MAX_AGE_MS)) throw new Error("Instrument list expired.");
@@ -56,7 +55,7 @@ async function scan(bybit, market, signal, now, analyze = analyzePair) {
     && item.quote === "USDT" && item.symbol === item.base + item.quote);
   const eligible = active.flatMap(instrument => {
     const ticker = market.tickers.get(instrument.symbol);
-    return tradable(ticker) ? [{ ticker, instrument }] : [];
+    return tradable(ticker, settings) ? [{ ticker, instrument }] : [];
   }).sort((left, right) => right.ticker.turnover - left.ticker.turnover);
 
   const candidates = [];
@@ -94,14 +93,14 @@ async function scan(bybit, market, signal, now, analyze = analyzePair) {
     return candidate;
   }
 
-  const shortlist = eligible.slice(0, ANALYSIS_SIZE);
+  const shortlist = eligible.slice(0, settings.analysisSize);
   for (let start = 0; start < shortlist.length; start += 3) {
     const batch = await Promise.all(shortlist.slice(start, start + 3).map(analyzeInstrument));
     candidates.push(...batch);
   }
   return {
     bar: latestClosedBar(market.time), time: at, total: active.length, eligible: eligible.length,
-    analyzed: candidates.filter(candidate => candidate.netPct !== null).length, newsTime, news, candidates
+    analyzed: candidates.filter(candidate => candidate.netPct !== null).length, newsTime, news, candidates, settings
   };
 }
 
@@ -119,7 +118,7 @@ function rankCandidates(analysis, market, now) {
     const priced = { ...view, costPct: conservativeCost, netPct: estimate };
     if (!view.eligible) return priced;
     if (!currentNews) return { ...priced, eligible: false, reason: "Brak aktualnego odczytu komunikatów Bybit." };
-    if (!tradable(ticker) || conservativeCost > view.costPct) {
+    if (!tradable(ticker, analysis.settings ?? SCAN_DEFAULTS) || conservativeCost > view.costPct) {
       return { ...priced, eligible: false, reason: "Koszty lub płynność zmieniły się po analizie." };
     }
     if (Math.abs(drift) > MAX_PRICE_DRIFT_PCT || estimate < MIN_NET_PCT) {

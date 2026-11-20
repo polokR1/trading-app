@@ -1,3 +1,6 @@
+param(
+    [ValidateSet('bybit-demo', 'live')][string]$Environment = 'bybit-demo'
+)
 $ErrorActionPreference = 'Stop'
 
 try {
@@ -8,7 +11,6 @@ using System.Text;
 
 public static class PoloqPDemoCredential
 {
-    private const string Target = "PoloqP/BybitDemo/ReadOnly";
     private const uint GenericCredential = 1;
     private const int ErrorNotFound = 1168;
     private const int Missing = 10;
@@ -42,10 +44,11 @@ public static class PoloqPDemoCredential
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern void CredFree(IntPtr buffer);
 
-    public static int Read()
+    public static int Read(string environment)
     {
+        string target = environment == "live" ? "PoloqP/BybitLive/ReadOnly" : "PoloqP/BybitDemo/ReadOnly";
         IntPtr pointer;
-        if (!CredReadW(Target, GenericCredential, 0, out pointer))
+        if (!CredReadW(target, GenericCredential, 0, out pointer))
             return Marshal.GetLastWin32Error() == ErrorNotFound ? Missing : Unavailable;
 
         try
@@ -99,7 +102,7 @@ public static class PoloqPDemoCredential
     }
 }
 '@
-    exit [PoloqPDemoCredential]::Read()
+    exit [PoloqPDemoCredential]::Read($Environment)
 } catch {
     exit 12
 }

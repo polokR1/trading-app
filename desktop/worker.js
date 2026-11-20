@@ -25,7 +25,7 @@ try {
       catch { fatal(); }
     }
   }, 700);
-  port.on("message", ({ data }) => {
+  port.on("message", async ({ data }) => {
     if (!data || typeof data !== "object") return fatal();
     if (data.kind === "stop") {
       clearInterval(timer);
@@ -37,11 +37,12 @@ try {
     }
     if (failed || data.kind !== "command" || !Number.isSafeInteger(data.id)) return;
     try {
-      const snapshot = service.dispatch(data.command);
+      const snapshot = await service.dispatch(data.command);
       port.postMessage({ kind: "reply", id: data.id, response: { ok: true, snapshot } });
     } catch (error) {
       if (error.fatal) return fatal();
-      const expected = ["VALIDATION_ERROR", "ENVIRONMENT_BLOCKED", "HALTED", "ORDER_REJECTED", "QUOTE_REQUIRED", "QUOTE_WAIT"];
+      const expected = ["VALIDATION_ERROR", "ENVIRONMENT_BLOCKED", "HALTED", "ORDER_REJECTED", "QUOTE_REQUIRED",
+        "QUOTE_WAIT", "BYBIT_RATE_LIMITED", "MARKET_UNAVAILABLE"];
       if (!expected.includes(error.code)) return fatal();
       port.postMessage({ kind: "reply", id: data.id, response: {
         ok: false, error: { code: error.code, message: error.message }

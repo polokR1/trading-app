@@ -2,7 +2,7 @@
   "name": "poloqp-trading-ai",
   "productName": "PoloqP Trading AI",
   "author": "PoloqP",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "PoloqP Trading AI for Windows",
   "main": "desktop/main.js",
@@ -16,6 +16,7 @@
     "smoke:desktop": "node scripts/desktop-smoke.js",
     "smoke:market": "node scripts/desktop-smoke.js --market",
     "smoke:auto": "node scripts/desktop-smoke.js --auto",
+    "smoke:product": "node scripts/product-smoke.js",
     "build:windows": "electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {
@@ -27,8 +28,11 @@
   },
   "build": {
     "appId": "com.poloqp.tradingai",
-    "files": ["package.json", "desktop/**/*", "backend/**/*", "!backend/read-demo-credential.ps1", "engine.js", "style.css"],
-    "extraResources": [{ "from": "backend/read-demo-credential.ps1", "to": "credentials/read-demo-credential.ps1" }],
+    "files": ["package.json", "desktop/**/*", "backend/**/*", "!backend/read-demo-credential.ps1", "!backend/manage-credential.ps1", "engine.js", "style.css"],
+    "extraResources": [
+      { "from": "backend/read-demo-credential.ps1", "to": "credentials/read-demo-credential.ps1" },
+      { "from": "backend/manage-credential.ps1", "to": "credentials/manage-credential.ps1" }
+    ],
     "publish": null,
     "win": {
       "signExecutable": false

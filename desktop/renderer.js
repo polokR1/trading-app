@@ -3,6 +3,8 @@
 (() => {
   const $ = id => document.getElementById(id);
   const bridge = window.poloqp;
+  const ui = window.poloqpUi;
+  const i18n = window.poloqpI18n;
   const autoBook = "paper-auto";
   const names = { paper: "Paper · syntetyczny", "paper-market": "Paper · notowania Bybit", [autoBook]: "Auto Paper", "bybit-demo": "Bybit Demo", live: "Live" };
   const environments = Object.keys(names);
@@ -11,7 +13,7 @@
     paper: "Ceny są generowane lokalnie. Środki, zlecenia i wyniki są symulowane.",
     "paper-market": "Źródłem cen są publiczne notowania globalnego Bybit. Środki, zlecenia i wyniki są symulowane lokalnie.",
     "bybit-demo": "Ręczny podgląd sald i pozycji konta Bybit Demo w trybie tylko do odczytu.",
-    live: "Handel Live jest wyłączony."
+    live: "Rzeczywisty rachunek Bybit Live. Salda i pozycje pochodzą z giełdy po ręcznym odczycie."
   };
   const markets = { spot: "Spot", futures: "Futures USDT" };
   const snapshots = new Map();
@@ -26,22 +28,31 @@
     sessionLossPct: "session-limit", drawdownPct: "drawdown-limit",
     volatilityPct: "volatility-limit", auto: "auto"
   };
-  const moneyFormat = new Intl.NumberFormat("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const countFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 0 });
-  const priceFormat = new Intl.NumberFormat("pl-PL", { maximumSignificantDigits: 10 });
-  const dateFormat = new Intl.DateTimeFormat("pl-PL", { dateStyle: "medium", timeStyle: "medium" });
+  let moneyFormat;
+  let countFormat;
+  let priceFormat;
+  let dateFormat;
+  function updateFormats() {
+    const locale = i18n?.locale ?? "pl-PL";
+    moneyFormat = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    countFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+    priceFormat = new Intl.NumberFormat(locale, { maximumSignificantDigits: 10 });
+    dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" });
+  }
+  updateFormats();
   const quoteLabels = {
     idle: "Brak odczytu notowań", loading: "Pobieranie notowania…", fresh: "Notowanie aktualne",
     stale: "Notowanie nieaktualne", unavailable: "Notowania niedostępne"
   };
   const demoLabels = {
-    idle: "Brak odczytu konta", refreshing: "Odświeżanie konta…", ready: "Odczyt konta gotowy", unavailable: "Dane konta niedostępne"
+    idle: "Brak odczytu konta", refreshing: "Odświeżanie konta…", ready: "Odczyt konta gotowy",
+    stale: "Dane konta wymagają odświeżenia", unavailable: "Dane konta niedostępne"
   };
   const autoLabels = {
     stopped: "Automat wstrzymany", running: "Automat działa",
     waiting: "Automat czeka na dane", halted: "Automat zablokowany"
   };
-  let activeEnvironment = "paper";
+  let activeEnvironment = autoBook;
   let activeMarket = "spot";
   let engineStatus = { state: "starting", message: "Oczekiwanie na silnik…" };
   let busy = false;
@@ -84,6 +95,7 @@
 
   function recordMessage(environment, market, text, error = false) {
     messages.set(key(environment, market), { text, error });
+    ui?.record(text, error ? "error" : "success");
   }
 
   function acceptSnapshot(snapshot, environment) {
@@ -95,6 +107,9 @@
       const previous = snapshots.get(autoBook);
       if (previous && snapshot.revision < previous.revision) return;
       snapshots.set(autoBook, snapshot);
+      if (previous && snapshot.status !== previous.status) ui?.record(snapshot.message, snapshot.status === "halted" ? "error" : "success");
+      if (previous && snapshot.positions.length > previous.positions.length) ui?.record("Automat otworzył pozycję Paper.");
+      if (previous && snapshot.trades.length > previous.trades.length) ui?.record("Automat zamknął pozycję Paper.");
       return;
     }
     if (!snapshot || snapshot.environment !== environment || !snapshot.configs
@@ -104,6 +119,11 @@
     const previous = snapshots.get(environment);
     if (previous && snapshot.revision < previous.revision) return;
     snapshots.set(environment, snapshot);
+    const previousAccount = previous?.accountRead ?? previous?.demo;
+    const currentAccount = snapshot.accountRead ?? snapshot.demo;
+    if (currentAccount && previousAccount?.status !== currentAccount.status) {
+      ui?.record(currentAccount.message || demoLabels[currentAccount.status], currentAccount.status === "unavailable" ? "error" : "success");
+    }
     for (const market of Object.keys(markets)) {
       const draftKey = key(environment, market);
       const draft = drafts.get(draftKey);
@@ -197,6 +217,7 @@
     }
     busy = true;
     recordMessage(environment, market, "Wykonywanie operacji…");
+    ui?.record("Wykonywanie operacji…", "pending");
     renderControls();
     try {
       const response = await bridge[method](environment, ...args);
@@ -213,20 +234,23 @@
   }
 
   async function refreshDemo() {
-    if ($("demo-refresh").disabled || activeEnvironment !== "bybit-demo") return;
+    if ($("demo-refresh").disabled || !["bybit-demo", "live"].includes(activeEnvironment)) return;
+    const environment = activeEnvironment;
     demoRefreshPending = true;
     demoRefreshError = "";
     renderDemo(activeSnapshot());
     renderControls();
+    ui?.record("Odczytywanie sald i pozycji Bybit…", "pending");
     try {
-      const response = await bridge.refreshDemo("bybit-demo");
+      const response = await bridge.refreshAccount(environment);
       if (!response || !response.ok) throw new Error(errorMessage(response && response.error));
-      acceptSnapshot(response.snapshot, "bybit-demo");
+      acceptSnapshot(response.snapshot, environment);
     } catch (error) {
       demoRefreshError = errorMessage(error);
+      ui?.record(demoRefreshError, "error");
     } finally {
       demoRefreshPending = false;
-      if (!closed && activeEnvironment === "bybit-demo") render();
+      if (!closed && activeEnvironment === environment) render();
     }
   }
 
@@ -234,11 +258,15 @@
     if (busy || !ready() || activeEnvironment !== autoBook) return;
     busy = true;
     messages.delete(key(autoBook, "spot"));
+    const pending = { autoStart: "Uruchamianie automatu i pobieranie rynku…", autoStop: "Zatrzymywanie automatu…", autoConfigure: "Zapisywanie poziomu ryzyka…" };
+    ui?.record(pending[method], "pending");
     render();
     try {
       const response = await bridge[method](...args);
       if (!response || !response.ok) throw new Error(errorMessage(response && response.error));
       acceptSnapshot(response.snapshot, autoBook);
+      const complete = { autoStart: "Automat uruchomiony. Oczekiwanie na analizę rynku.", autoStop: "Automat zatrzymany. Pozycje pozostają zapisane.", autoConfigure: "Poziom ryzyka zapisano." };
+      ui?.record(complete[method]);
     } catch (error) {
       recordMessage(autoBook, "spot", errorMessage(error), true);
     } finally {
@@ -298,8 +326,9 @@
     const page = historyPage();
     $("history-prev").disabled = busy || !paper || page === 0;
     $("history-next").disabled = busy || !paper || (page + 1) * historyPageSize >= tradeCount;
-    $("demo-refresh").disabled = !available || activeEnvironment !== "bybit-demo"
-      || !snapshot.demo || demoRefreshPending || snapshot.demo.status === "refreshing";
+    const accountRead = snapshot?.accountRead ?? snapshot?.demo;
+    $("demo-refresh").disabled = !available || !["bybit-demo", "live"].includes(activeEnvironment)
+      || !accountRead || demoRefreshPending || accountRead.status === "refreshing";
     const message = messages.get(key(activeEnvironment, activeMarket));
     $("action-status").textContent = message ? message.text : "";
     $("action-status").className = "action-status muted" + (message && message.error ? " error" : "");
@@ -340,7 +369,7 @@
     if (status === "fresh") quoteExpiryTimer = window.setTimeout(render, Math.max(0, feed.expiresAt - Date.now()));
   }
 
-  const demoDecimal = value => typeof value === "string" && value ? value.replace(".", ",") : "—";
+  const demoDecimal = value => typeof value === "string" && value ? i18n?.language === "en" ? value : value.replace(".", ",") : "—";
 
   function renderTable(id, rows) {
     const table = $(id);
@@ -355,11 +384,16 @@
   }
 
   function renderDemo(snapshot) {
-    const demo = snapshot?.demo;
+    const demo = snapshot?.accountRead ?? snapshot?.demo;
     const status = demoRefreshPending ? "refreshing" : demoRefreshError ? "unavailable" : demo?.status || "idle";
     const detail = demoRefreshPending ? "" : demoRefreshError || demo?.message || "";
     renderConnectionStatus("demo", status, demoLabels[status], detail);
     const account = demo?.account;
+    $("demo-panel").dataset.environment = activeEnvironment;
+    $("demo-heading").textContent = activeEnvironment === "live" ? "Rzeczywiste konto Bybit Live" : "Konto Bybit Demo";
+    $("demo-positions-heading").textContent = activeEnvironment === "live"
+      ? "Otwarte pozycje kontraktów USDT" : "Otwarte pozycje BTCUSDT Futures";
+    $("demo-positions-heading").textContent = activeEnvironment === "live" ? "Otwarte pozycje kontraktów USDT" : "Otwarte pozycje BTCUSDT Futures";
     $("demo-account").hidden = !account;
     if (!account) return;
     $("demo-equity").textContent = account.equityUsd == null ? "—" : demoDecimal(account.equityUsd) + " USD";
@@ -377,7 +411,8 @@
     const status = snapshot?.status ?? "stopped";
     const running = snapshot?.running === true;
     const available = ready() && !busy && Boolean(snapshot);
-    const error = messages.get(key(autoBook, "spot"))?.text || autoSnapshotError;
+    const operationMessage = messages.get(key(autoBook, "spot"));
+    const error = (operationMessage?.error ? operationMessage.text : "") || autoSnapshotError;
     const detail = snapshot?.message || "";
     const label = snapshot ? autoLabels[status] : "Oczekiwanie na stan automatu";
     $("auto-status").dataset.status = status;
@@ -558,6 +593,7 @@
     $("auto-panel").hidden = !auto;
     if (auto) {
       renderAuto(snapshot);
+      ui?.update(activeEnvironment, snapshot, engineStatus);
       return;
     }
     $("market").value = activeMarket;
@@ -571,18 +607,20 @@
     $("metrics").hidden = !paper;
     $("paper-data").hidden = !paper;
     $("quote-panel").hidden = !marketPaper;
-    $("demo-panel").hidden = !demo;
-    $("exchange-data").hidden = activeEnvironment !== "live";
+    $("demo-panel").hidden = !demo && activeEnvironment !== "live";
+    $("exchange-data").hidden = true;
+    $("strategy-panel").hidden = !paper;
     $("history-panel").hidden = !paper;
     $("order-note").hidden = !paper;
     $("order-actions").hidden = !paper;
     $("auto-label").textContent = marketPaper ? "Automatyczne wejścia po odczycie notowania"
       : paper ? "Automatyczne wejścia przy krokach symulacji" : "Automatyczne wejścia · tylko zapis ustawienia";
     if (paper) renderPaper(snapshot, marketPaper);
-    if (demo) renderDemo(snapshot);
+    if (demo || activeEnvironment === "live") renderDemo(snapshot);
     if (activeEnvironment === "live") $("exchange-reason").textContent = snapshot?.capabilities.reason || "Wczytywanie ustawień środowiska…";
     loadFields();
     renderControls();
+    ui?.update(activeEnvironment, snapshot, engineStatus);
   }
 
   function renderPaper(snapshot, marketPaper) {
@@ -613,6 +651,7 @@
     activeEnvironment = environment;
     activeMarket = market;
     displayedConfig = null;
+    demoRefreshError = "";
     marketSelections[environment] = market;
     render();
     if (ready()) refreshSnapshot(environment).catch(error => {
@@ -673,6 +712,12 @@
   }
   window.addEventListener("resize", () => {
     if (paperBooks.includes(activeEnvironment)) draw(activeSnapshot()?.accounts?.[activeMarket]?.prices);
+  });
+  window.addEventListener("poloqp-language", () => { updateFormats(); render(); });
+  window.addEventListener("poloqp-account", event => {
+    const { environment, snapshot } = event.detail;
+    acceptSnapshot(snapshot, environment);
+    if (activeEnvironment === environment) render();
   });
   window.addEventListener("beforeunload", () => {
     closed = true;

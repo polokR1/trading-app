@@ -10,6 +10,7 @@ const RECV_WINDOW = "5000";
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_BTC_PRICE = 10_000_000;
 const USDT_SYMBOL = /^[A-Z0-9]{1,32}USDT$/;
+const LINEAR_USDT_SYMBOL = /^[A-Z0-9]{1,32}USDT(?:-\d{2}[A-Z]{3}\d{2})?$/;
 const CANDLE_MINUTES = 15;
 const CANDLE_MS = CANDLE_MINUTES * 60_000;
 const CANDLE_LIMIT = 400;
@@ -22,6 +23,8 @@ const ERROR_MESSAGES = {
   BYBIT_RATE_LIMITED: "Bybit ograniczył liczbę zapytań.",
   DEMO_AUTH: "Bybit Demo nie mógł uwierzytelnić odczytu. Sprawdź klucz i czas systemowy.",
   DEMO_READ_ONLY_REQUIRED: "Odczyt konta wymaga klucza Bybit Demo z uprawnieniami tylko do odczytu.",
+  LIVE_AUTH: "Bybit nie zaakceptował odczytu Live. Sprawdź klucz, region konta i czas systemowy.",
+  LIVE_READ_ONLY_REQUIRED: "Odczyt konta Live wymaga klucza z uprawnieniami tylko do odczytu.",
   VALIDATION_ERROR: "Wybrany rynek Bybit nie jest obsługiwany."
 };
 
@@ -155,6 +158,19 @@ function demoPositions(result) {
   return positions;
 }
 
+function livePosition(position) {
+  const { symbol, side, size, avgPrice, markPrice, unrealisedPnl } = position ?? {};
+  requireResponse(typeof symbol === "string" && LINEAR_USDT_SYMBOL.test(symbol));
+  const quantity = Number(decimal(size));
+  requireResponse(Number.isFinite(quantity) && quantity >= 0 && !size.startsWith("-"));
+  if (quantity === 0) return null;
+  requireResponse(side === "Buy" || side === "Sell");
+  for (const price of [avgPrice, markPrice]) {
+    requireResponse(Number(decimal(price)) > 0 && Number.isFinite(Number(price)));
+  }
+  return { symbol, side, size, avgPrice, markPrice, unrealisedPnl: decimal(unrealisedPnl) };
+}
+
 async function readJson(response, signal) {
   requireResponse(response.body);
   const reader = response.body.getReader();
@@ -272,8 +288,51 @@ class BybitClient {
     };
   }
 
+  async liveAccount(credentials, { signal } = {}) {
+    const { key, secret } = credentials ?? {};
+    if (!validCredential(key) || !validCredential(secret)) throw new BybitError("LIVE_AUTH");
+    try {
+      const keyInfo = await this.#signedGet(PUBLIC_ORIGIN, "/v5/user/query-api", key, secret, signal);
+      if (keyInfo.result.readOnly !== 1) throw new BybitError("LIVE_READ_ONLY_REQUIRED");
+      const wallet = await this.#signedGet(PUBLIC_ORIGIN, "/v5/account/wallet-balance?accountType=UNIFIED", key, secret, signal);
+      const positions = [];
+      const seenCursors = new Set();
+      const seenPositions = new Set();
+      let cursor = "";
+      let time = wallet.time;
+      for (let page = 0; page < 10; page++) {
+        const suffix = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
+        const result = await this.#signedGet(PUBLIC_ORIGIN, "/v5/position/list?category=linear&settleCoin=USDT&limit=200" + suffix, key, secret, signal);
+        const { category, list, nextPageCursor } = result.result;
+        requireResponse(category === "linear" && Array.isArray(list) && list.length <= 200);
+        requireResponse(typeof nextPageCursor === "string" && nextPageCursor.length <= 1024
+          && !/[\u0000-\u001f\u007f]/.test(nextPageCursor) && !seenCursors.has(nextPageCursor));
+        for (const item of list) {
+          const position = livePosition(item);
+          if (!position) continue;
+          const identity = position.symbol + ":" + position.side;
+          requireResponse(!seenPositions.has(identity));
+          seenPositions.add(identity);
+          positions.push(position);
+        }
+        time = Math.min(time, result.time);
+        cursor = nextPageCursor;
+        if (!cursor) return { time, ...demoWallet(wallet.result), positions };
+        seenCursors.add(cursor);
+      }
+      throw new BybitError("BYBIT_INVALID_RESPONSE");
+    } catch (error) {
+      if (error.code === "DEMO_AUTH") throw new BybitError("LIVE_AUTH");
+      throw error;
+    }
+  }
+
   async #demoGet(endpoint, key, secret, signal) {
-    const url = new URL(DEMO_ORIGIN + endpoint);
+    return this.#signedGet(DEMO_ORIGIN, endpoint, key, secret, signal);
+  }
+
+  async #signedGet(origin, endpoint, key, secret, signal) {
+    const url = new URL(origin + endpoint);
     const now = this.#now();
     if (!validTimestamp(now)) throw new BybitError("DEMO_AUTH");
     const timestamp = String(now);
