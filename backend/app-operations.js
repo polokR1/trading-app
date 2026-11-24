@@ -128,6 +128,10 @@ class AppOperations {
     switch (command.type) {
       case "appSettings": return this.service.appSettings.snapshot();
       case "saveAppSettings": {
+        const changingGoal = Object.keys(command.patch?.settings ?? {}).some(key =>
+          ["dailyProfitTargetPct", "dailyGoalAction"].includes(key)
+          && command.patch.settings[key] !== this.service.appSettings.state.settings[key]);
+        if (changingGoal && this.service.autoPaper.running) validation("Wstrzymaj automat przed zmianą celu dziennego.");
         const changingScan = Object.keys(command.patch?.settings ?? {}).some(key =>
           ["minTurnover", "maxSpreadPct", "analysisSize"].includes(key)
           && command.patch.settings[key] !== this.service.appSettings.state.settings[key]);

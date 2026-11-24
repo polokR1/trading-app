@@ -98,7 +98,9 @@ class TradingService {
       }
       this.appSettings = new AppSettings(root);
       this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
-        scanSettings: () => this.appSettings.state.settings });
+        scanSettings: () => this.appSettings.state.settings,
+        dailySettings: () => ({ targetPct: this.appSettings.state.settings.dailyProfitTargetPct,
+          action: this.appSettings.state.settings.dailyGoalAction }) });
       this.appOperations = new AppOperations(this, { readAccountCredentials, manageCredentials });
       this.demoOrders = new DemoOrders(root, { bybit: () => this.getBybit(), now, monotonicNow,
         readCredentials: readAccountCredentials, manageCredentials, language: () => this.appSettings.state.language });

@@ -109,6 +109,9 @@ if (!process.versions.electron) {
     await until(window, "document.getElementById('demo-orders-panel').hidden", "Demo order panel hidden in Live");
     await page(window, "document.getElementById('paper-tab').click()");
     await until(window, "document.getElementById('demo-orders-panel').hidden", "Demo order panel hidden in Paper");
+    await until(window, "document.getElementById('market-states').textContent.includes('automatyczne zlecenia wyłączone')", "Paper clearly reports disabled automatic entries");
+    assert.ok(await page(window, "document.getElementById('order-note').textContent.includes('Automatyczne zlecenia są wyłączone')"));
+    evidence.paperAutoEntryState = true;
     await page(window, "document.getElementById('paper-auto-tab').click()");
     await until(window, "!document.getElementById('auto-panel').hidden", "Auto tab restored");
     await page(window, "document.getElementById('open-help').click()");
@@ -117,6 +120,8 @@ if (!process.versions.electron) {
     await page(window, "document.getElementById('close-help').click(); document.getElementById('open-settings').click()");
     assert.equal(await page(window, "document.getElementById('application-settings').open"), true);
     assert.equal(await page(window, "document.getElementById('setting-stop').disabled"), true);
+    await until(window, "!document.getElementById('setting-daily-goal-enabled').disabled", "daily settings know Auto Paper is paused");
+    assert.equal(await page(window, "document.getElementById('setting-daily-goal-enabled').checked"), false);
     for (const environment of ["bybit-demo", "live"]) {
       await until(window, "window.poloqp.connectionStatus(" + JSON.stringify(environment) + ").then(response => response.ok && !response.snapshot.reading && typeof response.snapshot.configured === 'boolean')", "connection metadata resolved");
       const response = await page(window, "window.poloqp.connectionStatus(" + JSON.stringify(environment) + ")");
@@ -136,7 +141,7 @@ if (!process.versions.electron) {
       evidence.missingKeyError = await page(window, "document.getElementById('connection-feedback').textContent");
       assert.ok(evidence.missingKeyError.length > 0);
     }
-    await page(window, "document.getElementById('app-language').value='en'; document.getElementById('app-language').dispatchEvent(new Event('change')); document.getElementById('setting-turnover').value='2000000'; document.getElementById('setting-spread').value='0.15'; document.getElementById('setting-pairs').value='4'; document.getElementById('save-application-settings').click()");
+    await page(window, "document.getElementById('setting-daily-goal-enabled').checked=true; document.getElementById('setting-daily-goal-enabled').dispatchEvent(new Event('change')); document.getElementById('setting-daily-target').value='10'; document.getElementById('setting-daily-target').dispatchEvent(new Event('input')); document.getElementById('setting-daily-action').value='observe'; document.getElementById('setting-daily-action').dispatchEvent(new Event('change')); document.getElementById('app-language').value='en'; document.getElementById('app-language').dispatchEvent(new Event('change')); document.getElementById('setting-turnover').value='2000000'; document.getElementById('setting-spread').value='0.15'; document.getElementById('setting-pairs').value='4'; document.getElementById('save-application-settings').click()");
     await until(window, "document.documentElement.lang === 'en' && document.getElementById('settings-feedback').textContent.includes('saved')", "English settings saved");
     const settings = await page(window, "window.poloqp.appSettings()");
     assert.equal(settings.ok, true);
@@ -144,6 +149,10 @@ if (!process.versions.electron) {
     assert.equal(settings.snapshot.settings.minTurnover, 2000000);
     assert.equal(settings.snapshot.settings.maxSpreadPct, 0.15);
     assert.equal(settings.snapshot.settings.analysisSize, 4);
+    assert.equal(settings.snapshot.settings.dailyProfitTargetPct, 10);
+    assert.equal(settings.snapshot.settings.dailyGoalAction, "observe");
+    assert.equal(await page(window, "document.getElementById('auto-daily-goal').hidden"), false);
+    evidence.dailyGoalSettings = { targetPct: 10, action: "observe" };
     assert.equal(await page(window, "document.getElementById('application-settings-heading').textContent"), "Application settings");
     await capture(window, "product-settings.png");
     await page(window, "document.getElementById('close-settings').click()");
@@ -164,6 +173,8 @@ if (!process.versions.electron) {
     await until(restored, "document.documentElement.lang === 'en'", "saved language restored");
     const persisted = await page(restored, "window.poloqp.appSettings()");
     assert.equal(persisted.snapshot.settings.analysisSize, 4);
+    assert.equal(persisted.snapshot.settings.dailyProfitTargetPct, 10);
+    assert.equal(persisted.snapshot.settings.dailyGoalAction, "observe");
     await page(restored, "document.getElementById('open-settings').click(); document.getElementById('app-language').value='pl'; document.getElementById('app-language').dispatchEvent(new Event('change')); document.getElementById('save-application-settings').click()");
     await until(restored, "document.documentElement.lang === 'pl' && document.getElementById('settings-feedback').textContent === 'Ustawienia aplikacji zapisano.'", "Polish settings saved");
     assert.equal(await page(restored, "document.getElementById('application-settings-heading').textContent"), "Ustawienia aplikacji");

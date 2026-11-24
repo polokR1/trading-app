@@ -3,6 +3,8 @@ const { Store } = require("./store");
 const { version } = require("../package.json");
 
 const SCAN_DEFAULTS = Object.freeze({ minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8 });
+const GOAL_DEFAULTS = Object.freeze({ dailyProfitTargetPct: 0, dailyGoalAction: "pause" });
+const SETTING_NAMES = [...Object.keys(SCAN_DEFAULTS), ...Object.keys(GOAL_DEFAULTS)];
 const MODEL_RULES = Object.freeze({ stopPct: 2, takePct: 4, maxHoldMinutes: 60 });
 
 function invalid() {
@@ -17,14 +19,19 @@ function validatePatch(patch) {
   fields(patch, ["language", "settings"]);
   if (Object.hasOwn(patch, "language") && !["pl", "en"].includes(patch.language)) invalid();
   if (!Object.hasOwn(patch, "settings")) return;
-  fields(patch.settings, [...Object.keys(SCAN_DEFAULTS), ...Object.keys(MODEL_RULES)]);
+  fields(patch.settings, [...SETTING_NAMES, ...Object.keys(MODEL_RULES)]);
   for (const [key, value] of Object.entries(patch.settings)) {
+    if (key === "dailyGoalAction") {
+      if (!["pause", "observe"].includes(value)) invalid();
+      continue;
+    }
     if (!Number.isFinite(value)) invalid();
     if (Object.hasOwn(MODEL_RULES, key)) {
       if (value !== MODEL_RULES[key]) invalid();
     } else if (key === "minTurnover" && (value < 100_000 || value > 1e10)) invalid();
     else if (key === "maxSpreadPct" && (value < 0.01 || value > 1)) invalid();
     else if (key === "analysisSize" && (!Number.isInteger(value) || value < 1 || value > 24)) invalid();
+    else if (key === "dailyProfitTargetPct" && value !== 0 && (value < 0.1 || value > 100)) invalid();
   }
 }
 
@@ -33,13 +40,18 @@ class AppSettings {
     this.store = new Store(root, "app-settings");
     try {
       const loaded = this.store.load();
-      this.state = loaded?.snapshot ?? { environment: "app-settings", language: "pl", settings: { ...SCAN_DEFAULTS } };
+      this.state = loaded?.snapshot ?? { environment: "app-settings", language: "pl", settings: { ...SCAN_DEFAULTS, ...GOAL_DEFAULTS } };
       fields(this.state, ["environment", "language", "settings"]);
-      if (this.state.environment !== "app-settings" || Object.keys(this.state.settings).length !== 3
-          || !Object.keys(SCAN_DEFAULTS).every(key => Object.hasOwn(this.state.settings, key))
+      const legacy = this.state.settings && Object.keys(this.state.settings).length === 3
+        && Object.keys(SCAN_DEFAULTS).every(key => Object.hasOwn(this.state.settings, key));
+      const current = this.state.settings && Object.keys(this.state.settings).length === SETTING_NAMES.length
+        && SETTING_NAMES.every(key => Object.hasOwn(this.state.settings, key));
+      if (this.state.environment !== "app-settings" || (!legacy && !current)
           || !["pl", "en"].includes(this.state.language)) invalid();
       validatePatch({ language: this.state.language, settings: this.state.settings });
-      this.revision = loaded?.revision ?? this.store.save(this.state, 0, { type: "initialize" });
+      if (legacy) this.state = { ...this.state, settings: { ...this.state.settings, ...GOAL_DEFAULTS } };
+      this.revision = legacy && loaded ? this.store.save(this.state, loaded.revision, { type: "daily-settings-migration" })
+        : loaded?.revision ?? this.store.save(this.state, 0, { type: "initialize" });
     } catch (error) { this.store.close(); throw error; }
   }
   snapshot() {
@@ -48,7 +60,7 @@ class AppSettings {
   save(patch) {
     validatePatch(patch);
     const settings = { ...this.state.settings };
-    for (const name of Object.keys(SCAN_DEFAULTS)) {
+    for (const name of SETTING_NAMES) {
       if (Object.hasOwn(patch.settings ?? {}, name)) settings[name] = patch.settings[name];
     }
     const next = { ...this.state, language: patch.language ?? this.state.language, settings };

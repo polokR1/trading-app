@@ -210,6 +210,20 @@
         <div><small>Bieżące obsunięcie*</small><strong id="auto-drawdown">—</strong></div>
       </section>
 
+      <section id="auto-daily-goal" class="panel auto-section daily-goal-card" aria-labelledby="auto-goal-heading">
+        <div class="panel-head"><h3 id="auto-goal-heading">Dzienny cel zysku Auto Paper</h3><span id="auto-goal-action" class="muted">—</span></div>
+        <p id="auto-goal-status" class="connection-state hint" role="status">Stan celu niedostępny.</p>
+        <dl class="data-pairs auto-pairs">
+          <div><dt>Wynik netto okresu*</dt><dd id="auto-goal-gain">Niedostępne</dd></div>
+          <div><dt>Postęp do celu</dt><dd id="auto-goal-progress">Niedostępne</dd></div>
+          <div><dt>Cel zysku</dt><dd id="auto-goal-target">Niedostępne</dd></div>
+          <div><dt>Koniec okresu</dt><dd><time id="auto-goal-end">Niedostępne</time></dd></div>
+        </dl>
+        <progress id="auto-goal-progress-bar" max="100" aria-label="Postęp do celu" hidden></progress>
+        <p class="muted hint footnote">Okres obejmuje kolejne 24 godziny od pierwszej aktualnej wyceny. Wynik uwzględnia naliczone i szacowane prowizje zamknięcia.</p>
+        <p class="muted hint footnote">Cel nie gwarantuje zysku i nie zmienia poziomu ryzyka ani warunków wejścia. Dotyczy wyłącznie Auto Paper.</p>
+      </section>
+
       <section class="panel auto-section market-chart" aria-labelledby="market-chart-heading">
         <div class="panel-head"><div><h3 id="market-chart-heading">Wykres rynku</h3><p class="muted hint">Zamknięte świece 15 min · Bybit Spot</p></div><div class="actions"><label for="chart-symbol">Para</label><select id="chart-symbol"><option value="BTCUSDT">BTCUSDT</option></select><button id="chart-refresh" type="button">Odśwież wykres</button></div></div>
         <p id="chart-status" class="muted hint" role="status">Wykres zostanie pobrany po uruchomieniu silnika.</p>
@@ -285,6 +299,15 @@
             <label>Take profit modelu (%)<input id="setting-take" type="number" disabled></label>
             <label>Czas pozycji modelu (min)<input id="setting-hold" type="number" disabled></label>
           </div>
+          <fieldset id="daily-goal-settings" disabled>
+            <legend class="visually-hidden">Dzienny cel zysku Auto Paper</legend>
+            <label class="toggle"><input id="setting-daily-goal-enabled" type="checkbox"><span>Dzienny cel zysku Auto Paper</span></label>
+            <div class="fields">
+              <label>Cel zysku (%)<input id="setting-daily-target" type="number" min="0.1" max="100" step="0.1" value="10" required disabled></label>
+              <label>Działanie po osiągnięciu celu<select id="setting-daily-action" disabled><option value="pause">Zamknij pozycje i wstrzymaj</option><option value="observe">Tylko pokazuj postęp</option></select></label>
+            </div>
+            <p id="daily-goal-settings-note" class="muted hint">Wstrzymaj Auto Paper, aby zmienić dzienny cel.</p>
+          </fieldset>
           <p id="settings-feedback" class="muted hint" role="status">Odczytywanie ustawień…</p>
           <button id="save-application-settings" class="primary" type="submit">Zapisz ustawienia aplikacji</button>
         </fieldset>

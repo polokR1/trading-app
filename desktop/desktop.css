@@ -92,6 +92,9 @@ fieldset:disabled { opacity: .65; }
 .auto-metrics > div { min-width: 0; }
 .auto-section { margin-bottom: 12px; min-width: 0; }
 .auto-section h3 { margin: 0; font-size: 1.08rem; }
+.daily-goal-card progress { display: block; width: 100%; height: 14px; accent-color: #75ebbb; }
+.daily-goal-card .panel-head > .muted { font-size: .9rem; }
+#daily-goal-settings { border-top: 1px solid #344760; margin-top: 20px; padding-top: 6px; }
 .auto-section table { font-variant-numeric: tabular-nums; }
 .auto-section td:last-child { white-space: normal; min-width: 10ch; }
 .auto-history { max-height: 340px; }

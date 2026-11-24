@@ -8,18 +8,23 @@ const ENVIRONMENT = "paper-auto";
 const STARTING_CASH = 10_000;
 const HISTORY_LIMIT = 250;
 const MIN_NOTIONAL = 10;
+const DAILY_PERIOD_MS = 24 * 60 * 60_000;
 const LIMITS = Object.freeze({
   low: Object.freeze({ riskPct: 0.5, maxPositions: 1, exposurePct: 15, drawdownPct: 3 }),
   medium: Object.freeze({ riskPct: 1, maxPositions: 2, exposurePct: 35, drawdownPct: 5 }),
   high: Object.freeze({ riskPct: 2, maxPositions: 3, exposurePct: 55, drawdownPct: 8 })
 });
-const EXIT_REASONS = Object.freeze({ stop: "Stop loss", take: "Take profit", time: "Limit czasu", drawdown: "Limit obsunięcia" });
+const EXIT_REASONS = Object.freeze({ stop: "Stop loss", take: "Take profit", time: "Limit czasu", drawdown: "Limit obsunięcia", dailyGoal: "Dzienny cel zysku" });
 const isRisk = value => typeof value === "string" && Object.hasOwn(LIMITS, value);
+
+function initializeDailyGoal(targetPct = 0, action = "pause") {
+  return { targetPct, action, startedAt: null, endsAt: null, openingEquity: null, reachedAt: null };
+}
 
 function initialize() {
   return {
     environment: ENVIRONMENT, risk: "low", cash: STARTING_CASH, peak: STARTING_CASH,
-    realized: 0, fees: 0, halt: null, lastEntryBar: null, positions: [], trades: []
+    realized: 0, fees: 0, halt: null, lastEntryBar: null, positions: [], trades: [], dailyGoal: initializeDailyGoal()
   };
 }
 
@@ -48,8 +53,22 @@ function validTrade(item) {
     && Object.values(EXIT_REASONS).includes(item.reason);
 }
 
-function validate(state) {
-  if (!shape(state, Object.keys(initialize())) || state.environment !== ENVIRONMENT || !isRisk(state.risk)
+function validDailySettings(value) {
+  return value && typeof value.targetPct === "number" && Number.isFinite(value.targetPct)
+    && (value.targetPct === 0 || (value.targetPct >= 0.1 && value.targetPct <= 100))
+    && ["pause", "observe"].includes(value.action);
+}
+
+function validDailyGoal(goal) {
+  if (!shape(goal, Object.keys(initializeDailyGoal())) || !validDailySettings(goal)) return false;
+  if (goal.startedAt === null) return goal.endsAt === null && goal.openingEquity === null && goal.reachedAt === null;
+  return goal.targetPct > 0 && timestamp(goal.startedAt) && timestamp(goal.endsAt)
+    && goal.endsAt === goal.startedAt + DAILY_PERIOD_MS && finite(goal.openingEquity) && goal.openingEquity >= 0
+    && (goal.reachedAt === null || (timestamp(goal.reachedAt) && goal.reachedAt >= goal.startedAt && goal.reachedAt < goal.endsAt));
+}
+
+function validateAccount(state, keys) {
+  if (!shape(state, keys) || state.environment !== ENVIRONMENT || !isRisk(state.risk)
       || !finite(state.cash) || state.cash < 0 || !finite(state.peak) || state.peak < 0
       || !finite(state.realized) || !finite(state.fees) || state.fees < 0
       || ![null, "drawdown", "emergency"].includes(state.halt)
@@ -60,6 +79,23 @@ function validate(state) {
       || !Array.isArray(state.trades) || state.trades.length > HISTORY_LIMIT || !state.trades.every(validTrade)) invalidState();
   const invested = state.positions.reduce((sum, item) => sum + costBasis(item), 0);
   if (!near(state.cash + invested, STARTING_CASH + state.realized)) invalidState();
+}
+
+function validate(state) {
+  validateAccount(state, Object.keys(initialize()));
+  if (!validDailyGoal(state.dailyGoal)) invalidState();
+}
+
+function restore(state) {
+  const legacyKeys = Object.keys(initialize()).filter(key => key !== "dailyGoal");
+  if (shape(state, legacyKeys)) {
+    validateAccount(state, legacyKeys);
+    // The old schema never produced daily-goal exits. Do not accept partially upgraded or unknown data.
+    if (state.trades.some(trade => trade.reason === EXIT_REASONS.dailyGoal)) invalidState();
+    return { ...state, dailyGoal: initializeDailyGoal() };
+  }
+  validate(state);
+  return state;
 }
 
 const costBasis = position => position.qty * position.entry * (1 + FEE);
@@ -107,7 +143,7 @@ function openPosition(state, ticker, snapshot, bar, time) {
   return true;
 }
 
-function closePositions(state, tickers, time) {
+function closePositions(state, tickers, time, forcedReason = null) {
   let closed = 0;
   state.positions = state.positions.filter(position => {
     const ticker = tickers.get(position.symbol);
@@ -115,6 +151,7 @@ function closePositions(state, tickers, time) {
     const exit = ticker.bid;
     let reason = null;
     if (state.halt === "drawdown") reason = EXIT_REASONS.drawdown;
+    else if (forcedReason === EXIT_REASONS.dailyGoal) reason = forcedReason;
     else if (exit <= position.stop) reason = EXIT_REASONS.stop;
     else if (exit >= position.take) reason = EXIT_REASONS.take;
     else if (time - position.openedAt >= HOLD_MS) reason = EXIT_REASONS.time;
@@ -133,4 +170,7 @@ function closePositions(state, tickers, time) {
   return closed;
 }
 
-module.exports = { ENVIRONMENT, LIMITS, isRisk, initialize, validate, figures, openPosition, closePositions };
+module.exports = {
+  ENVIRONMENT, LIMITS, DAILY_PERIOD_MS, EXIT_REASONS, isRisk, initialize, initializeDailyGoal,
+  validDailySettings, validate, restore, figures, openPosition, closePositions
+};

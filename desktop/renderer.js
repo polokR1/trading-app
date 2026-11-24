@@ -50,7 +50,7 @@
   };
   const autoLabels = {
     stopped: "Automat wstrzymany", running: "Automat działa",
-    waiting: "Automat czeka na dane", halted: "Automat zablokowany"
+    waiting: "Automat czeka na dane", halted: "Automat zablokowany", "daily-goal": "Dzienny cel osiągnięty"
   };
   let activeEnvironment = autoBook;
   let activeMarket = "spot";
@@ -107,6 +107,7 @@
       const previous = snapshots.get(autoBook);
       if (previous && snapshot.revision < previous.revision) return;
       snapshots.set(autoBook, snapshot);
+      window.dispatchEvent(new CustomEvent("poloqp-auto", { detail: snapshot }));
       if (previous && snapshot.status !== previous.status) ui?.record(snapshot.message, snapshot.status === "halted" ? "error" : "success");
       if (previous && snapshot.positions.length > previous.positions.length) ui?.record("Automat otworzył pozycję Paper.");
       if (previous && snapshot.trades.length > previous.trades.length) ui?.record("Automat zamknął pozycję Paper.");
@@ -629,6 +630,7 @@
   function renderPaper(snapshot, marketPaper) {
     $("market-states").textContent = snapshot ? Object.entries(markets).map(([market, name]) =>
       name + " · " + (snapshot.running[market] ? marketPaper ? "odświeżanie co ok. 5 s" : "rynek uruchomiony" : "wstrzymany")
+      + " · " + i18n.text(snapshot.configs[market].auto ? "automatyczne zlecenia włączone" : "automatyczne zlecenia wyłączone")
     ).join("  |  ") : "Wczytywanie stanu rynków…";
     $("safety-panel").className = "safety-panel" + (snapshot?.halted ? " halted" : "");
     $("safety-heading").textContent = !snapshot ? "Wczytywanie blokady Paper…" : snapshot.halted
@@ -642,6 +644,9 @@
     $("order-note").textContent = marketPaper
       ? "Symulacja kupuje po cenie ask i sprzedaje po cenie bid. Pobranie notowania może otworzyć pozycję przy zapisanym trybie automatycznym."
       : "Silnik ogranicza pozycję według zapisanego ryzyka i środków. Automat może otworzyć pozycję także po użyciu „Następny krok”. Najpierw zapisz zmiany ustawień.";
+    if (snapshot && !snapshot.configs[activeMarket].auto) {
+      $("order-note").textContent = "Automatyczne zlecenia są wyłączone. Uruchomienie rynku odświeża ceny. Aby włączyć automatyczne wejścia, zaznacz je w ustawieniach strategii i zapisz ustawienia.";
+    }
     $("revision").textContent = snapshot ? "Rewizja zapisu " + snapshot.revision : "";
     $("history-note").textContent = "* Niezrealizowany P&L uwzględnia prowizję wejścia i szacowaną prowizję wyjścia. "
       + (marketPaper ? "Model wykonania pomija płynność, poślizg, finansowanie (funding), likwidację i depozyt utrzymania."

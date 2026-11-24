@@ -1,8 +1,8 @@
-# PoloqP Trading AI na Windows · 0.7.3
+# PoloqP Trading AI na Windows · 0.8.0
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.7.3.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.8.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
 
 Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają z tego samego katalogu danych Paper opisanego niżej.
 
@@ -33,6 +33,10 @@ Oba tryby mają oddzielne konta Spot i Futures po 10 000 wirtualnych USDT oraz w
 ## Auto Paper
 
 Otwórz **Auto Paper**, wybierz poziom ryzyka i kliknij **Uruchom automat**. Skaner i lokalny model na bieżąco przetwarzają publiczne dane Spot USDT z Bybit. Przycisk **Zatrzymaj** wstrzymuje też symulowane wyjścia z pozycji. Do odczytów nie potrzeba klucza. [Strategia, prowizje, limity i zachowanie po wstrzymaniu](AUTO-PAPER.md)
+
+Opcjonalny cel znajdziesz w **Ustawienia → Dzienny cel zysku Auto Paper**. Po wstrzymaniu automatu zaznacz opcję, wpisz procent i wybierz działanie po osiągnięciu. Ustawienie 10% oznacza cel netto względem kapitału na początku okresu, a nie obiecaną stopę zwrotu. Panel Auto Paper pokazuje postęp, kwotę celu i koniec okresu. Domyślnie cel jest wyłączony. [Szczegółowe zasady 24 godzin](DAILY-GOAL.md)
+
+W starszych trybach **Paper** i **Paper · notowania Bybit** samo uruchomienie rynku odświeża ceny. Do samoczynnych zleceń trzeba osobno zaznaczyć automatyczne wejścia w ustawieniach strategii i zapisać ustawienia. Stan jest pokazany przy każdym rynku. **Paper → Futures** obsługuje symulowane shorty. Automat AI w **Auto Paper** obsługuje obecnie tylko kupno Spot.
 
 ## Odczyt rachunku Bybit Demo
 

@@ -13,6 +13,8 @@ Otwórz **Auto Paper**, wybierz profil ryzyka i kliknij **Uruchom automat**. Rac
 
 ## Ryzyko i wynik
 
+Od wersji 0.8.0 można włączyć [dzienny cel netto](DAILY-GOAL.md). Domyślnie jest wyłączony. Osiągnięcie celu może tylko zmienić wskaźnik albo zamknąć lokalne pozycje i wstrzymać nowe wejścia do końca kolejnych 24 godzin. Konfiguracja celu nie zmienia poniższych kryteriów, kosztów ani limitów ryzyka. Auto Paper pozostaje strategią długą Spot.
+
 | Profil | Planowana strata na nową pozycję | Limit liczby pozycji przy zakupie | Limit zaangażowania przy zakupie | Próg obsunięcia od szczytu sesji |
 | --- | ---: | ---: | ---: | ---: |
 | Niski | 0,5% | 1 | 15% | 3% |
