@@ -1,8 +1,8 @@
-# PoloqP Trading AI na Windows · 0.8.0
+# PoloqP Trading AI na Windows · 0.9.0
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.8.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.9.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
 
 Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają z tego samego katalogu danych Paper opisanego niżej.
 
@@ -36,7 +36,9 @@ Otwórz **Auto Paper**, wybierz poziom ryzyka i kliknij **Uruchom automat**. Ska
 
 Opcjonalny cel znajdziesz w **Ustawienia → Dzienny cel zysku Auto Paper**. Po wstrzymaniu automatu zaznacz opcję, wpisz procent i wybierz działanie po osiągnięciu. Ustawienie 10% oznacza cel netto względem kapitału na początku okresu, a nie obiecaną stopę zwrotu. Panel Auto Paper pokazuje postęp, kwotę celu i koniec okresu. Domyślnie cel jest wyłączony. [Szczegółowe zasady 24 godzin](DAILY-GOAL.md)
 
-W starszych trybach **Paper** i **Paper · notowania Bybit** samo uruchomienie rynku odświeża ceny. Do samoczynnych zleceń trzeba osobno zaznaczyć automatyczne wejścia w ustawieniach strategii i zapisać ustawienia. Stan jest pokazany przy każdym rynku. **Paper → Futures** obsługuje symulowane shorty. Automat AI w **Auto Paper** obsługuje obecnie tylko kupno Spot.
+W starszych trybach **Paper** i **Paper · notowania Bybit** samo uruchomienie rynku odświeża ceny. Do samoczynnych zleceń trzeba osobno zaznaczyć automatyczne wejścia w ustawieniach strategii i zapisać ustawienia. Stan jest pokazany przy każdym rynku. **Auto Paper** skanuje Spot, a **Auto Futures Paper** skanuje kontrakty i symuluje long oraz short na osobnym rachunku 1×. [Obsługa Auto Futures Paper](AUTO-FUTURES-PAPER.md)
+
+Pliki do sprawdzenia sesji otworzysz przez **Co robi aplikacja → Otwórz dziennik**. [Format dziennika i interpretacja wpisów](DIAGNOSTICS.md)
 
 ## Odczyt rachunku Bybit Demo
 
@@ -79,10 +81,12 @@ trading-state/
   paper/state.sqlite
   paper-market/state.sqlite
   paper-auto/state.sqlite
+  paper-futures/state.sqlite
   app-settings/state.sqlite
   demo-orders/state.sqlite
   bybit-demo/state.sqlite
   live/state.sqlite
+  logs/diagnostics-YYYY-MM-DD-NNNNNN.jsonl
 ```
 
 Zapis obejmuje konfiguracje, całe konta Paper, otwarte pozycje, historię, ceny, prowizje, szczyt equity i blokady. Każda zaakceptowana mutacja ma wspólną transakcję SQLite ze zdarzeniem audytu i numerem rewizji. Sam dziennik audytu przechowuje typ operacji i czas UTC, bez treści żądania.

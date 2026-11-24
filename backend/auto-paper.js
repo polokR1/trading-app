@@ -2,6 +2,7 @@
 
 const { Store } = require("./store");
 const { RequestSlot } = require("./request-slot");
+const { diagnosticReason, diagnosticErrorCode } = require("./diagnostic-log");
 const { FEED_MAX_AGE_MS, recent, latestClosedBar, scan, rankCandidates } = require("./auto-scan");
 const { ENVIRONMENT, LIMITS, DAILY_PERIOD_MS, EXIT_REASONS, isRisk, initialize, initializeDailyGoal,
   validDailySettings, validate, restore, figures, openPosition, closePositions } = require("./auto-portfolio");
@@ -16,8 +17,10 @@ function commandError(message) {
 }
 
 class AutoPaper {
-  constructor(root, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings }) {
+  constructor(root, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings, log = () => {} }) {
     Object.assign(this, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings });
+    this.log = log;
+    this.diagnosticStatus = null;
     this.quotes = new RequestSlot();
     this.scanner = new RequestSlot();
     this.running = false;
@@ -43,6 +46,7 @@ class AutoPaper {
   }
 
   commit(next, type) {
+    const previous = this.state;
     try {
       validate(next);
       this.revision = this.store.save(next, this.revision, { type });
@@ -52,6 +56,38 @@ class AutoPaper {
       throw Object.assign(new Error("Nie zapisano operacji Auto Paper. Sprawdź lokalne dane przed restartem."),
         { code: "STORAGE_ERROR", fatal: true });
     }
+    // Diagnostics describe persisted changes; an unavailable log never changes execution or storage results.
+    try { this.logCommit(previous, next, type); } catch { /* Diagnostic data is best effort. */ }
+  }
+
+  emit(type, details = {}) {
+    try { this.log(type, { environment: ENVIRONMENT, risk: this.state.risk, ...details }); }
+    catch { /* The diagnostic destination must not interrupt the trading engine. */ }
+  }
+
+  logCommit(previous, next, type) {
+    for (const position of next.positions) {
+      if (previous.positions.some(item => item.symbol === position.symbol && item.openedAt === position.openedAt)) continue;
+      this.emit("trade-open", { time: position.openedAt, trade: {
+        symbol: position.symbol, side: "long", entry: position.entry, qty: position.qty, openedAt: position.openedAt
+      } });
+    }
+    for (const trade of next.trades) {
+      if (previous.trades.some(item => item.symbol === trade.symbol && item.openedAt === trade.openedAt && item.closedAt === trade.closedAt)) continue;
+      this.emit("trade-close", { time: trade.closedAt, trade: {
+        symbol: trade.symbol, side: "long", entry: trade.entry, exit: trade.exit, fees: trade.fees, pnl: trade.pnl,
+        qty: previous.positions.find(item => item.symbol === trade.symbol && item.openedAt === trade.openedAt)?.qty,
+        openedAt: trade.openedAt, closedAt: trade.closedAt, reasonCode: diagnosticReason(trade.reason)
+      } });
+    }
+    if (next.halt && next.halt !== previous.halt) this.emit("risk-stop", { reasonCode: next.halt, positions: next.positions.length });
+    if (next.dailyGoal.startedAt !== previous.dailyGoal.startedAt || next.dailyGoal.reachedAt !== previous.dailyGoal.reachedAt
+      || type === "daily-goal-config") this.emit("daily-goal", {
+      reasonCode: type === "daily-goal-config" ? "daily-goal-config" : next.dailyGoal.reachedAt !== null ? "daily-goal-reached" : "daily-goal-start",
+      startedAt: next.dailyGoal.startedAt, endsAt: next.dailyGoal.endsAt, reachedAt: next.dailyGoal.reachedAt,
+      targetPct: next.dailyGoal.targetPct, openingEquity: next.dailyGoal.openingEquity, action: next.dailyGoal.action
+    });
+    if (["risk-profile", "resume", "new-risk-session"].includes(type)) this.emit("state-transition", { reasonCode: type });
   }
 
   configure(risk) {
@@ -79,15 +115,19 @@ class AutoPaper {
     this.quotes.nextAt = 0;
     this.scanner.nextAt = 0;
     this.running = true;
+    this.emit("engine-start", { running: true, positions: this.state.positions.length, trades: this.state.trades.length });
     return this.snapshot();
   }
 
   stop() {
+    const wasRunning = this.running;
     this.running = false;
     this.quotes.cancel();
     this.scanner.cancel();
     this.market = null;
-    return this.snapshot();
+    const snapshot = this.snapshot();
+    if (wasRunning) this.emit("engine-stop", { running: false, status: snapshot.status, positions: this.state.positions.length });
+    return snapshot;
   }
 
   emergencyStop() {
@@ -173,6 +213,15 @@ class AutoPaper {
       message = candidates.some(candidate => candidate.eligible) ? "Skanowanie rynku i obsługa pozycji Paper."
         : "Brak kandydatów spełniających warunki. Automat czeka na kolejne dane.";
     }
+    if (status !== this.diagnosticStatus) {
+      const previousStatus = this.diagnosticStatus;
+      this.diagnosticStatus = status;
+      this.emit("state-transition", { previousStatus, status, running: this.running,
+        reasonCode: this.state.halt ?? (dailyGoal.paused ? "daily-goal" : unquoted.length ? "missing-position-quote"
+          : !market ? "waiting-for-quote" : !current ? "waiting-for-scan" : candidates.some(item => item.eligible)
+            ? "model-ready" : "no-eligible-candidates"),
+        lastQuoteAt: market?.time, lastScanAt: analysis?.time, positions: this.state.positions.length, trades: this.state.trades.length });
+    }
     return structuredClone({
       environment: ENVIRONMENT, revision: this.revision, running: this.running, status, message,
       risk: this.state.risk, limits: LIMITS[this.state.risk], cash: this.state.cash, equity: view.equity,
@@ -189,6 +238,8 @@ class AutoPaper {
       this.market = null;
       this.quoteProblem = "Bybit nie dostarczył nowych, aktualnych notowań. Operacje Paper czekają.";
       if (result.error?.code === "BYBIT_RATE_LIMITED") this.rateLimitedUntil = this.monotonicNow() + RETRY_RATE_LIMIT_MS;
+      this.emit("quote-error", { reasonCode: result.ok ? "stale-quote" : "quote-unavailable",
+        ...(result.ok ? {} : { errorCode: diagnosticErrorCode(result.error) }) });
       return;
     }
     const { time, tickers } = result.value;
@@ -205,10 +256,33 @@ class AutoPaper {
       this.analysis = null;
       this.scanProblem = "Nie udało się odczytać danych do skanowania. Nowe zakupy są wstrzymane.";
       if (result.error?.code === "BYBIT_RATE_LIMITED") this.rateLimitedUntil = this.monotonicNow() + RETRY_RATE_LIMIT_MS;
+      this.emit("scan-error", { reasonCode: "scan-unavailable", errorCode: diagnosticErrorCode(result.error) });
       return;
     }
     this.analysis = { ...result.value, expires: this.monotonicNow() + FEED_MAX_AGE_MS };
     this.scanProblem = null;
+    const candidates = rankCandidates(this.analysis, this.market, this.now());
+    const rejectionCounts = new Map();
+    for (const candidate of candidates) {
+      if (candidate.eligible) continue;
+      const reason = diagnosticReason(candidate.reason);
+      rejectionCounts.set(reason, (rejectionCounts.get(reason) ?? 0) + 1);
+    }
+    const eligible = candidates.filter(candidate => candidate.eligible);
+    const reasonCode = this.state.halt ?? (this.dailyPaused() ? "daily-goal"
+      : this.analysis.eligible === 0 ? "no-liquid-pairs" : !candidates.length ? "no-candidates"
+        : !eligible.length ? "no-eligible-candidates" : this.state.positions.length >= LIMITS[this.state.risk].maxPositions
+          ? "positions-limit" : this.state.lastEntryBar !== null && this.state.lastEntryBar >= this.analysis.bar ? "entry-bar-used"
+            : eligible.every(candidate => this.state.positions.some(position => position.symbol === candidate.symbol))
+              ? "already-positioned" : "model-ready");
+    this.emit("scan-complete", { time: this.analysis.time, lastScanAt: this.analysis.time,
+      lastQuoteAt: this.market?.time, total: this.analysis.total, filtered: this.analysis.eligible,
+      analyzed: this.analysis.analyzed, eligible: eligible.length, reasonCode,
+      candidates: candidates.slice(0, 64).map(candidate => ({
+        symbol: candidate.symbol, side: "long", reasonCode: diagnosticReason(candidate.reason),
+        netPct: candidate.netPct, costPct: candidate.costPct, validationTrades: candidate.validationTrades,
+        validationNetPct: candidate.validationNetPct, eligible: candidate.eligible
+      })), rejections: [...rejectionCounts].map(([reasonCode, count]) => ({ reasonCode, count })) });
   }
 
   advance(market) {

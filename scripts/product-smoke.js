@@ -10,7 +10,7 @@ if (!process.versions.electron) {
   const environment = { ...process.env, POLOQP_PRODUCT_SMOKE: directory };
   delete environment.ELECTRON_RUN_AS_NODE;
   const child = spawn(require("electron"), [__filename], { env: environment, windowsHide: true, stdio: "inherit" });
-  const timeout = setTimeout(() => child.kill(), 65000);
+  const timeout = setTimeout(() => child.kill(), 90000);
   child.on("error", error => { clearTimeout(timeout); console.error(error); process.exitCode = 1; });
   child.on("exit", code => {
     clearTimeout(timeout);
@@ -164,6 +164,38 @@ if (!process.versions.electron) {
     await until(window, "!document.getElementById('auto-start').disabled", "Auto stopped with feedback");
     assert.equal((await page(window, "window.poloqp.autoSnapshot()")).snapshot.running, false);
     assert.ok(await page(window, "document.getElementById('activity-list').children.length >= 3"));
+    await page(window, "document.getElementById('paper-futures-tab').click()");
+    await until(window, "!document.getElementById('futures-auto-panel').hidden && !document.getElementById('futures-start').disabled", "Futures Paper tab ready");
+    assert.equal(await page(window, "document.getElementById('auto-panel').hidden && document.getElementById('standard-dashboard').hidden"), true);
+    const futures = await page(window, "window.poloqp.futuresAutoSnapshot()");
+    assert.equal(futures.snapshot.environment, "paper-futures");
+    assert.equal(futures.snapshot.leverage, 1);
+    assert.equal(futures.snapshot.cash, 10000);
+    assert.equal(futures.snapshot.running, false);
+    await page(window, "document.getElementById('futures-risk').value='medium'; document.getElementById('futures-risk').dispatchEvent(new Event('change'))");
+    await until(window, "window.poloqp.futuresAutoSnapshot().then(r => r.ok && r.snapshot.risk === 'medium')", "Futures risk saved");
+    await until(window, "!document.getElementById('futures-start').disabled", "Futures start available");
+    await page(window, "document.getElementById('futures-start').click()");
+    await until(window, "document.getElementById('futures-status').dataset.status === 'running' && !document.getElementById('futures-candidates').hidden", "Futures public scan and model results", 35000);
+    const scanned = await page(window, "window.poloqp.futuresAutoSnapshot()");
+    assert.ok(scanned.snapshot.market.total > 100);
+    assert.ok(scanned.snapshot.market.analyzed > 0);
+    assert.ok(scanned.snapshot.candidates.some(candidate => candidate.side === "long"));
+    assert.ok(scanned.snapshot.candidates.some(candidate => candidate.side === "short"));
+    await capture(window, "product-futures-paper.png");
+    await page(window, "document.getElementById('futures-stop').click()");
+    await until(window, "!document.getElementById('futures-start').disabled", "Futures stopped");
+    assert.equal((await page(window, "window.poloqp.autoSnapshot()")).snapshot.running, false);
+    const logs = await page(window, "window.poloqp.diagnosticsStatus()");
+    assert.equal(logs.snapshot.available, true);
+    assert.equal(logs.snapshot.directory, path.join(directory, "logs"));
+    const logRecords = fs.readdirSync(logs.snapshot.directory).filter(name => name.endsWith(".jsonl"))
+      .flatMap(name => fs.readFileSync(path.join(logs.snapshot.directory, name), "utf8").trim().split("\n").map(JSON.parse));
+    assert.ok(logRecords.some(record => record.type === "heartbeat" && record.details.environment === "paper-futures"));
+    assert.ok(logRecords.some(record => record.type === "scan-complete" && record.details.environment === "paper-futures"
+      && record.details.candidates.some(candidate => candidate.side === "short" && candidate.reasonCode)));
+    evidence.futuresPaper = { total: scanned.snapshot.market.total, analyzed: scanned.snapshot.market.analyzed,
+      directions: [...new Set(scanned.snapshot.candidates.map(candidate => candidate.side))], logRecords: logRecords.length };
     await page(window, "document.getElementById('live-tab').click()");
     await until(window, "!document.getElementById('demo-panel').hidden", "real Live account panel");
     assert.equal(await page(window, "document.getElementById('strategy-panel').hidden"), true);
@@ -175,11 +207,14 @@ if (!process.versions.electron) {
     assert.equal(persisted.snapshot.settings.analysisSize, 4);
     assert.equal(persisted.snapshot.settings.dailyProfitTargetPct, 10);
     assert.equal(persisted.snapshot.settings.dailyGoalAction, "observe");
+    const restoredFutures = await page(restored, "window.poloqp.futuresAutoSnapshot()");
+    assert.equal(restoredFutures.snapshot.risk, "medium");
+    assert.equal(restoredFutures.snapshot.running, false);
     await page(restored, "document.getElementById('open-settings').click(); document.getElementById('app-language').value='pl'; document.getElementById('app-language').dispatchEvent(new Event('change')); document.getElementById('save-application-settings').click()");
     await until(restored, "document.documentElement.lang === 'pl' && document.getElementById('settings-feedback').textContent === 'Ustawienia aplikacji zapisano.'", "Polish settings saved");
     assert.equal(await page(restored, "document.getElementById('application-settings-heading').textContent"), "Ustawienia aplikacji");
     await runtime.quit();
-    const message = "PASS product: real Bybit chart, settings and language persistence, Help, immediate action feedback, account connection metadata and Live positions view.";
+    const message = "PASS product: real Bybit chart and Futures scan, long/short candidates, local diagnostic files, settings persistence, account connection metadata and Live positions view.";
     fs.writeFileSync(path.join(directory, "report.json"), JSON.stringify({ ok: true, message, evidence }, null, 2));
     app.exit(0);
   }).catch(async error => {

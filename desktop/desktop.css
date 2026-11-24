@@ -37,7 +37,13 @@ dialog #application-settings-form > fieldset > select { display: block; min-widt
 #chart-point { font-variant-numeric: tabular-nums; min-height: 1.5em; }
 #app-version { color: #98adc6; }
 main { padding-top: 18px; }
-.mode-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mode-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.futures-controls h2 { margin-top: 0; }
+.futures-controls { flex-wrap: wrap; gap: 12px; }
+#futures-status[data-status="halted"], #logs-status[data-status="error"] { color: #ffbebe; }
+#logs-directory { overflow-wrap: anywhere; }
+#futures-auto-panel .table-wrap { overflow-x: auto; }
+#futures-auto-panel table { min-width: 650px; }
 .engine-status { margin: 16px 0; padding: 10px 12px; border-left: 3px solid #61738e; background: #151e2a; color: #c3d0df; line-height: 1.5; overflow-wrap: anywhere; }
 .engine-status.ready { border-color: #75ebbb; }
 .engine-status.failed { border-color: #ff9d9d; color: #ffbebe; background: #35212a; }

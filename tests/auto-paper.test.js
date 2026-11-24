@@ -11,7 +11,7 @@ const MINUTE = 60_000;
 const BAR = 15 * MINUTE;
 const first = Date.parse("2026-11-19T10:07:00Z");
 
-function fixture(t) {
+function fixture(t, { log } = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), "poloqp-auto-"));
   let now = first;
   let monotonic = 0;
@@ -42,6 +42,7 @@ function fixture(t) {
   };
   const create = () => new AutoPaper(directory, {
     bybit: () => bybit, now: () => now, monotonicNow: () => monotonic,
+    log,
     analyze: (_candles, { costPct }) => ({
       grossPct: 1, netPct: 1 - costPct, validationTrades: 6, validationNetPct: 0.3, ready
     })
@@ -121,6 +122,71 @@ test("fresh data without model evidence does not open a position", async t => {
   assert.equal(s.market.analyzed, 1);
   assert.equal(s.candidates[0].eligible, false);
   assert.equal(s.positions.length, 0);
+});
+
+test("diagnostics explain no-entry scans using fixed reasons and actual ranked counts", async t => {
+  const events = [];
+  const f = fixture(t, { log: (type, details) => events.push({ type, details }) });
+  f.insufficientEdge();
+  f.auto.start();
+  await f.cycle();
+  const scan = events.find(event => event.type === "scan-complete");
+  assert.ok(scan, "a completed market scan is visible in the log");
+  assert.equal(scan.details.environment, "paper-auto");
+  assert.equal(scan.details.total, 4);
+  assert.equal(scan.details.filtered, 1);
+  assert.equal(scan.details.analyzed, 1);
+  assert.equal(scan.details.eligible, 0);
+  assert.equal(scan.details.candidates[0].reasonCode, "insufficient-edge");
+  assert.deepEqual(scan.details.rejections, [{ reasonCode: "insufficient-edge", count: 1 }]);
+  assert.ok(events.some(event => event.type === "engine-start"));
+  assert.ok(!events.some(event => event.type === "trade-open"));
+});
+
+test("diagnostics record committed position entry and exit without logging each quote", async t => {
+  const events = [];
+  const f = fixture(t, { log: (type, details) => events.push({ type, details }) });
+  f.auto.start();
+  const started = await f.cycle();
+  const opened = events.filter(event => event.type === "trade-open");
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].details.trade.symbol, "BTCUSDT");
+  assert.equal(opened[0].details.trade.qty, started.positions[0].qty);
+  f.price(105);
+  const ended = await f.cycle(9_000);
+  const closed = events.filter(event => event.type === "trade-close");
+  assert.equal(closed.length, 1);
+  assert.equal(closed[0].details.trade.pnl, ended.trades[0].pnl);
+  assert.equal(closed[0].details.trade.reasonCode, "take-profit");
+  assert.ok(!events.some(event => event.type === "quote"));
+  f.auto.stop();
+  assert.equal(events.at(-1).type, "engine-stop");
+});
+
+test("a failing diagnostic destination cannot interrupt trading and stale quotes use a fixed reason", async t => {
+  const f = fixture(t, { log: () => { throw new Error("SECRET-local-path"); } });
+  f.auto.start();
+  assert.equal((await f.cycle()).positions.length, 1);
+  const events = [];
+  const other = fixture(t, { log: (type, details) => events.push({ type, details }) });
+  other.stale();
+  other.auto.start();
+  assert.equal((await other.cycle()).positions.length, 0);
+  const error = events.find(event => event.type === "quote-error");
+  assert.ok(error);
+  assert.equal(error.details.reasonCode, "stale-quote");
+  assert.equal(error.details.message, undefined);
+});
+
+test("scan diagnostics distinguish a full risk profile from a lack of model candidates", async t => {
+  const events = [];
+  const f = fixture(t, { log: (type, details) => events.push({ type, details }) });
+  f.auto.start();
+  assert.equal((await f.cycle()).positions.length, 1);
+  await f.cycle(61_000);
+  const scan = events.filter(event => event.type === "scan-complete").at(-1);
+  assert.equal(scan.details.eligible, 1);
+  assert.equal(scan.details.reasonCode, "positions-limit");
 });
 
 test("a price gap beyond the forecast target is reflected in the estimate and blocks a purchase", async t => {

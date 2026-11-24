@@ -6,7 +6,8 @@
   const ui = window.poloqpUi;
   const i18n = window.poloqpI18n;
   const autoBook = "paper-auto";
-  const names = { paper: "Paper · syntetyczny", "paper-market": "Paper · notowania Bybit", [autoBook]: "Auto Paper", "bybit-demo": "Bybit Demo", live: "Live" };
+  const futuresBook = "paper-futures";
+  const names = { paper: "Paper · syntetyczny", "paper-market": "Paper · notowania Bybit", [autoBook]: "Auto Paper", [futuresBook]: "Auto Futures Paper", "bybit-demo": "Bybit Demo", live: "Live" };
   const environments = Object.keys(names);
   const paperBooks = ["paper", "paper-market"];
   const notices = {
@@ -99,6 +100,17 @@
   }
 
   function acceptSnapshot(snapshot, environment) {
+    if (environment === futuresBook) {
+      if (snapshot?.environment !== futuresBook || typeof snapshot.running !== "boolean"
+          || !Number.isSafeInteger(snapshot.revision) || !["low", "medium", "high"].includes(snapshot.risk)) {
+        throw new Error("Silnik zwrócił nieprawidłowy stan Futures Paper.");
+      }
+      const previous = snapshots.get(futuresBook);
+      if (previous && snapshot.revision < previous.revision) return;
+      snapshots.set(futuresBook, snapshot);
+      if (previous && snapshot.status !== previous.status) ui?.record(snapshot.message, snapshot.status === "halted" ? "error" : "success");
+      return;
+    }
     if (environment === autoBook) {
       if (snapshot?.environment !== autoBook || !Object.hasOwn(autoLabels, snapshot.status)
         || typeof snapshot.running !== "boolean" || !["low", "medium", "high"].includes(snapshot.risk)) {
@@ -146,7 +158,8 @@
   async function refreshSnapshot(environment) {
     if (pendingSnapshots.has(environment)) return pendingSnapshots.get(environment);
     const request = (async () => {
-      const response = environment === autoBook ? await bridge.autoSnapshot() : await bridge.snapshot(environment);
+      const response = environment === futuresBook ? await bridge.futuresAutoSnapshot()
+        : environment === autoBook ? await bridge.autoSnapshot() : await bridge.snapshot(environment);
       if (!response || !response.ok) throw new Error(errorMessage(response && response.error));
       acceptSnapshot(response.snapshot, environment);
       if (environment === autoBook) autoSnapshotError = "";
@@ -165,7 +178,7 @@
     const environment = activeEnvironment;
     try {
       acceptStatus(await bridge.status());
-      if (ready() && !(environment === autoBook && busy)) {
+      if (ready() && !(environment === autoBook && busy) && !(environment === futuresBook && window.poloqpFutures?.busy)) {
         if (environment === autoBook) {
           await refreshSnapshot(environment).catch(error => { autoSnapshotError = errorMessage(error); });
         } else {
@@ -592,8 +605,10 @@
       $(environment + "-tab").setAttribute("aria-pressed", String(selected));
     }
     const auto = activeEnvironment === autoBook;
-    $("standard-dashboard").hidden = auto;
+    $("standard-dashboard").hidden = auto || activeEnvironment === futuresBook;
     $("auto-panel").hidden = !auto;
+    window.poloqpFutures?.update(activeEnvironment, snapshot, engineStatus);
+    if (activeEnvironment === futuresBook) { ui?.update(activeEnvironment, snapshot, engineStatus); return; }
     if (auto) {
       renderAuto(snapshot);
       ui?.update(activeEnvironment, snapshot, engineStatus);
@@ -727,6 +742,10 @@
     acceptSnapshot(snapshot, environment);
     if (activeEnvironment === environment) render();
   });
+  window.addEventListener("poloqp-futures-snapshot", event => {
+    acceptSnapshot(event.detail, futuresBook);
+    if (activeEnvironment === futuresBook) render();
+  });
   window.addEventListener("beforeunload", () => {
     closed = true;
     window.clearInterval(pollTimer);
@@ -736,7 +755,8 @@
 
   render();
   const methods = ["snapshot", "configure", "open", "close", "step", "run", "kill", "arm", "refreshDemo",
-    "status", "onStatus", "autoSnapshot", "autoConfigure", "autoStart", "autoStop"];
+    "status", "onStatus", "autoSnapshot", "autoConfigure", "autoStart", "autoStop",
+    "futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop"];
   if (!bridge || methods.some(method => typeof bridge[method] !== "function")) {
     engineStatus = { state: "failed", message: "Brak bezpiecznego połączenia z silnikiem aplikacji. Uruchom panel przez aplikację Windows." };
     render();

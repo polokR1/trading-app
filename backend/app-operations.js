@@ -2,6 +2,7 @@
 const { RequestSlot } = require("./request-slot");
 const { USDT_SYMBOL } = require("./bybit");
 const { recent } = require("./auto-scan");
+const { diagnosticErrorCode } = require("./diagnostic-log");
 
 const ENVIRONMENTS = ["bybit-demo", "live"];
 const COMMANDS = {
@@ -135,7 +136,7 @@ class AppOperations {
         const changingScan = Object.keys(command.patch?.settings ?? {}).some(key =>
           ["minTurnover", "maxSpreadPct", "analysisSize"].includes(key)
           && command.patch.settings[key] !== this.service.appSettings.state.settings[key]);
-        if (changingScan && this.service.autoPaper.running) validation("Wstrzymaj automat przed zmianą parametrów skanowania.");
+        if (changingScan && (this.service.autoPaper.running || this.service.futuresPaper?.running)) validation("Wstrzymaj automat przed zmianą parametrów skanowania.");
         return this.service.appSettings.save(command.patch);
       }
       case "connectionStatus": return this.connectionStatus(command.environment);
@@ -162,7 +163,9 @@ class AppOperations {
     if (!result) return;
     if (result.ok && recent(result.value?.time, this.service.now(), 30000)) {
       this.live = { status: "ready", message: "Odczyt prawdziwego rachunku Bybit zakończony.", account: result.value };
+      this.service.log("account-read", { environment: "live", status: "ready" });
     } else {
+      this.service.log("account-read", { environment: "live", status: "error", errorCode: diagnosticErrorCode(result.error) });
       this.live = { status: "unavailable", message: READ_ERRORS[result.error?.code]
         ?? (result.error?.code === "LIVE_CREDENTIALS_MISSING" ? "Dodaj klucz Live w ustawieniach połączeń."
           : "Odczyt rachunku nie powiódł się. Sprawdź połączenie i klucz w ustawieniach."), account: null };

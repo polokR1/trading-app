@@ -181,7 +181,8 @@ if (!process.versions.electron) {
     assert.equal(isolation.frozen, true);
     assert.deepEqual(isolation.methods, ["appSettings", "arm", "autoConfigure", "autoSnapshot", "autoStart", "autoStop",
       "close", "configure", "connectionStatus", "demoCancelOrder", "demoOrderConnection", "demoOrdersSnapshot",
-      "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "kill", "manageConnection", "marketHistory", "onStatus", "open",
+      "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "futuresAutoConfigure", "futuresAutoSnapshot",
+      "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "onStatus", "open", "openDiagnosticLogs",
       "refreshAccount", "refreshDemo", "run", "saveAppSettings", "snapshot", "status", "step"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
@@ -259,6 +260,9 @@ if (!process.versions.electron) {
     const haltedAuto = await autoSnapshot(window);
     assert.equal(haltedAuto.status, "halted");
     assert.equal(haltedAuto.running, false);
+    const haltedFutures = await page(window, "window.poloqp.futuresAutoSnapshot()");
+    assert.equal(haltedFutures.snapshot.status, "halted");
+    assert.equal(haltedFutures.snapshot.running, false);
     await runtime.quit();
     assert.equal(tray.isDestroyed(), true);
     runtime = new DesktopRuntime(process.env.POLOQP_SMOKE_DIRECTORY);
@@ -278,6 +282,9 @@ if (!process.versions.electron) {
     assert.equal(restoredAuto.risk, "high");
     assert.equal(restoredAuto.running, false);
     assert.equal(restoredAuto.status, "halted");
+    const restoredFutures = await page(reopened, "window.poloqp.futuresAutoSnapshot()");
+    assert.equal(restoredFutures.snapshot.status, "halted");
+    assert.equal(restoredFutures.snapshot.running, false);
     if (marketEvidence) {
       const resumedMarket = await snapshot(reopened, "paper-market");
       for (const market of ["spot", "futures"]) {

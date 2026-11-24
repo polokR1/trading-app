@@ -117,10 +117,8 @@ function fitRidge(samples) {
   };
 }
 
-function analyzePair(candles, options) {
-  const costPct = options?.costPct;
-  if (!Number.isFinite(costPct) || costPct < 0 || costPct >= 100 || !validSeries(candles)) return null;
-
+function fitClosedCandles(candles) {
+  if (!validSeries(candles)) return null;
   const holdoutStart = candles.length - HOLDOUT_CANDLES;
   const samples = [];
   // Even the final training label ends before the first held-out candle.
@@ -130,11 +128,18 @@ function analyzePair(candles, options) {
     samples.push({ features: features(candles, index), target: limit(target, MAX_FIT_RETURN_PCT) });
   }
   const predict = fitRidge(samples);
+  return { holdoutStart, predictAt: index => predict(features(candles, index)) };
+}
 
+function analyzePair(candles, options) {
+  const costPct = options?.costPct;
+  if (!Number.isFinite(costPct) || costPct < 0 || costPct >= 100) return null;
+  const fit = fitClosedCandles(candles);
+  if (!fit) return null;
   const outcomes = [];
-  let index = holdoutStart;
+  let index = fit.holdoutStart;
   while (index + HORIZON < candles.length) {
-    const expected = netReturn(predict(features(candles, index)), costPct);
+    const expected = netReturn(fit.predictAt(index), costPct);
     if (expected >= MIN_NET_PCT) {
       const outcome = netReturn(validationReturn(candles, index), costPct);
       if (!Number.isFinite(outcome)) return null;
@@ -145,7 +150,7 @@ function analyzePair(candles, options) {
     }
   }
 
-  const grossPct = predict(features(candles, candles.length - 1));
+  const grossPct = fit.predictAt(candles.length - 1);
   const netPct = netReturn(grossPct, costPct);
   const validationTrades = outcomes.length;
   const validationNetPct = validationTrades > 0 ? mean(outcomes) : null;
@@ -155,4 +160,5 @@ function analyzePair(candles, options) {
   return { grossPct, netPct, validationTrades, validationNetPct, ready };
 }
 
-module.exports = { analyzePair, netReturn, MIN_NET_PCT, BAR_MS, HOLD_MS, STOP_PCT, TAKE_PCT };
+module.exports = { analyzePair, fitClosedCandles, grossReturn, netReturn, MIN_NET_PCT, MIN_VALIDATION_TRADES,
+  BAR_MS, HORIZON, HOLD_MS, STOP_PCT, TAKE_PCT };

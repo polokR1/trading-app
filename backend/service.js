@@ -1,6 +1,9 @@
 "use strict";
 
 const engine = require("../engine");
+const path = require("node:path");
+const { DiagnosticLog, diagnosticErrorCode } = require("./diagnostic-log");
+const { FuturesPaper } = require("./futures-paper");
 const { performance } = require("node:perf_hooks");
 const { AutoPaper } = require("./auto-paper");
 const { ENVIRONMENT: AUTO_PAPER } = require("./auto-portfolio");
@@ -19,6 +22,7 @@ const QUOTE_MAX_AGE_MS = 15000;
 const MAX_FUTURE_MS = 2000;
 const DEMO_INTERVAL_MS = 5000;
 const AUTO_COMMANDS = ["autoSnapshot", "autoConfigure", "autoStart", "autoStop"];
+const FUTURES_COMMANDS = ["futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop"];
 const forMarkets = make => Object.fromEntries(schema.MARKETS.map(market => [market, make(market)]));
 const stopped = () => forMarkets(() => false);
 const stoppedBooks = () => Object.fromEntries(schema.PAPER_ENVIRONMENTS.map(book => [book, stopped()]));
@@ -63,7 +67,7 @@ function initialSnapshot(environment) {
 
 class TradingService {
   constructor(root, {
-    bybit, now = Date.now, monotonicNow = () => performance.now(),
+    bybit, now = Date.now, monotonicNow = () => performance.now(), diagnosticsLog,
     readCredentials = options => require("./windows-credentials").readDemoCredentials(options),
     readAccountCredentials = (environment, options) => require("./windows-credentials").readAccountCredentials(environment, options),
     manageCredentials = (environment, action, options) => require("./windows-credentials").manageCredentials(environment, action, options)
@@ -71,6 +75,10 @@ class TradingService {
     this.bybit = bybit;
     this.now = now;
     this.monotonicNow = monotonicNow;
+    this.diagnostics = diagnosticsLog ?? new DiagnosticLog(path.join(root, "logs"), { now });
+    this.log = (type, details) => this.diagnostics.record(type, details);
+    this.nextHeartbeatAt = 0;
+    this.startedAt = now();
     this.readCredentials = readCredentials;
     this.stores = {};
     this.states = {};
@@ -98,9 +106,12 @@ class TradingService {
       }
       this.appSettings = new AppSettings(root);
       this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
+        log: this.log,
         scanSettings: () => this.appSettings.state.settings,
         dailySettings: () => ({ targetPct: this.appSettings.state.settings.dailyProfitTargetPct,
           action: this.appSettings.state.settings.dailyGoalAction }) });
+      this.futuresPaper = new FuturesPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
+        scanSettings: () => this.appSettings.state.settings, log: this.log });
       this.appOperations = new AppOperations(this, { readAccountCredentials, manageCredentials });
       this.demoOrders = new DemoOrders(root, { bybit: () => this.getBybit(), now, monotonicNow,
         readCredentials: readAccountCredentials, manageCredentials, language: () => this.appSettings.state.language });
@@ -182,6 +193,7 @@ class TradingService {
     for (const book of schema.PAPER_ENVIRONMENTS) this.stopBook(book);
     this.demoSlot.cancel();
     this.autoPaper?.stop();
+    this.futuresPaper?.stop();
   }
 
   advance(next, market, quote) {
@@ -206,6 +218,7 @@ class TradingService {
   applyQuote(market, result) {
     if (!result.ok) {
       this.quoteErrors[market] = readError(result.error, "Nie udało się pobrać notowania Bybit. Oczekiwanie na nowe dane.");
+      this.log("quote-error", { environment: MARKET_PAPER, market, errorCode: diagnosticErrorCode(result.error) });
       if (result.error?.code === "BYBIT_RATE_LIMITED") this.quoteSlots[market].nextAt = this.monotonicNow() + 30000;
       return;
     }
@@ -213,12 +226,14 @@ class TradingService {
     try { schema.marketQuote(quote); }
     catch {
       this.quoteErrors[market] = "Notowanie ma nieprawidłowy format.";
+      this.log("quote-error", { environment: MARKET_PAPER, market, errorCode: "BYBIT_INVALID_RESPONSE" });
       return;
     }
     const previous = this.states[MARKET_PAPER];
     const wallTime = this.now();
     if (!recent(quote.time, wallTime, QUOTE_MAX_AGE_MS) || quote.time <= (previous.quotes[market]?.time ?? 0)) {
       this.quoteErrors[market] = "Bybit nie dostarczył nowszego, aktualnego notowania.";
+      this.log("quote-error", { environment: MARKET_PAPER, market, reasonCode: "stale-quote" });
       return;
     }
     const remaining = Math.min(QUOTE_MAX_AGE_MS, quote.time + QUOTE_MAX_AGE_MS - wallTime);
@@ -258,6 +273,11 @@ class TradingService {
   }
 
   dispatch(command) {
+    if (command?.type === "diagnosticsStatus") {
+      if (Reflect.ownKeys(command).length !== 1) throw error("VALIDATION_ERROR", "Nieprawidłowy odczyt dziennika.");
+      return this.diagnostics.status();
+    }
+    if (FUTURES_COMMANDS.includes(command?.type)) return this.dispatchFutures(command);
     if (DEMO_ORDER_COMMANDS.includes(command?.type)) {
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
       return this.demoOrders.dispatch(command);
@@ -273,6 +293,7 @@ class TradingService {
     if (type === "kill") {
       for (const book of schema.PAPER_ENVIRONMENTS) this.stopBook(book);
       this.autoPaper.emergencyStop();
+      this.futuresPaper.emergencyStop();
       for (const book of schema.PAPER_ENVIRONMENTS) this.commit(book, { ...this.states[book], halted: true }, { type });
       return this.snapshot(environment);
     }
@@ -340,16 +361,42 @@ class TradingService {
     }
   }
 
+  dispatchFutures(command) {
+    const keys = command.type === "futuresAutoConfigure" ? ["type", "environment", "risk"] : ["type", "environment"];
+    if (command.environment !== "paper-futures" || Reflect.ownKeys(command).length !== keys.length
+        || !keys.every(key => Object.hasOwn(command, key))) throw error("VALIDATION_ERROR", "Nieprawidłowa operacja Futures Paper.");
+    if (command.type === "futuresAutoSnapshot") return this.futuresPaper.snapshot();
+    if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+    if (command.type === "futuresAutoConfigure") return this.futuresPaper.configure(command.risk);
+    if (command.type === "futuresAutoStart") return this.futuresPaper.start();
+    return this.futuresPaper.stop();
+  }
+
   tick() {
     if (this.fault || this.closed) return;
     this.autoPaper.tick();
+    this.futuresPaper.tick();
+    if (this.monotonicNow() >= this.nextHeartbeatAt) {
+      this.nextHeartbeatAt = this.monotonicNow() + 60000;
+      for (const [environment, book] of [["paper-auto", this.autoPaper], ["paper-futures", this.futuresPaper]]) {
+        const snapshot = book.snapshot();
+        this.log("heartbeat", { environment, status: snapshot.status, risk: snapshot.risk,
+          lastQuoteAt: snapshot.market?.time, lastScanAt: book.analysis?.time,
+          elapsedMs: Math.max(0, this.now() - this.startedAt),
+          positions: snapshot.positions.length, trades: snapshot.trades.length,
+          total: snapshot.market?.total, filtered: snapshot.market?.eligible, analyzed: snapshot.market?.analyzed,
+          fundingComplete: snapshot.fundingComplete, liquidationShortfall: snapshot.liquidationShortfall });
+      }
+    }
     this.appOperations.tick();
     this.demoOrders.tick();
     const demo = this.demoSlot.take();
     if (demo) {
       if (demo.ok && recent(demo.value?.time, this.now(), 30000)) {
         this.demo = { status: "ready", message: "Odczyt rachunku Bybit Demo zakończony.", account: demo.value };
+        this.log("account-read", { environment: DEMO, status: "ready" });
       } else {
+        this.log("account-read", { environment: DEMO, status: "error", errorCode: diagnosticErrorCode(demo.error) });
         this.demo = { status: "unavailable", message: readError(demo.error, "Nie udało się pobrać aktualnych danych rachunku Bybit Demo."), account: null };
         if (demo.error?.code === "BYBIT_RATE_LIMITED") this.demoSlot.nextAt = this.monotonicNow() + 30000;
       }
@@ -372,10 +419,12 @@ class TradingService {
     this.closed = true;
     this.stopAll();
     this.autoPaper?.close();
+    this.futuresPaper?.close();
     this.appOperations?.close();
     this.demoOrders?.close();
     this.appSettings?.close();
     for (const store of Object.values(this.stores)) store.close();
+    this.diagnostics?.close();
   }
 }
 

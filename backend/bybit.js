@@ -14,6 +14,10 @@ const LINEAR_USDT_SYMBOL = /^[A-Z0-9]{1,32}USDT(?:-\d{2}[A-Z]{3}\d{2})?$/;
 const CANDLE_MINUTES = 15;
 const CANDLE_MS = CANDLE_MINUTES * 60_000;
 const CANDLE_LIMIT = 400;
+const LINEAR_PAGE_LIMIT = 200;
+const LINEAR_MAX_PAGES = 20;
+const FUNDING_LIMIT = 200;
+const DAY_MS = 86_400_000;
 const NEWS_LIMIT = 20;
 const RATE_LIMIT_CODES = new Set([429, 10006, 10018]);
 const AUTH_CODES = new Set([-2015, -1, 10002, 10004, 10005, 10007, 10010, 33004]);
@@ -119,6 +123,49 @@ function spotNumber(value) {
 function spotList(result) {
   requireResponse(result.category === "spot" && Array.isArray(result.list));
   return result.list;
+}
+
+function linearList(result, limit) {
+  requireResponse(result.category === "linear" && Array.isArray(result.list) && result.list.length <= limit);
+  return result.list;
+}
+
+function strictNumber(value, signed = false) {
+  const pattern = signed ? /^-?\d+(?:\.\d+)?$/ : /^\d+(?:\.\d+)?$/;
+  if (typeof value !== "string" || value.length > 64 || !pattern.test(value)) return NaN;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : NaN;
+}
+
+function stringTimestamp(value) {
+  return typeof value === "string" && /^\d{1,16}$/.test(value) && validTimestamp(Number(value)) ? Number(value) : NaN;
+}
+
+function linearInstrument(row) {
+  if (row?.status !== "Trading" || row.contractType !== "LinearPerpetual" || row.quoteCoin !== "USDT"
+      || row.settleCoin !== "USDT" || typeof row.symbol !== "string" || !USDT_SYMBOL.test(row.symbol)) return null;
+  const { symbol, baseCoin: base, fundingInterval: fundingIntervalMinutes } = row;
+  requireResponse(typeof base === "string" && /^[A-Z0-9]{1,32}$/.test(base) && symbol === base + "USDT");
+  requireResponse(Number.isSafeInteger(fundingIntervalMinutes) && fundingIntervalMinutes > 0 && fundingIntervalMinutes <= 1440);
+  const tickSize = strictNumber(row.priceFilter?.tickSize);
+  const minOrderQty = strictNumber(row.lotSizeFilter?.minOrderQty);
+  const qtyStep = strictNumber(row.lotSizeFilter?.qtyStep);
+  const minNotional = strictNumber(row.lotSizeFilter?.minNotionalValue);
+  requireResponse([tickSize, minOrderQty, qtyStep, minNotional].every(value => value > 0));
+  return { symbol, base, quote: "USDT", settle: "USDT", fundingIntervalMinutes, tickSize, minOrderQty, qtyStep, minNotional };
+}
+
+function linearCompletedCandles(list, time) {
+  // Validate even the still-open bar before excluding it from model input.
+  for (const row of list) {
+    requireResponse(Array.isArray(row) && row.length === 7);
+    const [open, high, low, close, volume, turnover] = row.slice(1).map(value => strictNumber(value));
+    requireResponse([open, high, low, close].every(value => value > 0) && volume >= 0 && turnover >= 0);
+    requireResponse(low <= Math.min(open, close) && high >= Math.max(open, close));
+  }
+  const candles = completedCandles(list, time);
+  for (let i = 1; i < candles.length; i++) requireResponse(candles[i].time - candles[i - 1].time === CANDLE_MS);
+  return candles;
 }
 
 function uniqueUsdtRows(rows) {
@@ -324,6 +371,83 @@ class BybitClient {
     return { time, news: headlines(result.list, time) };
   }
 
+  async linearTickers({ signal } = {}) {
+    const { result, time } = await this.#linearGet(`${PUBLIC_TICKERS}?category=linear`, signal);
+    const tickers = [];
+    for (const row of uniqueUsdtRows(linearList(result, 10_000))) {
+      const price = strictNumber(row.lastPrice);
+      const bid = strictNumber(row.bid1Price);
+      const ask = strictNumber(row.ask1Price);
+      const mark = strictNumber(row.markPrice);
+      const turnover = strictNumber(row.turnover24h);
+      const fundingRate = strictNumber(row.fundingRate, true);
+      const nextFundingAt = stringTimestamp(row.nextFundingTime);
+      if (price > 0 && bid > 0 && ask >= bid && mark > 0 && turnover >= 0 && Number.isFinite(fundingRate)
+          && nextFundingAt >= time && nextFundingAt <= time + DAY_MS) {
+        tickers.push({ symbol: row.symbol, price, bid, ask, mark, turnover, fundingRate, nextFundingAt });
+      }
+    }
+    return { time, tickers };
+  }
+
+  async linearInstruments({ signal } = {}) {
+    const instruments = [];
+    const seenSymbols = new Set();
+    const seenCursors = new Set();
+    let cursor = "";
+    let time = Infinity;
+    for (let page = 0; page < LINEAR_MAX_PAGES; page++) {
+      const suffix = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
+      const response = await this.#linearGet(`${PUBLIC_ORIGIN}/v5/market/instruments-info?category=linear&limit=${LINEAR_PAGE_LIMIT}${suffix}`, signal);
+      const list = linearList(response.result, LINEAR_PAGE_LIMIT);
+      const { nextPageCursor } = response.result;
+      requireResponse(typeof nextPageCursor === "string" && nextPageCursor.length <= 1024
+        && !/[\u0000-\u001f\u007f]/.test(nextPageCursor) && !seenCursors.has(nextPageCursor));
+      for (const row of list) {
+        const item = linearInstrument(row);
+        if (!item) continue;
+        requireResponse(!seenSymbols.has(item.symbol));
+        seenSymbols.add(item.symbol);
+        instruments.push(item);
+      }
+      time = Math.min(time, response.time);
+      if (!nextPageCursor) return { time, instruments };
+      seenCursors.add(nextPageCursor);
+      cursor = nextPageCursor;
+    }
+    throw new BybitError("BYBIT_INVALID_RESPONSE");
+  }
+
+  async linearCandles(symbol, { signal } = {}) {
+    if (typeof symbol !== "string" || !USDT_SYMBOL.test(symbol)) throw new BybitError("VALIDATION_ERROR");
+    const url = `${PUBLIC_ORIGIN}/v5/market/kline?category=linear&symbol=${symbol}&interval=${CANDLE_MINUTES}&limit=${CANDLE_LIMIT}`;
+    const { result, time } = await this.#linearGet(url, signal);
+    requireResponse(result.symbol === symbol);
+    return { time, candles: linearCompletedCandles(linearList(result, CANDLE_LIMIT), time) };
+  }
+
+  async linearFundingHistory(symbol, { startTime, endTime, signal } = {}) {
+    const now = this.#now();
+    if (typeof symbol !== "string" || !USDT_SYMBOL.test(symbol) || !validTimestamp(startTime) || !validTimestamp(endTime)
+        || !validTimestamp(now) || startTime > endTime || endTime - startTime > 7 * DAY_MS || endTime > now + 2000) {
+      throw new BybitError("VALIDATION_ERROR");
+    }
+    const url = `${PUBLIC_ORIGIN}/v5/market/funding/history?category=linear&symbol=${symbol}&startTime=${startTime}&endTime=${endTime}&limit=${FUNDING_LIMIT}`;
+    const { result, time } = await this.#linearGet(url, signal);
+    requireResponse(endTime <= time);
+    const list = linearList(result, FUNDING_LIMIT);
+    const events = new Map();
+    for (const row of list) {
+      requireResponse(row?.symbol === symbol);
+      const at = stringTimestamp(row.fundingRateTimestamp);
+      const rate = strictNumber(row.fundingRate, true);
+      requireResponse(Number.isFinite(rate) && at >= startTime && at <= endTime);
+      requireResponse(!events.has(at) || events.get(at).rate === rate);
+      events.set(at, { time: at, rate });
+    }
+    return { time, events: [...events.values()].sort((a, b) => a.time - b.time), complete: list.length < FUNDING_LIMIT };
+  }
+
   async spotOrderRules({ signal } = {}) {
     const { result } = await this.#get(PUBLIC_ORIGIN + "/v5/market/instruments-info?category=spot&symbol=" + SYMBOL, signal);
     const list = spotList(result);
@@ -444,6 +568,13 @@ class BybitClient {
 
   async #demoGet(endpoint, key, secret, signal) {
     return this.#signedGet(DEMO_ORIGIN, endpoint, key, secret, signal);
+  }
+
+  async #linearGet(url, signal) {
+    const response = await this.#get(url, signal);
+    const now = this.#now();
+    requireResponse(validTimestamp(now) && response.time <= now + 2000 && response.time >= now - 60_000);
+    return response;
   }
 
   async #signedGet(origin, endpoint, key, secret, signal) {

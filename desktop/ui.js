@@ -3,6 +3,17 @@
 (() => {
   const $ = id => document.getElementById(id);
   const bridge = window.poloqp;
+  let nextLogCheckAt = 0;
+  async function checkDiagnosticLog() {
+    if (typeof bridge?.diagnosticsStatus !== "function") return;
+    try {
+      const response = await bridge.diagnosticsStatus();
+      if (!response?.ok) throw new Error();
+      if ($("logs-status")) $("logs-status").textContent = response.snapshot.available ? "Dziennik aplikacji jest zapisywany." : "Nie można zapisać dziennika aplikacji.";
+      if ($("logs-directory")) $("logs-directory").textContent = response.snapshot.directory || "";
+    } catch { if ($("logs-status")) $("logs-status").textContent = "Nie można sprawdzić dziennika aplikacji."; }
+    localize();
+  }
   const i18n = window.poloqpI18n;
   const settingsFields = {
     minTurnover: "setting-turnover", maxSpreadPct: "setting-spread", analysisSize: "setting-pairs",
@@ -439,6 +450,10 @@
   }
 
   function update(environment, snapshot, status) {
+    if (status?.state === "ready" && Date.now() >= nextLogCheckAt) {
+      nextLogCheckAt = Date.now() + 30000;
+      void checkDiagnosticLog();
+    }
     engineReady = status.state === "ready";
     $("application-settings-fields").disabled = !engineReady || settingsBusy;
     updateDailyGoalControls();
@@ -458,6 +473,13 @@
   }
 
   $("open-settings").addEventListener("click", () => openSettings());
+  $("open-logs")?.addEventListener("click", async () => {
+    try {
+      const response = await bridge.openDiagnosticLogs();
+      if (!response?.ok) throw new Error();
+      await checkDiagnosticLog();
+    } catch { record("Nie udało się otworzyć dziennika aplikacji.", "error"); }
+  });
   $("close-settings").addEventListener("click", () => $("application-settings").close());
   $("open-help").addEventListener("click", () => { $("application-help").showModal(); localize(); });
   $("close-help").addEventListener("click", () => $("application-help").close());

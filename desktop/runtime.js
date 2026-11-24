@@ -1,7 +1,9 @@
 "use strict";
 
 const path = require("node:path");
-const { BrowserWindow, ipcMain, Menu, Tray, nativeImage, session, utilityProcess } = require("electron");
+const { BrowserWindow, ipcMain, Menu, Tray, nativeImage, session, utilityProcess, shell } = require("electron");
+const fs = require("node:fs");
+const { DiagnosticLog } = require("../backend/diagnostic-log");
 const { ServiceClient } = require("./service-client");
 const { pageURL, isTrustedSender, restrictSession, restrictWindow, windowOptions } = require("./security");
 
@@ -19,6 +21,11 @@ const commands = Object.freeze({
   autoConfigure: risk => ({ type: "autoConfigure", environment: "paper-auto", risk }),
   autoStart: () => ({ type: "autoStart", environment: "paper-auto" }),
   autoStop: () => ({ type: "autoStop", environment: "paper-auto" }),
+  futuresAutoSnapshot: () => ({ type: "futuresAutoSnapshot", environment: "paper-futures" }),
+  futuresAutoConfigure: risk => ({ type: "futuresAutoConfigure", environment: "paper-futures", risk }),
+  futuresAutoStart: () => ({ type: "futuresAutoStart", environment: "paper-futures" }),
+  futuresAutoStop: () => ({ type: "futuresAutoStop", environment: "paper-futures" }),
+  diagnosticsStatus: () => ({ type: "diagnosticsStatus" }),
   appSettings: () => ({ type: "appSettings" }),
   saveAppSettings: patch => ({ type: "saveAppSettings", patch }),
   connectionStatus: environment => ({ type: "connectionStatus", environment }),
@@ -51,6 +58,7 @@ function trayIcon() {
 class DesktopRuntime {
   constructor(dataDirectory) {
     this.quitting = false;
+    this.logDirectory = path.join(dataDirectory, "logs");
     this.window = null;
     this.session = session.fromPartition("poloqp-local");
     restrictSession(this.session);
@@ -58,7 +66,7 @@ class DesktopRuntime {
       serviceName: "PoloqP Local Paper Engine", stdio: "ignore", session: this.session
     });
     this.client = new ServiceClient(worker);
-    this.handlers = [...Object.keys(commands), "status"];
+    this.handlers = [...Object.keys(commands), "status", "openDiagnosticLogs"];
     for (const [name, makeCommand] of Object.entries(commands)) {
       ipcMain.handle("poloqp:" + name, (event, ...args) => {
         if (!this.trusted(event)) return denied();
@@ -66,7 +74,16 @@ class DesktopRuntime {
       });
     }
     ipcMain.handle("poloqp:status", event => this.trusted(event) ? this.client.status : denied());
+    ipcMain.handle("poloqp:openDiagnosticLogs", async (event, ...args) => {
+      if (!this.trusted(event) || args.length) return denied();
+      try {
+        fs.mkdirSync(this.logDirectory, { recursive: true });
+        const failure = await shell.openPath(this.logDirectory);
+        return failure ? { ok: false, error: { code: "LOG_UNAVAILABLE", message: "Nie udało się otworzyć dziennika aplikacji." } } : { ok: true };
+      } catch { return { ok: false, error: { code: "LOG_UNAVAILABLE", message: "Nie udało się otworzyć dziennika aplikacji." } }; }
+    });
     this.client.on("status", status => {
+      if (status.state === "failed") this.logProcessError("worker-error", "WORKER_ERROR");
       if (this.window && !this.window.isDestroyed()) this.window.webContents.send("poloqp:status-changed", status);
       if (this.tray) this.tray.setToolTip("PoloqP · " + status.message);
     });
@@ -74,6 +91,12 @@ class DesktopRuntime {
 
   trusted(event) {
     return !this.quitting && isTrustedSender(event, this.window?.webContents);
+  }
+
+  logProcessError(type, errorCode) {
+    const log = new DiagnosticLog(this.logDirectory);
+    log.record(type, { errorCode, status: "error" });
+    log.close();
   }
 
   createWindow() {
@@ -89,10 +112,12 @@ class DesktopRuntime {
       }
     });
     window.webContents.on("render-process-gone", () => {
+      if (!this.quitting) this.logProcessError("renderer-error", "WORKER_EXIT");
       // A crashed UI may be reopened; the engine never replays its requests.
       if (!this.quitting) { this.window = null; window.destroy(); }
     });
     window.loadURL(pageURL).catch(() => {
+      this.logProcessError("main-error", "WORKER_ERROR");
       this.client.fail("Nie udało się załadować lokalnego panelu. Handel jest zablokowany.");
     });
     return window;

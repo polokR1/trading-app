@@ -53,6 +53,10 @@ Mutacja działa na klonie stanu. `BEGIN IMMEDIATE` i kontrola oczekiwanej rewizj
 
 ## Zakres rachunkowości i dalsze etapy
 
+`paper-futures` ma oddzielny rachunek i cztery metody silnika z trwale przypisanym środowiskiem. `futures-scan.js` pobiera publiczne ceny, specyfikacje i świece USDT perpetual. `futures-model.js` współdzieli dopasowanie regresji z Auto Paper, a osobno waliduje long i short. Portfel utrwala depozyt, prowizję, wynik i czasy rozliczania fundingu. Przy niepotwierdzonym zdarzeniu wycena może pozostać niepełna, a ochronne wyjścia pozostają aktywne przy dostępnej cenie. [Zasady i ograniczenia symulacji](AUTO-FUTURES-PAPER.md)
+
+Proces silnika zapisuje dziennik JSONL o ograniczonym schemacie. Przycisk w panelu otwiera wyłącznie dedykowany katalog logów aplikacji. Schemat odrzuca pola poświadczeń, surowe wyjątki oraz odpowiedzi rachunku. [Dziennik aplikacji](DIAGNOSTICS.md)
+
 Wersja 0.8.0 dodaje do `app-settings` pola `dailyProfitTargetPct` i `dailyGoalAction`, a do rachunku Auto Paper sześciopolowy dziennik okresu `dailyGoal`. Migracje przyjmują wyłącznie dokładnie zweryfikowane starsze struktury i zapisują zmianę transakcyjnie. Dziennik utrwala początek i koniec 24 godzin, początkową wycenę oraz moment osiągnięcia celu. Wskaźniki są wyliczane ze świeżej wyceny likwidacyjnej, poza zapisanym dziennikiem. Tryb `pause` nadal pobiera ceny do następnego okresu, ale nie skanuje nowych wejść w czasie przerwy. Niepełna wycena blokuje cel i nowe zakupy; zwykłe wyjścia ochronne dla znanych świeżych cen pozostają aktywne.
 Paper i Paper z notowaniami przyjmują przykładowe prowizje i jedną pozycję na rynek. Symulacje z publicznymi cenami obliczają wykonanie na najlepszej cenie zakupu lub sprzedaży i sprawdzają SL/TP po stronie potrzebnej do zamknięcia. Pomijają poślizg, głębokość, funding i likwidację. Kwoty używają liczb JS.
 
