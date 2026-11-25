@@ -13,7 +13,7 @@ const validation = { code: "VALIDATION_ERROR" };
 const tick = (symbol = "BTCUSDT", patch = {}) => ({ symbol, lastPrice: "100", bid1Price: "99", ask1Price: "101",
   markPrice: "100.5", turnover24h: "3000000", fundingRate: "-0.0001", nextFundingTime: String(NOW + 3_600_000), ...patch });
 const instrument = (symbol = "BTCUSDT", patch = {}) => ({ symbol, baseCoin: symbol.slice(0, -4), quoteCoin: "USDT", settleCoin: "USDT",
-  status: "Trading", contractType: "LinearPerpetual", fundingInterval: 480, priceFilter: { tickSize: "0.1" },
+  status: "Trading", contractType: "LinearPerpetual", symbolType: "", fundingInterval: 480, priceFilter: { tickSize: "0.1" },
   lotSizeFilter: { minOrderQty: "0.001", qtyStep: "0.001", minNotionalValue: "5" }, ...patch });
 const candle = (time, patch = []) => [String(time), "100", "102", "99", "101", "20", "2000", ...patch];
 const event = (time, rate = "0.0001", symbol = "BTCUSDT") => ({ symbol, fundingRate: rate, fundingRateTimestamp: String(time) });
@@ -83,6 +83,25 @@ test("linear instruments traverse encoded cursors and retain only Trading USDT p
   assert.equal(calls[1].searchParams.get("cursor"), "next=&symbol=EVIL");
   assert.equal(calls[1].searchParams.has("symbol"), false);
   assert.equal(calls[0].searchParams.get("limit"), "200");
+});
+
+test("Futures entry catalog excludes TradFi and unknown types while existing positions retain their quotes", async () => {
+  const client = clientFor(url => url.pathname.endsWith("/tickers")
+    ? { result: result([tick(), tick("SOXLUSDT")]) }
+    : { result: { ...result([
+      instrument(),
+      instrument("1000TAGUSDT", { symbolType: "innovation" }),
+      instrument("SOXLUSDT", { symbolType: "ETF" }),
+      instrument("NVDAUSDT", { symbolType: "stock" }),
+      instrument("XAUUSDT", { symbolType: "commodity" }),
+      instrument("EURUSDUSDT", { symbolType: "forex" }),
+      instrument("NEWUSDT", { symbolType: "new-type" }),
+      instrument("UNCLASSIFIEDUSDT", { symbolType: undefined })
+    ]), nextPageCursor: "" } });
+  const { instruments } = await client.linearInstruments();
+  assert.deepEqual(instruments.map(item => item.symbol), ["BTCUSDT", "1000TAGUSDT"]);
+  const { tickers } = await client.linearTickers();
+  assert.deepEqual(tickers.map(item => item.symbol), ["BTCUSDT", "SOXLUSDT"]);
 });
 
 test("linear catalog fails closed on repeated cursors or bounded catalog exhaustion", async () => {

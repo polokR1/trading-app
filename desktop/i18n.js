@@ -2,7 +2,7 @@
 
 (function initializeLocalization() {
   const english = Object.freeze({
-    "Kontrakty bezterminowe USDT z Bybit. Long i Short na osobnym wirtualnym rachunku.": "Bybit USDT perpetual contracts. Long and short on a separate virtual account.",
+    "Kontrakty bezterminowe na kryptowaluty z Bybit. Long i short na osobnym wirtualnym rachunku.": "Bybit perpetual contracts on cryptocurrencies. Long and short on a separate virtual account.",
     "Model depozytu izolowanego 1× uwzględnia umowną prowizję 0,06% od wykonania oraz depozyt utrzymania 0,5%. Kwotę fundingu wylicza z publicznych stawek Bybit i wartości pozycji przy otwarciu.": "The simulated 1× isolated margin model uses a 0.06% execution fee and 0.5% maintenance margin. Funding uses public Bybit rates and the position's entry value.",
     "Limit liczby pozycji": "Position count limit",
     "Limit zaangażowania": "Exposure limit",
@@ -11,7 +11,7 @@
     "Rozliczony funding": "Settled funding",
     "Bieżące obsunięcie": "Current drawdown",
     "Skan kontraktów Futures": "Futures contract scan",
-    "Kontrakty USDT": "USDT contracts",
+    "Kontrakty kryptowalutowe USDT": "USDT crypto contracts",
     "Ocena kontraktów": "Contract assessment",
     "Otwarte pozycje Futures": "Open Futures positions",
     "Zamknięte transakcje Futures": "Closed Futures trades",
@@ -290,7 +290,7 @@
     "Powód": "Reason",
     "Nowsze": "Newer",
     "Starsze": "Older",
-    "Symulowany handel Spot z USDT na publicznych notowaniach Bybit. Lokalny model szuka zakupów z dodatnią prognozą po kosztach i sprawdza wyniki na danych historycznych.": "Simulated USDT Spot trading using public Bybit prices. The local model seeks purchases with positive estimated returns after costs and validates them on historical data.",
+    "Symulowany handel kryptowalutami na rynku Spot Bybit. Lokalny model szuka zakupów z dodatnią prognozą po kosztach i sprawdza wyniki na danych historycznych.": "Simulated spot trading of cryptocurrencies on Bybit. The local model seeks purchases with positive estimated returns after costs and validates them on historical data.",
     "Poziom ryzyka": "Risk level",
     "Niskie": "Low",
     "Średnie": "Medium",
@@ -316,7 +316,7 @@
     "Bieżące obsunięcie*": "Current drawdown*",
     "Skan rynku Bybit Spot": "Bybit Spot market scan",
     "Czas notowań": "Quote time",
-    "Pary z USDT": "USDT pairs",
+    "Pary kryptowalutowe USDT": "USDT crypto pairs",
     "Pary po filtrze rynku": "Pairs passing market filters",
     "Pary ocenione przez model": "Pairs evaluated by the model",
     "Prognoza dotyczy około godziny. Szacowany koszt uwzględnia prowizje, różnicę cen kupna i sprzedaży oraz zapas na zmianę ceny.": "The forecast covers approximately one hour. Estimated costs include fees, the bid-ask spread and a buffer for price movement.",

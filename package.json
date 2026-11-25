@@ -2,7 +2,7 @@
   "name": "poloqp-trading-ai",
   "productName": "PoloqP Trading AI",
   "author": "PoloqP",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "description": "PoloqP Trading AI for Windows",
   "main": "desktop/main.js",

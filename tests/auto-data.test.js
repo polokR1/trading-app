@@ -42,17 +42,21 @@ test("Auto Paper obtains usable unsigned USDT Spot quotes in one request", async
   ] });
 });
 
-test("Auto Paper discovers the active USDT base assets from the Spot instruments catalog", async () => {
+test("Auto Paper discovers active crypto pairs and excludes tokenized stocks from the Spot catalog", async () => {
   const client = publicClient({ category: "spot", list: [
-    { symbol: "BTCUSDT", baseCoin: "BTC", quoteCoin: "USDT", status: "Trading" },
-    { symbol: "ETHUSDC", baseCoin: "ETH", quoteCoin: "USDC", status: "Trading" },
-    { symbol: "SOLUSDT", baseCoin: "SOL", quoteCoin: "USDT", status: "PreLaunch" },
-    { symbol: "XRPUSDT", baseCoin: "DOGE", quoteCoin: "USDT", status: "Trading" },
-    { symbol: "1000APXUSDT", baseCoin: "1000APX", quoteCoin: "USDT", status: "Trading" }
+    { symbol: "BTCUSDT", baseCoin: "BTC", quoteCoin: "USDT", status: "Trading", symbolType: "" },
+    { symbol: "ETHUSDC", baseCoin: "ETH", quoteCoin: "USDC", status: "Trading", symbolType: "" },
+    { symbol: "SOLUSDT", baseCoin: "SOL", quoteCoin: "USDT", status: "PreLaunch", symbolType: "" },
+    { symbol: "XRPUSDT", baseCoin: "DOGE", quoteCoin: "USDT", status: "Trading", symbolType: "" },
+    { symbol: "MCRTUSDT", baseCoin: "MCRT", quoteCoin: "USDT", status: "Trading", symbolType: "adventure" },
+    { symbol: "NVDAXUSDT", baseCoin: "NVDAX", quoteCoin: "USDT", status: "Trading", symbolType: "xstocks" },
+    { symbol: "TSAUSDT", baseCoin: "TSA", quoteCoin: "USDT", status: "Trading", symbolType: "mstocks" },
+    { symbol: "NEWUSDT", baseCoin: "NEW", quoteCoin: "USDT", status: "Trading", symbolType: "new-type" },
+    { symbol: "UNCLASSIFIEDUSDT", baseCoin: "UNCLASSIFIED", quoteCoin: "USDT", status: "Trading" }
   ] }, url => assert.equal(url.pathname + url.search, "/v5/market/instruments-info?category=spot"));
   assert.deepEqual(await client.spotInstruments(), { time: SERVER_TIME, instruments: [
     { symbol: "BTCUSDT", base: "BTC", quote: "USDT" },
-    { symbol: "1000APXUSDT", base: "1000APX", quote: "USDT" }
+    { symbol: "MCRTUSDT", base: "MCRT", quote: "USDT" }
   ] });
 });
 

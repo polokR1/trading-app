@@ -11,6 +11,9 @@ const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_BTC_PRICE = 10_000_000;
 const USDT_SYMBOL = /^[A-Z0-9]{1,32}USDT$/;
 const LINEAR_USDT_SYMBOL = /^[A-Z0-9]{1,32}USDT(?:-\d{2}[A-Z]{3}\d{2})?$/;
+// Bybit leaves symbolType empty for standard crypto and labels its other crypto groups by market.
+const SPOT_CRYPTO_TYPES = new Set(["", "adventure"]);
+const LINEAR_CRYPTO_TYPES = new Set(["", "innovation"]);
 const CANDLE_MINUTES = 15;
 const CANDLE_MS = CANDLE_MINUTES * 60_000;
 const CANDLE_LIMIT = 400;
@@ -143,7 +146,8 @@ function stringTimestamp(value) {
 
 function linearInstrument(row) {
   if (row?.status !== "Trading" || row.contractType !== "LinearPerpetual" || row.quoteCoin !== "USDT"
-      || row.settleCoin !== "USDT" || typeof row.symbol !== "string" || !USDT_SYMBOL.test(row.symbol)) return null;
+      || row.settleCoin !== "USDT" || typeof row.symbol !== "string" || !USDT_SYMBOL.test(row.symbol)
+      || !LINEAR_CRYPTO_TYPES.has(row.symbolType)) return null;
   const { symbol, baseCoin: base, fundingInterval: fundingIntervalMinutes } = row;
   requireResponse(typeof base === "string" && /^[A-Z0-9]{1,32}$/.test(base) && symbol === base + "USDT");
   requireResponse(Number.isSafeInteger(fundingIntervalMinutes) && fundingIntervalMinutes > 0 && fundingIntervalMinutes <= 1440);
@@ -350,8 +354,9 @@ class BybitClient {
     requireResponse(result.nextPageCursor === undefined || result.nextPageCursor === "");
     const instruments = [];
     for (const row of uniqueUsdtRows(spotList(result))) {
-      const { symbol, baseCoin: base, quoteCoin: quote, status } = row;
-      if (status === "Trading" && quote === "USDT" && typeof base === "string" && symbol === base + quote) {
+      const { symbol, baseCoin: base, quoteCoin: quote, status, symbolType } = row;
+      if (status === "Trading" && quote === "USDT" && typeof base === "string" && symbol === base + quote
+          && SPOT_CRYPTO_TYPES.has(symbolType)) {
         instruments.push({ symbol, base, quote });
       }
     }
