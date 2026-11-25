@@ -92,7 +92,11 @@
     if (Number.isSafeInteger(last?.market?.time) && last.market.time > 0 && last.market.time <= 8.64e15) {
       marketTime.dateTime = new Date(last.market.time).toISOString();
     } else marketTime.removeAttribute("datetime");
-    for (const key of ["total", "eligible", "analyzed"]) write("futures-market-" + key, format(last?.market?.[key]));
+    const market = last?.market;
+    write("futures-market-total", format(market?.total));
+    write("futures-market-eligible", market?.eligible > 0
+      ? format(market.scanned) + " / " + format(market.eligible) : "—");
+    write("futures-market-analyzed", format(market?.analyzed));
     rows("futures-positions", last?.positions, p => [symbol(p.symbol), side(p.side), format(p.qty), format(p.entry),
       format(p.mark), format(p.stop), format(p.take), format(p.liquidationPrice), format(p.net), format(p.funding), date(p.openedAt)], 3);
     rows("futures-candidates", last?.candidates, p => [symbol(p.symbol), side(p.side), percent(p.netPct), percent(p.costPct),

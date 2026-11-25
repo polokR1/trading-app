@@ -6,7 +6,7 @@ Na panelu **Co robi aplikacja** wybierz **Otwórz dziennik**. Windows otworzy fo
 | --- | --- |
 | `session-start`, `session-end`, `worker-start`, `worker-stop` | Wersja i granice pracy procesu. Nagłe wyłączenie może pozostawić ostatni wpis bez znacznika zakończenia. |
 | `heartbeat` | Co minutę utrwalany jest stan obu automatów, liczba pozycji, wyniki skanu oraz znaczniki aktualnych danych, jeżeli są dostępne. Przerwa między wpisami pomaga wykryć uśpienie komputera lub zamknięcie procesu. |
-| `scan-complete` | Liczba dostępnych, odfiltrowanych i przeanalizowanych par oraz oceny i powody decyzji. `eligible` na poziomie wpisu to liczba dopuszczonych kandydatów, a `eligible` w kandydacie to jego decyzja. |
+| `scan-complete` | `filtered` to liczba par spełniających filtry rynku, `scanned` od wersji 0.9.2 to liczba sprawdzonych w bieżącym cyklu, a `analyzed` to liczba ocenionych przez model w ostatnim skanie. `eligible` na poziomie wpisu to liczba dopuszczonych kandydatów, a `eligible` w kandydacie to jego decyzja. |
 | `quote-error`, `scan-error`, `operation-error` | Stałe kody błędów transmisji, skanowania i rozliczeń. |
 | `engine-start`, `engine-stop`, `trade-open`, `trade-close`, `funding`, `risk-stop`, `daily-goal` | Włączenie i zatrzymanie automatów, transakcje wirtualne, rozliczone kwoty fundingu i limity. |
 

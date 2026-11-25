@@ -4,6 +4,7 @@ const { MARKETS } = require("../engine");
 const { analyzePair, netReturn, MIN_NET_PCT, BAR_MS, TAKE_PCT } = require("./auto-model");
 const { USDT_SYMBOL } = require("./bybit");
 const { SCAN_DEFAULTS } = require("./app-settings");
+const { selectScanBatch } = require("./scan-rotation");
 
 const FEE = MARKETS.spot.fee;
 const PRICE_BUFFER = 0.001;
@@ -45,7 +46,7 @@ async function fetchBatch(bybit, signal) {
   return [instruments.value, news.status === "fulfilled" ? news.value : null];
 }
 
-async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS) {
+async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS, visitedSymbols) {
   const [list, newsFeed] = await fetchBatch(bybit, signal);
   const at = now();
   if (!recent(list.time, at, FEED_MAX_AGE_MS)) throw new Error("Instrument list expired.");
@@ -93,13 +94,13 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     return candidate;
   }
 
-  const shortlist = eligible.slice(0, settings.analysisSize);
+  const { batch: shortlist, scanned, nextVisitedSymbols } = selectScanBatch(eligible, settings.analysisSize, visitedSymbols);
   for (let start = 0; start < shortlist.length; start += 3) {
     const batch = await Promise.all(shortlist.slice(start, start + 3).map(analyzeInstrument));
     candidates.push(...batch);
   }
   return {
-    bar: latestClosedBar(market.time), time: at, total: active.length, eligible: eligible.length,
+    bar: latestClosedBar(market.time), time: at, total: active.length, eligible: eligible.length, scanned, nextVisitedSymbols,
     analyzed: candidates.filter(candidate => candidate.netPct !== null).length, newsTime, news, candidates, settings
   };
 }

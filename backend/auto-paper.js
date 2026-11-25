@@ -110,6 +110,7 @@ class AutoPaper {
       this.commit({ ...this.state, halt: null, peak: cash }, "new-risk-session");
     }
     this.analysis = null;
+    this.visitedSymbols = new Set();
     this.quoteProblem = null;
     this.scanProblem = null;
     this.quotes.nextAt = 0;
@@ -227,7 +228,7 @@ class AutoPaper {
       risk: this.state.risk, limits: LIMITS[this.state.risk], cash: this.state.cash, equity: view.equity,
       realized: this.state.realized, fees: this.state.fees, drawdownPct: view.drawdownPct,
       positions: view.positions, trades: this.state.trades, candidates, news: analysis?.news ?? [],
-      dailyGoal, market: { time: market?.time ?? null, total: analysis?.total ?? 0, eligible: analysis?.eligible ?? 0,
+      dailyGoal, market: { time: market?.time ?? null, total: analysis?.total ?? 0, eligible: analysis?.eligible ?? 0, scanned: analysis?.scanned ?? 0,
         analyzed: analysis?.analyzed ?? 0, newsTime: analysis?.newsTime ?? null }
     });
   }
@@ -259,7 +260,9 @@ class AutoPaper {
       this.emit("scan-error", { reasonCode: "scan-unavailable", errorCode: diagnosticErrorCode(result.error) });
       return;
     }
-    this.analysis = { ...result.value, expires: this.monotonicNow() + FEED_MAX_AGE_MS };
+    const { nextVisitedSymbols, ...analysis } = result.value;
+    this.visitedSymbols = nextVisitedSymbols;
+    this.analysis = { ...analysis, expires: this.monotonicNow() + FEED_MAX_AGE_MS };
     this.scanProblem = null;
     const candidates = rankCandidates(this.analysis, this.market, this.now());
     const rejectionCounts = new Map();
@@ -277,7 +280,7 @@ class AutoPaper {
               ? "already-positioned" : "model-ready");
     this.emit("scan-complete", { time: this.analysis.time, lastScanAt: this.analysis.time,
       lastQuoteAt: this.market?.time, total: this.analysis.total, filtered: this.analysis.eligible,
-      analyzed: this.analysis.analyzed, eligible: eligible.length, reasonCode,
+      scanned: this.analysis.scanned, analyzed: this.analysis.analyzed, eligible: eligible.length, reasonCode,
       candidates: candidates.slice(0, 64).map(candidate => ({
         symbol: candidate.symbol, side: "long", reasonCode: diagnosticReason(candidate.reason),
         netPct: candidate.netPct, costPct: candidate.costPct, validationTrades: candidate.validationTrades,
@@ -341,7 +344,7 @@ class AutoPaper {
     this.quotes.start(time, QUOTE_INTERVAL_MS, signal => this.bybit().spotTickers({ signal }));
     if (market && !this.state.halt && !this.dailyPaused()) {
       this.scanner.start(time, SCAN_INTERVAL_MS, signal =>
-        scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.()));
+        scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.(), this.visitedSymbols));
     }
   }
 }

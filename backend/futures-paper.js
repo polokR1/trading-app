@@ -72,6 +72,7 @@ class FuturesPaper {
     }
     this.market = null;
     this.analysis = null;
+    this.visitedSymbols = new Set();
     this.quoteProblem = null;
     this.scanProblem = null;
     this.fundingProblem = null;
@@ -136,7 +137,7 @@ class FuturesPaper {
       drawdownPct: view.drawdownPct, positions: view.positions, trades: this.state.trades,
       candidates, news: analysis?.news ?? [],
       market: { time: market?.time ?? null, total: analysis?.total ?? 0, eligible: analysis?.eligible ?? 0,
-        analyzed: analysis?.analyzed ?? 0, newsTime: analysis?.newsTime ?? null } });
+        scanned: analysis?.scanned ?? 0, analyzed: analysis?.analyzed ?? 0, newsTime: analysis?.newsTime ?? null } });
   }
   acceptQuote(result) {
     if (!result.ok || !recent(result.value?.time, this.now(), QUOTE_MAX_AGE_MS)
@@ -161,11 +162,14 @@ class FuturesPaper {
       if (result.error?.code === "BYBIT_RATE_LIMITED") this.rateLimitedUntil = this.monotonicNow() + 60000;
       return;
     }
-    this.analysis = { ...result.value, expires: this.monotonicNow() + FEED_MAX_AGE_MS };
+    const { nextVisitedSymbols, ...analysis } = result.value;
+    this.visitedSymbols = nextVisitedSymbols;
+    this.analysis = { ...analysis, expires: this.monotonicNow() + FEED_MAX_AGE_MS };
     this.scanProblem = null;
     const candidates = rankCandidates(this.analysis, this.freshMarket(), this.now());
     const qualified = candidates.filter(candidate => candidate.eligible).length;
-    this.emit("scan-complete", { total: this.analysis.total, filtered: this.analysis.eligible, analyzed: this.analysis.analyzed,
+    this.emit("scan-complete", { total: this.analysis.total, filtered: this.analysis.eligible,
+      scanned: this.analysis.scanned, analyzed: this.analysis.analyzed,
       eligible: qualified, bar: this.analysis.bar, newsTime: this.analysis.newsTime,
       ...(qualified === 0 ? { reasonCode: "no-eligible-candidates" } : {}), candidates });
   }
@@ -288,7 +292,7 @@ class FuturesPaper {
       });
     }
     if (!this.state.halt) this.startRequest(this.scanner, SCAN_INTERVAL_MS,
-      signal => scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.()));
+      signal => scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.(), this.visitedSymbols));
   }
 }
 

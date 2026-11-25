@@ -384,7 +384,8 @@ class TradingService {
           lastQuoteAt: snapshot.market?.time, lastScanAt: book.analysis?.time,
           elapsedMs: Math.max(0, this.now() - this.startedAt),
           positions: snapshot.positions.length, trades: snapshot.trades.length,
-          total: snapshot.market?.total, filtered: snapshot.market?.eligible, analyzed: snapshot.market?.analyzed,
+          total: snapshot.market?.total, filtered: snapshot.market?.eligible,
+          scanned: snapshot.market?.scanned, analyzed: snapshot.market?.analyzed,
           fundingComplete: snapshot.fundingComplete, liquidationShortfall: snapshot.liquidationShortfall });
       }
     }

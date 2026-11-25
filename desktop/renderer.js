@@ -456,7 +456,8 @@
     const market = snapshot?.market;
     renderTime("auto-market-time", market?.time);
     $("auto-market-total").textContent = count(market?.total);
-    $("auto-market-eligible").textContent = count(market?.eligible);
+    $("auto-market-eligible").textContent = market?.eligible > 0
+      ? count(market.scanned) + " / " + count(market.eligible) : "—";
     $("auto-market-analyzed").textContent = count(market?.analyzed);
     renderTable("auto-candidates", (snapshot?.candidates || []).map(candidate => [
       candidate.symbol, percent(candidate.netPct), percent(candidate.costPct), count(candidate.validationTrades),

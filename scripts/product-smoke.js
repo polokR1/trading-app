@@ -159,6 +159,7 @@ if (!process.versions.electron) {
     const pending = await page(window, "document.getElementById('auto-start').click(); document.getElementById('operation-feedback').dataset.kind");
     assert.equal(pending, "pending");
     await until(window, "!document.getElementById('auto-stop').disabled", "Auto started with feedback");
+    await until(window, "document.getElementById('auto-market-eligible').textContent.startsWith('4 / ')", "Spot scan coverage", 35000);
     const stopping = await page(window, "document.getElementById('auto-stop').click(); document.getElementById('operation-feedback').dataset.kind");
     assert.equal(stopping, "pending");
     await until(window, "!document.getElementById('auto-start').disabled", "Auto stopped with feedback");
@@ -180,6 +181,8 @@ if (!process.versions.electron) {
     const scanned = await page(window, "window.poloqp.futuresAutoSnapshot()");
     assert.ok(scanned.snapshot.market.total > 100);
     assert.ok(scanned.snapshot.market.analyzed > 0);
+    assert.equal(scanned.snapshot.market.scanned, 4);
+    assert.ok(await page(window, "document.getElementById('futures-market-eligible').textContent.startsWith('4 / ')"));
     assert.ok(scanned.snapshot.candidates.some(candidate => candidate.side === "long"));
     assert.ok(scanned.snapshot.candidates.some(candidate => candidate.side === "short"));
     await capture(window, "product-futures-paper.png");
@@ -193,8 +196,8 @@ if (!process.versions.electron) {
       .flatMap(name => fs.readFileSync(path.join(logs.snapshot.directory, name), "utf8").trim().split("\n").map(JSON.parse));
     assert.ok(logRecords.some(record => record.type === "heartbeat" && record.details.environment === "paper-futures"));
     assert.ok(logRecords.some(record => record.type === "scan-complete" && record.details.environment === "paper-futures"
-      && record.details.candidates.some(candidate => candidate.side === "short" && candidate.reasonCode)));
-    evidence.futuresPaper = { total: scanned.snapshot.market.total, analyzed: scanned.snapshot.market.analyzed,
+      && record.details.scanned === 4 && record.details.candidates.some(candidate => candidate.side === "short" && candidate.reasonCode)));
+    evidence.futuresPaper = { total: scanned.snapshot.market.total, analyzed: scanned.snapshot.market.analyzed, scanned: scanned.snapshot.market.scanned,
       directions: [...new Set(scanned.snapshot.candidates.map(candidate => candidate.side))], logRecords: logRecords.length };
     await page(window, "document.getElementById('live-tab').click()");
     await until(window, "!document.getElementById('demo-panel').hidden", "real Live account panel");

@@ -3,6 +3,7 @@
 const { analyzePair, netReturn, MIN_NET_PCT, BAR_MS, HOLD_MS, TAKE_PCT } = require("./futures-model");
 const { SCAN_DEFAULTS } = require("./app-settings");
 const { USDT_SYMBOL } = require("./bybit");
+const { selectScanBatch } = require("./scan-rotation");
 
 // Simulation assumptions, not the user's exchange fee tier. 0.06% per execution.
 const FEE = 0.0006;
@@ -38,7 +39,7 @@ function newsBlocks(instrument, news) {
   return news.some(item => (["delistings", "suspensions", "maintenance_updates"].includes(item.type)
     || /\b(delist(?:ing|ed)?|suspend(?:ed|s)?|suspension|maintenance)\b/i.test(item.title)) && asset.test(item.title));
 }
-async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS) {
+async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS, visitedSymbols) {
   const [listResult, newsResult] = await Promise.allSettled([
     bybit.linearInstruments({ signal }), bybit.spotNews({ signal })
   ]);
@@ -87,11 +88,12 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     }
     return candidates;
   }
-  const shortlist = eligible.slice(0, settings.analysisSize), candidates = [];
+  const { batch: shortlist, scanned, nextVisitedSymbols } = selectScanBatch(eligible, settings.analysisSize, visitedSymbols);
+  const candidates = [];
   for (let start = 0; start < shortlist.length; start += 3) {
     candidates.push(...(await Promise.all(shortlist.slice(start, start + 3).map(analyzeInstrument))).flat());
   }
-  return { bar: latestClosedBar(market.time), time: at, total: active.length, eligible: eligible.length,
+  return { bar: latestClosedBar(market.time), time: at, total: active.length, eligible: eligible.length, scanned, nextVisitedSymbols,
     analyzed: candidates.filter(item => item.side === "long" && item.netPct !== null).length,
     newsTime, news, candidates, settings };
 }
