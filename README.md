@@ -1,21 +1,105 @@
-# PoloQP Trading Demo
+# PoloqP Trading AI · Windows 0.9.2
 
-Prototyp panelu bota Bybit. Uruchom `index.html` przez dwukrotne kliknięcie w Eksploratorze Windows. Panel otworzy się w przeglądarce i działa offline, bez instalacji, konta i kluczy API.
+Wybierz **Auto Paper**, ustaw ryzyko i kliknij **Uruchom automat**. Aplikacja skanuje aktywne pary Spot rozliczane w USDT z Bybit Global. Na najpłynniejszych parach ocenia przewagę po kosztach przy użyciu lokalnego modelu uczonego na świecach. Symulacja używa prawdziwych publicznych notowań i osobnego salda wirtualnego. [Zasady Auto Paper](docs/AUTO-PAPER.md)
 
-## Pierwsze uruchomienie
+Zakładka **Auto Futures Paper** ocenia pozycje long i short na kontraktach bezterminowych na kryptowaluty i rozlicza je w odrębnym portfelu USDT z izolowanym depozytem 1×. Skany, błędy i lokalne transakcje można odczytać z plików przez **Co robi aplikacja → Otwórz dziennik**. [Zasady Futures Paper](docs/AUTO-FUTURES-PAPER.md) · [Dziennik aplikacji](docs/DIAGNOSTICS.md)
 
-1. Wybierz Spot albo Futures USDT. Każdy rynek startuje z własnym saldem 10 000 wirtualnych USDT.
-2. Ustaw ryzyko i wartość pozycji. W Futures możesz wybrać dźwignię.
-3. Otwórz pozycję przyciskiem Kup, Long lub Short. Użyj przycisku „Następny krok” albo „Uruchom rynek”, aby zmieniać kurs.
-4. Aby przetestować bota, wybierz strategię, zaznacz „Automatyczne zlecenia demo” i uruchom rynek.
-5. W historii sprawdzisz zysk lub stratę netto i prowizje każdej zamkniętej pozycji. Bieżąca wartość konta uwzględnia szacowaną prowizję zamknięcia.
+Przyciski **Ustawienia** i **Pomoc** otwierają konfigurację PL/EN, filtry rynku, konfigurację API i instrukcje. Po kliknięciu akcji program wyświetla postęp i wynik. Sekcja **Co robi aplikacja** przechowuje ostatnie komunikaty bieżącej sesji. Wykres korzysta z publicznych zamkniętych świec Bybit.
 
-Symulator generuje deterministyczny kurs BTC/USDT. Stawki prowizji są przykładowe: 0,10% Spot i 0,055% Futures na każde wykonanie. Stop loss jest ustawiony 2% od ceny wejścia, a take profit 4%. Zlecenia wykonują się po cenie danego kroku, więc skok kursu może zwiększyć stratę ponad kwotę planowaną. Po spadku salda do 95% poziomu początkowego lub niżej moduł ryzyka blokuje nowe pozycje. Dźwignia zmienia rezerwowany depozyt i nie zwiększa wybranej wartości pozycji. Symulator dopuszcza jedną pozycję na rynek. Odświeżenie strony zeruje sesję. Model Futures pomija funding, likwidację oraz wymagania depozytu utrzymania.
+**Live** udostępnia odczyt prawdziwego salda Unified i pozycji liniowych USDT z Bybit Global. **Bybit Demo** odczytuje rachunek demonstracyjny. Podgląd przyjmuje klucz tylko do odczytu oraz klucz z uprawnieniem handlu. Natywne okno Windows zapisuje klucz i sekret w Menedżerze poświadczeń. Prywatny rachunek jest odczytywany na żądanie. Automatyczne transakcje w Auto Paper nadal rozliczają się na wirtualnym saldzie.
 
-## Kod
+Zakładka **Bybit Demo** obsługuje ręczne zlecenia BTCUSDT Spot Limit na środkach demonstracyjnych. Składanie, anulowanie i odczyt wykonania korzystają z osobnego klucza Demo z uprawnieniem do handlu Spot. [Instrukcja zleceń Demo](docs/BYBIT-DEMO-ORDERS.md)
 
-- `engine.js` zawiera rozliczenia, limity ryzyka i sygnały strategii.
-- `index.html`, `style.css` i `app.js` tworzą panel i sterują symulacją.
-- Możesz podać własne ceny metodą `advance` przy rozbudowie symulatora.
+Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.9.2.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
 
-Pierwszym etapem integracji z giełdą mogą być dane rynkowe i osobny adapter do Bybit Demo Trading. Obecna wersja nie łączy się z żadnym API giełdy.
+Wersja 0.8.0 dodaje opcjonalny dzienny cel Auto Paper: procent netto, kolejne 24 godziny oraz wybór między obserwacją wyniku a zamknięciem pozycji i przerwą po osiągnięciu celu. Cel nie zwiększa ryzyka ani nie wymusza zleceń. Starsze tryby Paper wyraźnie pokazują, kiedy automatyczne wejścia są wyłączone. [Dzienny cel i wyjaśnienie trybów](docs/DAILY-GOAL.md) · [Weryfikacja](docs/VERIFICATION-0.8.0.md)
+
+Do pracy ze źródłami potrzebujesz Node.js >=22.13:
+
+```powershell
+npm ci
+npm start
+```
+
+Zamknięcie okna przenosi aplikację do zasobnika. Zakończenie programu jest dostępne w menu ikony. Po restarcie pozycje i historia wracają, a automat pozostaje zatrzymany.
+
+- [Obsługa Windows, lokalizacja danych i odzyskiwanie](docs/WINDOWS.md)
+- [Architektura, izolacja i ograniczenia](docs/ARCHITECTURE.md)
+- [Weryfikacja 0.6.0](docs/VERIFICATION-0.6.0.md)
+- [Projekt etapu](docs/superpowers/specs/2026-11-19-windows-foundation-design.md)
+
+```powershell
+npm run check
+npm test
+npm run smoke:desktop
+npm run smoke:market
+npm run smoke:auto
+npm run smoke:product
+```
+
+Sprawdzenia `smoke:market` i `smoke:auto` używają rzeczywistych publicznych danych Bybit i tymczasowych rachunków Paper.
+
+## Zachowany prototyp przeglądarkowy v0.2
+
+Repozytorium zawiera **lokalny prototyp przeglądarkowy**, który stanowi punkt wyjścia do budowy docelowej aplikacji Windows do obsługi Bybit Spot i Futures. Program **nie łączy się jeszcze z giełdą, nie korzysta z API i nie może wysłać prawdziwych zleceń**.
+
+## Uruchomienie
+
+Otwórz `index.html` w przeglądarce na komputerze. Nie trzeba instalować pakietów ani podawać kluczy API.
+
+- **DEMO** — funkcjonalna symulacja dwóch niezależnych rachunków: Spot i Futures USDT. Oba startują z 10 000 wirtualnych USDT.
+- **LIVE** — osobny, świadomie zablokowany panel informacyjny. Nie ma aktywnego połączenia z Bybit.
+- Dostępne strategie: **Trend (średnie 5/12)** i **Breakout (wybicie z 8 kroków)**.
+- Dla każdego rynku DEMO możesz wybrać strategię, ryzyko pozycji (0,5%, 1%, 2%), rozmiar zlecenia, limit straty sesji, maksymalne obsunięcie kapitału i próg zmienności na krok. Futures umożliwia wybór symulowanej dźwigni 1×, 2×, 3× lub 5×.
+- Zaznacz **Automatyczne zlecenia Demo**, a następnie **Uruchom rynek**. Handlowanie jest symulowane wyłącznie podczas działania strony i generatora kroków. Możesz również klikać **Następny krok**.
+- Panel pokazuje saldo, equity, P&L netto zrealizowany i otwarty, prowizje oraz obsunięcie. Historia transakcji rozdziela P&L brutto, prowizje i P&L netto.
+- Ustawienia strategii i ryzyka są zapamiętywane oddzielnie dla Spot i Futures **tylko w bieżącej sesji strony**. Odświeżenie strony resetuje dane.
+
+## Jak działa model ryzyka
+
+1. Zlecenie przechodzi ocenę limitu wielkości pozycji i dostępnego salda.
+2. Dopuszczalna wartość nominalna jest ograniczana przez planowany koszt stop-loss i prowizje (wejścia oraz wyjścia przy cenie SL).
+3. Przed nową pozycją sprawdzamy limit straty **sesji symulatora**, bieżący drawdown oraz zmienność lokalnie wygenerowanej ceny (odchylenie standardowe procentowych zmian między ostatnimi krokami).
+4. Przekroczenie limitu straty sesji lub drawdown powoduje trwałą blokadę **nowych zleceń** do resetu danego rachunku Demo. Przekroczenie progu zmienności wstrzymuje nowe zlecenia do czasu spadku zmienności.
+5. Otwarte pozycje nadal podlegają regułom SL/TP, również gdy blokada nowych wejść jest aktywna.
+
+Domyślne poziomy: **2% straty sesji, 5% drawdown, 3% zmienności na krok**. Nie są to uniwersalne, zalecane poziomy dla handlu rzeczywistego.
+
+## Ograniczenia symulacji
+
+- Kurs BTC/USDT jest **syntetyczny i deterministyczny**; nie odzwierciedla rzeczywistych warunków rynkowych.
+- Prowizje są **przykładowe**: Spot 0,10% i Futures 0,055% za każde wykonanie. Nie pobieramy aktualnych stawek giełdowych.
+- Stały Stop Loss wynosi 2% od ceny wejścia, a Take Profit 4%.
+- Wykonanie następuje po bieżącej cenie kroku, również jeśli kurs przeskoczy SL lub TP. Strata może przekroczyć planowany budżet.
+- Equity otwartej pozycji obejmuje zapłaconą prowizję wejścia i szacowaną prowizję wyjścia.
+- Symulacja Futures **nie modeluje likwidacji, depozytu utrzymania, funding, poślizgu, spreadu ani mechaniki rzeczywistego matching engine**. Funding w historii wynosi 0, ponieważ nie jest symulowany.
+- Obecnie dopuszczamy jedną pozycję na rynek. Program nie jest usługą w tle; zamknięcie strony zatrzymuje automat.
+- To nie jest jeszcze backtest na danych historycznych ani wiarygodna prognoza rentowności.
+
+## Struktura
+
+- `engine.js` — symulacja rachunku, P&L, prowizje, strategie i ocena ryzyka; działa również z Node.js.
+- `app.js` — interfejs, automatyczne kroki rynku i odrębne ustawienia rynków.
+- `index.html` i `style.css` — panele Demo i zablokowany Live.
+- `tests/engine.test.js` — testy silnika.
+
+Testy (wymagany Node.js 18+):
+
+```bash
+node --test tests/engine.test.js
+```
+
+## Historyczny plan prototypu v0.2
+
+Punkty 1–2 mają już fundament w wersji Windows v0.3. Szczegóły obecnego zakresu i pozostałych prac opisuje [architektura Windows](docs/ARCHITECTURE.md).
+
+1. Wyodrębnić backend aplikacji Windows, ze stanem utrwalanym w bazie SQLite, niezależny od okna UI.
+2. Wprowadzić adaptery środowisk **Paper**, **Bybit Demo** i **Bybit Live** z osobnymi identyfikatorami i uprawnieniami. Zachować wspólny interfejs strategii.
+3. Dodać połączenie REST i WebSocket Bybit V5, obsługę limitów API, synchronizację zleceń i sald, deduplikację żądań oraz rekonstrukcję stanu po awarii.
+4. Weryfikować uprawnienia konta do instrumentów Spot/Futures. **Nie omijać ograniczeń regionalnych ani wymogów giełdy.**
+5. Przechowywać klucze API tylko w bezpiecznym magazynie systemowym backendu, z minimalnymi uprawnieniami i bez praw wypłat. **Nie wprowadzać ich do przeglądarkowej wersji demo.**
+6. Rozbudować ledger o wykonania częściowe, prowizje w różnych walutach, funding i dokładne uzgadnianie P&L z Bybit.
+7. Dodać realne dzienne limity straty według jednoznacznie ustalonej strefy czasowej i daty resetu, limity całkowitej ekspozycji, korelacji pozycji, kill switch i przełącznik autoryzacji Live.
+8. Zbudować backtesting z prowizjami, poślizgiem i bez wycieku danych z przyszłości; dopiero potem eksperymentować z modelami AI.
+
+**Bezpieczeństwo:** żadna strategia ani model AI nie powinny samodzielnie omijać Risk Engine. Handel Live pozostaje wyłączony, dopóki integracja i testy nie zostaną ukończone.

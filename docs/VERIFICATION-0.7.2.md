@@ -1,0 +1,15 @@
+# Weryfikacja 0.7.2 · 20 listopada 2026
+
+Poprawiono otwieranie natywnych okien konfiguracji API. W 0.7.0 opcja ukrywająca wszystkie okna procesu PowerShell obejmowała również formularz WinForms, przez co aplikacja czekała na niewidoczny formularz. Interaktywne operacje ukrywają teraz konsolę przez parametr PowerShell, a formularz może zostać wyświetlony. Operacje odczytu statusu nadal są wykonywane w tle.
+
+Próba natywna z pustym formularzem tego samego modułu wykazała utworzone, niewidoczne okno przed poprawką oraz utworzone, widoczne okno po niej. Użytkownik potwierdził widoczność poprawionego formularza i samodzielnie zapisał klucz. Próba automatyczna nie wpisywała ani nie zapisywała kluczy.
+
+Podgląd konta akceptuje oba udokumentowane typy uprawnień API: `readOnly=0` i `readOnly=1`. Inne wartości, w tym tekst i wartości logiczne, są odrzucane przed odczytem portfela. Adapter Live wykonuje wyłącznie GET do stałego hosta. Użytkownik zatwierdził obsługę posiadanego klucza z uprawnieniami handlowymi przy zachowaniu odczytu Live. Rzeczywiste uwierzytelnienie oraz odczyt portfela i pozycji z tym kluczem zakończyły się powodzeniem. Nie wysyłano zleceń Live. Testy obsługi drugiego typu klucza oraz Demo korzystają z kontrolowanych odpowiedzi. [Typy uprawnień Bybit](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
+
+Przeszły 124 testy automatyczne oraz kontrola składni 47 plików JavaScript. Próba produktu na Windows przeszła dla ustawień PL/EN, pomocy, komunikatów działań, metadanych połączeń i panelu zleceń Demo. Publiczny odczyt zwrócił 399 rzeczywistych zamkniętych świec BTCUSDT. Próba produktu używała osobnego katalogu danych i nie odczytywała prywatnego portfela, jeśli wykryła zapisany klucz.
+
+Powstał instalator Windows x64 0.7.2 oraz folder `dist/0.7.2/win-unpacked`. Porównano cztery pliki instalatora z rozpakowanym programem: EXE, archiwum kodu i oba skrypty poświadczeń. Kod istotnych zmienionych modułów w archiwum odpowiada źródłom. Instalator jest niepodpisany. SHA-256 instalatora: `BD9620368D7E70BE21E4FA5816760E8709CD67C3C1ED35334EB1403EEC810FAE`.
+
+Aktualizacja istniejącej instalacji do 0.7.2 zakończyła się powodzeniem. Sprawdzono wersję, oba skróty Windows, zgodność zainstalowanego archiwum kodu i zachowanie wszystkich poprzednich plików danych przez porównanie sum kontrolnych. Wcześniej wykonano spójne kopie siedmiu baz SQLite. Po aktualizacji sterowanie oknem zostało przerwane klawiszem Escape. Nie przeprowadzono końcowej próby podglądu Live w oknie zainstalowanej 0.7.2.
+
+Do rzeczywistej próby składania i anulowania zleceń na rachunku Bybit Demo brakuje osobnego klucza Demo Spot Trade. W tym etapie nie testowano zleceń na giełdzie. Dane publiczne Demo odpowiadają notowaniom rynku głównego, a prywatne operacje kierowane są do oddzielnego hosta Demo. Automatyzacja zleceń Demo pozostaje kolejnym etapem; obecny automat Auto Paper rozlicza pozycje lokalnie. [Bybit Demo](https://bybit-exchange.github.io/docs/v5/demo) · [Instrukcja zleceń Demo](BYBIT-DEMO-ORDERS.md)

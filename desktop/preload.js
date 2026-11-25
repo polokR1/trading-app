@@ -1,0 +1,47 @@
+"use strict";
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+if (process.isMainFrame) {
+  const invoke = (method, ...args) => ipcRenderer.invoke("poloqp:" + method, ...args);
+  contextBridge.exposeInMainWorld("poloqp", Object.freeze({
+    snapshot: environment => invoke("snapshot", environment),
+    configure: (environment, market, patch) => invoke("configure", environment, market, patch),
+    open: (environment, market, side) => invoke("open", environment, market, side),
+    close: (environment, market) => invoke("close", environment, market),
+    step: (environment, market) => invoke("step", environment, market),
+    run: (environment, market, enabled) => invoke("run", environment, market, enabled),
+    kill: environment => invoke("kill", environment),
+    arm: environment => invoke("arm", environment),
+    refreshDemo: environment => invoke("refreshDemo", environment),
+    autoSnapshot: () => invoke("autoSnapshot"),
+    autoConfigure: risk => invoke("autoConfigure", risk),
+    autoStart: () => invoke("autoStart"),
+    autoStop: () => invoke("autoStop"),
+    futuresAutoSnapshot: () => invoke("futuresAutoSnapshot"),
+    futuresAutoConfigure: risk => invoke("futuresAutoConfigure", risk),
+    futuresAutoStart: () => invoke("futuresAutoStart"),
+    futuresAutoStop: () => invoke("futuresAutoStop"),
+    diagnosticsStatus: () => invoke("diagnosticsStatus"),
+    openDiagnosticLogs: () => invoke("openDiagnosticLogs"),
+    appSettings: () => invoke("appSettings"),
+    saveAppSettings: patch => invoke("saveAppSettings", patch),
+    connectionStatus: environment => invoke("connectionStatus", environment),
+    manageConnection: (environment, action) => invoke("manageConnection", environment, action),
+    refreshAccount: environment => invoke("refreshAccount", environment),
+    marketHistory: symbol => invoke("marketHistory", symbol),
+    demoOrdersSnapshot: () => invoke("demoOrdersSnapshot"),
+    demoOrderConnection: action => invoke("demoOrderConnection", action),
+    demoPlaceOrder: order => invoke("demoPlaceOrder", order),
+    demoCancelOrder: linkId => invoke("demoCancelOrder", linkId),
+    demoResolveUnknown: linkId => invoke("demoResolveUnknown", linkId),
+    demoRefreshOrders: () => invoke("demoRefreshOrders"),
+    status: () => invoke("status"),
+    onStatus: callback => {
+      if (typeof callback !== "function") throw new TypeError("Wymagana funkcja.");
+      const listener = (_event, status) => callback(status);
+      ipcRenderer.on("poloqp:status-changed", listener);
+      return () => ipcRenderer.removeListener("poloqp:status-changed", listener);
+    }
+  }));
+}

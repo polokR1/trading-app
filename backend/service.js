@@ -1,0 +1,432 @@
+"use strict";
+
+const engine = require("../engine");
+const path = require("node:path");
+const { DiagnosticLog, diagnosticErrorCode } = require("./diagnostic-log");
+const { FuturesPaper } = require("./futures-paper");
+const { performance } = require("node:perf_hooks");
+const { AutoPaper } = require("./auto-paper");
+const { ENVIRONMENT: AUTO_PAPER } = require("./auto-portfolio");
+const { Store } = require("./store");
+const { RequestSlot } = require("./request-slot");
+const schema = require("./validation");
+const adapters = require("./adapters");
+const { AppSettings } = require("./app-settings");
+const { AppOperations, APP_COMMANDS } = require("./app-operations");
+const { DemoOrders, DEMO_ORDER_COMMANDS } = require("./demo-orders");
+
+const MARKET_PAPER = "paper-market";
+const DEMO = "bybit-demo";
+const QUOTE_INTERVAL_MS = 5000;
+const QUOTE_MAX_AGE_MS = 15000;
+const MAX_FUTURE_MS = 2000;
+const DEMO_INTERVAL_MS = 5000;
+const AUTO_COMMANDS = ["autoSnapshot", "autoConfigure", "autoStart", "autoStop"];
+const FUTURES_COMMANDS = ["futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop"];
+const forMarkets = make => Object.fromEntries(schema.MARKETS.map(market => [market, make(market)]));
+const stopped = () => forMarkets(() => false);
+const stoppedBooks = () => Object.fromEntries(schema.PAPER_ENVIRONMENTS.map(book => [book, stopped()]));
+
+function error(code, message) { return Object.assign(new Error(message), { code }); }
+function limits(config) {
+  return { sessionLossPct: config.sessionLossPct, drawdownPct: config.drawdownPct, volatilityPct: config.volatilityPct };
+}
+function recent(time, now, maxAge) {
+  return Number.isSafeInteger(time) && time > 0 && time <= now + MAX_FUTURE_MS && time + maxAge > now;
+}
+function storageError(message) {
+  return Object.assign(error("STORAGE_ERROR", message), { fatal: true });
+}
+function readError(cause, fallback) {
+  const messages = {
+    BYBIT_RATE_LIMITED: "Bybit ograniczył liczbę odczytów. Spróbuj ponownie za chwilę.",
+    BYBIT_INVALID_RESPONSE: "Bybit zwrócił dane, których aplikacja nie może zweryfikować.",
+    DEMO_AUTH: "Bybit nie zaakceptował poświadczenia. Sprawdź klucz Demo i czas systemowy.",
+    DEMO_KEY_ENVIRONMENT: "Klucz nie pasuje do Bybit Demo. Utwórz osobny klucz w Bybit → Demo Trading → API. Klucz Live nie działa w Demo.",
+    DEMO_READ_ONLY_REQUIRED: "Zapisz klucz Bybit Demo z uprawnieniami tylko do odczytu.",
+    DEMO_CREDENTIALS_MISSING: "Dodaj poświadczenie Bybit Demo w Menedżerze poświadczeń Windows.",
+    DEMO_CREDENTIALS_INVALID: "Popraw zapis klucza i sekretu w Menedżerze poświadczeń Windows.",
+    DEMO_CREDENTIALS_UNAVAILABLE: "Nie udało się odczytać Menedżera poświadczeń Windows."
+  };
+  return Object.hasOwn(messages, cause?.code) ? messages[cause.code] : fallback;
+}
+
+function initialSnapshot(environment) {
+  const snapshot = {
+    environment,
+    accounts: environment === "paper" ? engine.createState() : null,
+    configs: forMarkets(() => ({ ...schema.DEFAULT_CONFIG })),
+    halted: false
+  };
+  if (environment === MARKET_PAPER) {
+    snapshot.accounts = forMarkets(() => null);
+    snapshot.quotes = forMarkets(() => null);
+  }
+  return snapshot;
+}
+
+class TradingService {
+  constructor(root, {
+    bybit, now = Date.now, monotonicNow = () => performance.now(), diagnosticsLog,
+    readCredentials = options => require("./windows-credentials").readDemoCredentials(options),
+    readAccountCredentials = (environment, options) => require("./windows-credentials").readAccountCredentials(environment, options),
+    manageCredentials = (environment, action, options) => require("./windows-credentials").manageCredentials(environment, action, options)
+  } = {}) {
+    this.bybit = bybit;
+    this.now = now;
+    this.monotonicNow = monotonicNow;
+    this.diagnostics = diagnosticsLog ?? new DiagnosticLog(path.join(root, "logs"), { now });
+    this.log = (type, details) => this.diagnostics.record(type, details);
+    this.nextHeartbeatAt = 0;
+    this.startedAt = now();
+    this.readCredentials = readCredentials;
+    this.stores = {};
+    this.states = {};
+    this.revisions = {};
+    this.running = stoppedBooks();
+    this.fault = false;
+    this.closed = false;
+    this.quoteSlots = forMarkets(() => new RequestSlot());
+    this.quoteErrors = forMarkets(() => null);
+    this.quoteValidUntil = forMarkets(() => null);
+    this.demoSlot = new RequestSlot();
+    this.demo = { status: "idle", message: "Odczytaj rachunek, aby pobrać saldo i pozycje Bybit Demo.", account: null };
+    try {
+      for (const environment of schema.ENVIRONMENTS) {
+        const store = this.stores[environment] = new Store(root, environment);
+        let loaded = store.load();
+        if (!loaded) {
+          const snapshot = initialSnapshot(environment);
+          const revision = store.save(snapshot, 0, { type: "initialize" });
+          loaded = { snapshot, revision };
+        }
+        schema.persisted(loaded.snapshot, environment);
+        this.states[environment] = loaded.snapshot;
+        this.revisions[environment] = loaded.revision;
+      }
+      this.appSettings = new AppSettings(root);
+      this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
+        log: this.log,
+        scanSettings: () => this.appSettings.state.settings,
+        dailySettings: () => ({ targetPct: this.appSettings.state.settings.dailyProfitTargetPct,
+          action: this.appSettings.state.settings.dailyGoalAction }) });
+      this.futuresPaper = new FuturesPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
+        scanSettings: () => this.appSettings.state.settings, log: this.log });
+      this.appOperations = new AppOperations(this, { readAccountCredentials, manageCredentials });
+      this.demoOrders = new DemoOrders(root, { bybit: () => this.getBybit(), now, monotonicNow,
+        readCredentials: readAccountCredentials, manageCredentials, language: () => this.appSettings.state.language });
+    } catch (cause) {
+      this.close();
+      cause.fatal = true;
+      throw cause;
+    }
+  }
+
+  getBybit() {
+    if (!this.bybit) {
+      const { BybitClient } = require("./bybit");
+      this.bybit = new BybitClient();
+    }
+    return this.bybit;
+  }
+
+  feed(market) {
+    const quote = this.states[MARKET_PAPER].quotes[market];
+    const expiresAt = quote ? quote.time + QUOTE_MAX_AGE_MS : null;
+    const problem = this.quoteErrors[market];
+    const deadline = this.quoteValidUntil[market];
+    if (deadline !== null && (this.monotonicNow() >= deadline || !recent(quote?.time, this.now(), QUOTE_MAX_AGE_MS))) {
+      // Once invalidated, a quote cannot become tradable again after a clock correction.
+      this.quoteValidUntil[market] = null;
+    }
+    if (!this.fault && !this.closed && this.quoteValidUntil[market] !== null && !problem) {
+      return { status: "fresh", message: "Odebrano aktualne notowanie Bybit.", expiresAt };
+    }
+    if (this.quoteSlots[market].busy) return { status: "loading", message: "Pobieranie notowania Bybit…", expiresAt };
+    if (problem) return { status: "unavailable", message: problem, expiresAt };
+    if (quote) return { status: "stale", message: "Potrzebne jest świeże notowanie. Zlecenia Paper są wstrzymane.", expiresAt };
+    return { status: "idle", message: "Pobierz notowanie lub uruchom rynek.", expiresAt };
+  }
+
+  snapshot(environment) {
+    const state = this.states[environment];
+    const capabilities = adapters.capabilities(environment);
+    if (this.fault || this.closed) {
+      capabilities.canTrade = false;
+      capabilities.reason = "Silnik zatrzymany po błędzie zapisu lub zamknięciu. Wymagany restart i sprawdzenie danych.";
+    }
+    const figures = state.accounts ? {} : null;
+    const risks = state.accounts ? {} : null;
+    if (state.accounts) {
+      for (const market of schema.MARKETS) {
+        const account = state.accounts[market];
+        const quote = state.quotes?.[market];
+        figures[market] = account ? engine.metrics(account, market, quote) : null;
+        risks[market] = account ? engine.assessRisk(account, market, limits(state.configs[market]), quote) : null;
+      }
+    }
+    const view = { ...state, revision: this.revisions[environment], running: this.running[environment] ?? stopped(), capabilities, figures, risks };
+    if (environment === MARKET_PAPER) view.feed = forMarkets(market => this.feed(market));
+    if (environment === DEMO) view.demo = this.demo;
+    if (environment === "live") view.accountRead = this.appOperations.accountView();
+    return structuredClone(view);
+  }
+
+  commit(environment, next, event) {
+    try {
+      schema.persisted(next, environment);
+      this.revisions[environment] = this.stores[environment].save(next, this.revisions[environment], event);
+      this.states[environment] = next;
+    } catch {
+      this.fault = true;
+      this.stopAll();
+      throw storageError("Nie zapisano operacji. Silnik został zatrzymany. Sprawdź lokalne dane przed restartem.");
+    }
+  }
+
+  stopBook(environment) {
+    this.running[environment] = stopped();
+    if (environment === MARKET_PAPER) for (const slot of Object.values(this.quoteSlots)) slot.cancel();
+  }
+
+  stopAll() {
+    for (const book of schema.PAPER_ENVIRONMENTS) this.stopBook(book);
+    this.demoSlot.cancel();
+    this.autoPaper?.stop();
+    this.futuresPaper?.stop();
+  }
+
+  advance(next, market, quote) {
+    const account = next.accounts[market];
+    const config = next.configs[market];
+    const riskLimit = limits(config);
+    engine.advance(account, market, quote?.price ?? engine.syntheticPrice(account.step + 1), riskLimit, quote);
+    if (!next.halted && config.auto && !account.position && account.step > account.lastExit + 1) {
+      const side = engine.signal(account.prices, config.strategy);
+      if (side && !(market === "spot" && side === "short")) {
+        engine.open(account, market, side, config.risk, config.size, config.leverage, riskLimit, quote);
+        // A fill's fees and spread can themselves cross a limit.
+        engine.enforceLimits(account, market, riskLimit, quote);
+      }
+    }
+  }
+
+  requestQuote(market) {
+    return this.quoteSlots[market].start(this.monotonicNow(), QUOTE_INTERVAL_MS, signal => this.getBybit().quote(market, { signal }));
+  }
+
+  applyQuote(market, result) {
+    if (!result.ok) {
+      this.quoteErrors[market] = readError(result.error, "Nie udało się pobrać notowania Bybit. Oczekiwanie na nowe dane.");
+      this.log("quote-error", { environment: MARKET_PAPER, market, errorCode: diagnosticErrorCode(result.error) });
+      if (result.error?.code === "BYBIT_RATE_LIMITED") this.quoteSlots[market].nextAt = this.monotonicNow() + 30000;
+      return;
+    }
+    const quote = result.value;
+    try { schema.marketQuote(quote); }
+    catch {
+      this.quoteErrors[market] = "Notowanie ma nieprawidłowy format.";
+      this.log("quote-error", { environment: MARKET_PAPER, market, errorCode: "BYBIT_INVALID_RESPONSE" });
+      return;
+    }
+    const previous = this.states[MARKET_PAPER];
+    const wallTime = this.now();
+    if (!recent(quote.time, wallTime, QUOTE_MAX_AGE_MS) || quote.time <= (previous.quotes[market]?.time ?? 0)) {
+      this.quoteErrors[market] = "Bybit nie dostarczył nowszego, aktualnego notowania.";
+      this.log("quote-error", { environment: MARKET_PAPER, market, reasonCode: "stale-quote" });
+      return;
+    }
+    const remaining = Math.min(QUOTE_MAX_AGE_MS, quote.time + QUOTE_MAX_AGE_MS - wallTime);
+    const validUntil = this.monotonicNow() + remaining;
+    const next = structuredClone(previous);
+    next.quotes[market] = quote;
+    if (!next.accounts[market]) {
+      const account = engine.createState()[market];
+      account.price = quote.price;
+      account.prices = [quote.price];
+      account.step = 1;
+      next.accounts[market] = account;
+    } else {
+      // Warm up strategies again after a restart or a break in the price series.
+      if (this.feed(market).status !== "fresh" || quote.time - previous.quotes[market].time > QUOTE_MAX_AGE_MS) {
+        next.accounts[market].prices = [];
+      }
+      this.advance(next, market, quote);
+    }
+    this.commit(MARKET_PAPER, next, { type: "market-quote", market });
+    this.quoteValidUntil[market] = validUntil;
+    this.quoteErrors[market] = null;
+  }
+
+  refreshDemo(environment) {
+    if (environment !== DEMO) throw error("ENVIRONMENT_BLOCKED", "Odczyt konta jest dostępny wyłącznie dla Bybit Demo.");
+    if (this.appOperations?.managerSlots[DEMO].busy) throw error("QUOTE_WAIT", "Najpierw zakończ konfigurację połączenia.");
+    const started = this.demoSlot.start(this.monotonicNow(), DEMO_INTERVAL_MS, async signal => {
+      const credentials = await this.readCredentials({ signal });
+      if (signal.aborted) return;
+      if (!credentials) throw error("DEMO_CREDENTIALS_MISSING", "Brak poświadczenia Demo.");
+      return this.getBybit().demoAccount(credentials, { signal });
+    });
+    if (!started) throw error("QUOTE_WAIT", "Poczekaj chwilę przed kolejnym odczytem.");
+    this.demo = { status: "refreshing", message: "Odczytywanie konta Bybit Demo…", account: null };
+    return this.snapshot(DEMO);
+  }
+
+  dispatch(command) {
+    if (command?.type === "diagnosticsStatus") {
+      if (Reflect.ownKeys(command).length !== 1) throw error("VALIDATION_ERROR", "Nieprawidłowy odczyt dziennika.");
+      return this.diagnostics.status();
+    }
+    if (FUTURES_COMMANDS.includes(command?.type)) return this.dispatchFutures(command);
+    if (DEMO_ORDER_COMMANDS.includes(command?.type)) {
+      if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+      return this.demoOrders.dispatch(command);
+    }
+    if (APP_COMMANDS.includes(command?.type)) return this.appOperations.dispatch(command);
+    if (AUTO_COMMANDS.includes(command?.type)) return this.dispatchAuto(command);
+    schema.command(command);
+    const { type, environment, market } = command;
+    if (type === "snapshot") return this.snapshot(environment);
+    if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+    if (type === "refreshDemo") return this.refreshDemo(environment);
+    if (type !== "configure") adapters.requirePaper(environment);
+    if (type === "kill") {
+      for (const book of schema.PAPER_ENVIRONMENTS) this.stopBook(book);
+      this.autoPaper.emergencyStop();
+      this.futuresPaper.emergencyStop();
+      for (const book of schema.PAPER_ENVIRONMENTS) this.commit(book, { ...this.states[book], halted: true }, { type });
+      return this.snapshot(environment);
+    }
+    const state = this.states[environment];
+    if (state.halted && (type === "open" || (type === "run" && command.enabled))) {
+      throw error("HALTED", "Aktywne zatrzymanie awaryjne. Najpierw odblokuj wybrany tryb Paper.");
+    }
+    if (environment === MARKET_PAPER && type === "step") {
+      if (!this.requestQuote(market)) throw error("QUOTE_WAIT", "Poczekaj na notowanie lub spróbuj za kilka sekund.");
+      return this.snapshot(environment);
+    }
+    if (environment === MARKET_PAPER && (type === "open" || type === "close") && this.feed(market).status !== "fresh") {
+      throw error("QUOTE_REQUIRED", "Do wykonania symulowanego zlecenia potrzebne jest świeże notowanie Bybit.");
+    }
+    const next = structuredClone(state);
+    const config = market ? next.configs[market] : null;
+    const account = next.accounts?.[market];
+    const quote = next.quotes?.[market];
+    switch (type) {
+      case "configure":
+        next.configs[market] = { ...config, ...command.patch };
+        if (account && (environment !== MARKET_PAPER || this.feed(market).status === "fresh")) {
+          engine.enforceLimits(account, market, limits(next.configs[market]), quote);
+        }
+        break;
+      case "open": {
+        const order = engine.open(account, market, command.side, config.risk, config.size, config.leverage, limits(config), quote);
+        if (order.error) throw error("ORDER_REJECTED", order.error);
+        engine.enforceLimits(account, market, limits(config), quote);
+        break;
+      }
+      case "close":
+        engine.close(account, market, undefined, quote);
+        engine.enforceLimits(account, market, limits(config), quote);
+        break;
+      case "step": this.advance(next, market); break;
+      case "arm": next.halted = false; break;
+      case "run": break;
+    }
+    this.commit(environment, next, { type, ...(market ? { market } : {}) });
+    if (type === "arm") this.stopBook(environment);
+    if (type === "run") {
+      this.running[environment][market] = command.enabled;
+      if (environment === MARKET_PAPER) {
+        if (command.enabled) this.requestQuote(market);
+        else this.quoteSlots[market].cancel();
+      }
+    }
+    return this.snapshot(environment);
+  }
+
+  dispatchAuto(command) {
+    const { type, environment } = command;
+    const keys = type === "autoConfigure" ? ["type", "environment", "risk"] : ["type", "environment"];
+    if (environment !== AUTO_PAPER || Reflect.ownKeys(command).length !== keys.length
+        || !keys.every(key => Object.hasOwn(command, key))) {
+      throw error("VALIDATION_ERROR", "Nieprawidłowa operacja Auto Paper.");
+    }
+    if (type === "autoSnapshot") return this.autoPaper.snapshot();
+    if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+    switch (type) {
+      case "autoConfigure": return this.autoPaper.configure(command.risk);
+      case "autoStart": return this.autoPaper.start();
+      case "autoStop": return this.autoPaper.stop();
+    }
+  }
+
+  dispatchFutures(command) {
+    const keys = command.type === "futuresAutoConfigure" ? ["type", "environment", "risk"] : ["type", "environment"];
+    if (command.environment !== "paper-futures" || Reflect.ownKeys(command).length !== keys.length
+        || !keys.every(key => Object.hasOwn(command, key))) throw error("VALIDATION_ERROR", "Nieprawidłowa operacja Futures Paper.");
+    if (command.type === "futuresAutoSnapshot") return this.futuresPaper.snapshot();
+    if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+    if (command.type === "futuresAutoConfigure") return this.futuresPaper.configure(command.risk);
+    if (command.type === "futuresAutoStart") return this.futuresPaper.start();
+    return this.futuresPaper.stop();
+  }
+
+  tick() {
+    if (this.fault || this.closed) return;
+    this.autoPaper.tick();
+    this.futuresPaper.tick();
+    if (this.monotonicNow() >= this.nextHeartbeatAt) {
+      this.nextHeartbeatAt = this.monotonicNow() + 60000;
+      for (const [environment, book] of [["paper-auto", this.autoPaper], ["paper-futures", this.futuresPaper]]) {
+        const snapshot = book.snapshot();
+        this.log("heartbeat", { environment, status: snapshot.status, risk: snapshot.risk,
+          lastQuoteAt: snapshot.market?.time, lastScanAt: book.analysis?.time,
+          elapsedMs: Math.max(0, this.now() - this.startedAt),
+          positions: snapshot.positions.length, trades: snapshot.trades.length,
+          total: snapshot.market?.total, filtered: snapshot.market?.eligible,
+          scanned: snapshot.market?.scanned, analyzed: snapshot.market?.analyzed,
+          fundingComplete: snapshot.fundingComplete, liquidationShortfall: snapshot.liquidationShortfall });
+      }
+    }
+    this.appOperations.tick();
+    this.demoOrders.tick();
+    const demo = this.demoSlot.take();
+    if (demo) {
+      if (demo.ok && recent(demo.value?.time, this.now(), 30000)) {
+        this.demo = { status: "ready", message: "Odczyt rachunku Bybit Demo zakończony.", account: demo.value };
+        this.log("account-read", { environment: DEMO, status: "ready" });
+      } else {
+        this.log("account-read", { environment: DEMO, status: "error", errorCode: diagnosticErrorCode(demo.error) });
+        this.demo = { status: "unavailable", message: readError(demo.error, "Nie udało się pobrać aktualnych danych rachunku Bybit Demo."), account: null };
+        if (demo.error?.code === "BYBIT_RATE_LIMITED") this.demoSlot.nextAt = this.monotonicNow() + 30000;
+      }
+    }
+    for (const market of schema.MARKETS) {
+      const result = this.quoteSlots[market].take();
+      if (result) this.applyQuote(market, result);
+      if (this.running[MARKET_PAPER][market]) this.requestQuote(market);
+    }
+    if (Object.values(this.running.paper).some(Boolean)) {
+      const next = structuredClone(this.states.paper);
+      for (const market of schema.MARKETS) if (this.running.paper[market]) this.advance(next, market);
+      this.commit("paper", next, { type: "tick" });
+      return this.snapshot("paper");
+    }
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.stopAll();
+    this.autoPaper?.close();
+    this.futuresPaper?.close();
+    this.appOperations?.close();
+    this.demoOrders?.close();
+    this.appSettings?.close();
+    for (const store of Object.values(this.stores)) store.close();
+    this.diagnostics?.close();
+  }
+}
+
+module.exports = { TradingService };

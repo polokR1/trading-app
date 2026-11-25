@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>PoloqP Trading AI · Windows</title>
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="desktop.css">
+  <script defer src="i18n.js"></script>
+  <script defer src="ui.js"></script>
+  <script defer src="demo-orders-ui.js"></script>
+  <script defer src="futures-ui.js"></script>
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <header>
+    <div><small>PoloqP · Windows <span id="app-version"></span></small><h1>Trading AI</h1><p class="muted">Rynek, pozycje i kontrola automatu</p></div>
+    <div class="header-actions"><span id="engine-badge" class="badge">Uruchamianie silnika</span><button id="open-settings" type="button">Ustawienia</button><button id="open-help" type="button">Pomoc</button></div>
+  </header>
+  <main>
+    <nav class="mode-tabs" aria-label="Rachunki Paper i środowiska Bybit">
+      <button id="paper-tab" type="button" class="active" aria-pressed="true">Paper · syntetyczny</button>
+      <button id="paper-market-tab" type="button" aria-pressed="false">Paper · notowania Bybit</button>
+      <button id="paper-auto-tab" data-environment="paper-auto" type="button" aria-controls="auto-panel" aria-pressed="false">Auto Paper</button>
+      <button id="paper-futures-tab" type="button" aria-controls="futures-auto-panel" aria-pressed="false">Auto Futures Paper</button>
+      <button id="bybit-demo-tab" type="button" aria-pressed="false">Bybit Demo</button>
+      <button id="live-tab" type="button" aria-pressed="false">Live</button>
+    </nav>
+
+    <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
+    <div id="operation-feedback" class="operation-feedback" role="status" aria-live="polite" hidden><strong id="operation-title"></strong><span id="operation-detail"></span></div>
+    <div id="standard-dashboard">
+    <section class="toolbar" aria-label="Środowisko, rynek i sterowanie">
+      <div><h2 id="environment-heading">Paper · syntetyczny</h2><p id="market-states" class="muted hint">Wczytywanie stanu rynków…</p></div>
+      <div id="standard-market-controls" class="market-controls">
+        <label><span id="market-label">Rynek</span> <select id="market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
+        <div id="market-actions" class="actions"><button id="step" type="button" disabled>Następny krok</button><button id="run" type="button" class="primary" disabled>Uruchom rynek</button></div>
+      </div>
+    </section>
+    <section id="demo-orders-panel" class="panel demo-orders-panel" hidden aria-labelledby="demo-orders-heading">
+      <div class="panel-head"><div><h2 id="demo-orders-heading">Zlecenia Bybit Demo Spot</h2><p class="muted hint">BTCUSDT · zlecenia Limit · środki demonstracyjne Bybit</p></div><button id="demo-orders-refresh" type="button">Odśwież zlecenia</button></div>
+      <p class="muted hint">Zlecenie trafia na konto Bybit Global Demo. Wykonanie zależy od rynku i jest potwierdzane odczytem giełdy.</p>
+      <div class="demo-order-connection">
+        <p id="demo-order-connection-status" class="connection-state" role="status">Sprawdzanie klucza do zleceń Demo…</p>
+        <div class="actions"><button id="demo-order-key-save" type="button">Dodaj API do zleceń Demo</button><button id="demo-order-key-remove" type="button" disabled>Usuń API do zleceń Demo</button></div>
+        <p class="muted footnote">Utwórz klucz w Bybit → Demo Trading → profil → API z uprawnieniem Spot Trade. Klucz Live nie działa w Demo. Po zapisaniu wybierz Odśwież zlecenia, aby potwierdzić połączenie.</p>
+      </div>
+      <form id="demo-order-form">
+        <fieldset id="demo-order-fields" disabled>
+          <legend class="visually-hidden">Zlecenie Limit BTCUSDT na Bybit Demo</legend>
+          <div class="fields demo-order-fields">
+            <label>Kierunek<select id="demo-order-side"><option value="Buy">Kup BTC</option><option value="Sell">Sprzedaj BTC</option></select></label>
+            <label>Ilość BTC<input id="demo-order-qty" type="text" inputmode="decimal" autocomplete="off" placeholder="0.001" pattern="[0-9]+([.,][0-9]+)?" maxlength="32" required></label>
+            <label>Cena Limit (USDT)<input id="demo-order-price" type="text" inputmode="decimal" autocomplete="off" placeholder="60000" pattern="[0-9]+([.,][0-9]+)?" maxlength="32" required></label>
+          </div>
+          <p class="muted hint"><span>Wartość zlecenia przed prowizją</span> <strong id="demo-order-estimate">—</strong></p>
+          <p class="muted hint">Maksymalna wartość zlecenia wynosi 100 USDT. Jednocześnie można śledzić do pięciu aktywnych zleceń.</p>
+          <button id="demo-order-review" class="primary" type="submit">Sprawdź zlecenie Demo</button>
+        </fieldset>
+      </form>
+      <p id="demo-orders-message" class="action-status" role="status" aria-live="polite">Dodaj klucz Demo do zleceń, aby rozpocząć.</p>
+      <p id="demo-orders-sync" class="muted hint"></p>
+      <p id="demo-orders-empty" class="muted">Brak zapisanych zleceń Demo.</p>
+      <div class="table-wrap">
+        <table id="demo-orders-table" aria-labelledby="demo-orders-heading" hidden><thead><tr><th>Kierunek</th><th>Ilość BTC</th><th>Cena Limit</th><th>Status giełdy</th><th>Wykonana ilość</th><th>Śr. cena wykonania</th><th>Ostatnia zmiana</th><th>Działanie</th></tr></thead><tbody></tbody></table>
+      </div>
+      <p class="muted footnote">Gdy wynik wysłania jest nieznany, użyj Odśwież zlecenia. Ponowne kliknięcie nie wysyła automatycznie drugiego zlecenia.</p>
+    </section>
+    <p id="environment-notice" class="environment-notice">Ceny są generowane lokalnie. Środki, zlecenia i wyniki są symulowane.</p>
+
+    <section id="safety-panel" class="safety-panel" aria-label="Zatrzymanie awaryjne Paper">
+      <div><strong id="safety-heading">Nowe wejścia są dostępne</strong><p id="safety-detail" class="muted hint">Stan blokady zostanie odczytany z silnika.</p></div>
+      <div class="actions"><button id="kill" type="button" class="danger" disabled>Zatrzymaj awaryjnie Paper</button><button id="arm" type="button" disabled>Wyłącz blokadę awaryjną</button></div>
+    </section>
+
+    <section id="metrics" class="metrics" aria-label="Wynik symulowanego rachunku">
+      <div><small>Saldo dostępne</small><strong id="cash">—</strong></div>
+      <div><small>Wartość konta</small><strong id="equity">—</strong></div>
+      <div><small>Zrealizowany P&amp;L netto</small><strong id="realized">—</strong></div>
+      <div><small>Niezrealizowany P&amp;L netto*</small><strong id="unrealized">—</strong></div>
+      <div><small>Naliczone prowizje</small><strong id="fees">—</strong></div>
+      <div><small>Bieżące obsunięcie</small><strong id="drawdown">—</strong></div>
+    </section>
+
+    <div class="grid dashboard-grid">
+      <div>
+        <section id="paper-data" class="panel chart" aria-labelledby="price-heading">
+          <div class="panel-head"><div><small id="price-source">Sztuczny kurs · lokalna symulacja</small><h2 id="price-heading">BTC / USDT</h2></div><strong id="price">—</strong></div>
+          <div id="quote-panel" class="quote-panel" hidden>
+            <p id="quote-status" class="connection-state" role="status" data-status="idle">Brak odczytu notowań</p>
+            <p id="quote-message" class="muted hint"></p>
+            <dl class="data-pairs quote-pairs">
+              <div><dt>Oferta kupna (bid)</dt><dd id="quote-bid">—</dd></div>
+              <div><dt>Oferta sprzedaży (ask)</dt><dd id="quote-ask">—</dd></div>
+              <div><dt>Czas notowania</dt><dd><time id="quote-time">—</time></dd></div>
+            </dl>
+          </div>
+          <canvas id="chart" role="img" aria-label="Wykres sztucznej ceny BTC"></canvas>
+          <p id="tick" class="muted">Oczekiwanie na dane.</p>
+          <h3>Otwarta pozycja</h3><p id="position">Wczytywanie pozycji…</p>
+          <h3>Ocena ryzyka silnika</h3><div id="risk-report" class="risk-report" role="status">Wczytywanie oceny ryzyka…</div>
+        </section>
+        <section id="demo-panel" class="panel" hidden aria-labelledby="demo-heading">
+          <div class="panel-head">
+            <h2 id="demo-heading">Konto Bybit Demo</h2>
+            <button id="demo-refresh" class="primary" type="button" disabled>Odśwież dane konta</button>
+          </div>
+          <p id="demo-status" class="connection-state" role="status" data-status="idle">Brak odczytu konta</p>
+          <p id="demo-message" class="muted hint"></p>
+          <div id="demo-account" hidden>
+            <dl class="data-pairs">
+              <div><dt>Łączna wartość konta</dt><dd id="demo-equity">—</dd></div>
+              <div><dt>Ostatni poprawny odczyt</dt><dd><time id="demo-updated">—</time></dd></div>
+            </dl>
+            <h3 id="demo-coins-heading">Salda według waluty</h3>
+            <p id="demo-coins-empty" class="muted" hidden>Brak sald w odczycie.</p>
+            <div class="table-wrap">
+              <table id="demo-coins" aria-labelledby="demo-coins-heading" hidden>
+                <thead><tr><th scope="col">Waluta</th><th scope="col">Saldo portfela</th><th scope="col">Wartość w walucie</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <h3 id="demo-positions-heading">Otwarte pozycje kontraktów USDT</h3>
+            <p id="demo-positions-empty" class="muted" hidden>Brak otwartych pozycji w odczycie.</p>
+            <div class="table-wrap">
+              <table id="demo-positions" aria-labelledby="demo-positions-heading" hidden>
+                <thead><tr><th scope="col">Symbol</th><th scope="col">Kierunek</th><th scope="col">Rozmiar</th><th scope="col">Cena wejścia (USDT)</th><th scope="col">Cena mark (USDT)</th><th scope="col">Niezrealizowany P&amp;L (USDT)</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="actions"><button id="account-configure" type="button">Skonfiguruj API</button><button id="account-help" type="button">Jak połączyć konto?</button></div>
+          <p id="account-scope" class="muted footnote">Saldo i pozycje pochodzą z konta na giełdzie. Połączenie pozwala odczytywać dane konta.</p>
+        </section>
+        <section id="exchange-data" class="panel locked" hidden aria-labelledby="exchange-heading">
+          <span class="lock-icon" aria-hidden="true">🔒</span>
+          <div><h2 id="exchange-heading">Live · wyłączony</h2><p id="exchange-reason"></p><p class="muted">Ustawienia Spot i Futures zapisują się lokalnie.</p></div>
+        </section>
+      </div>
+      <section id="strategy-panel" class="panel settings-panel" aria-labelledby="settings-heading">
+        <div class="panel-head"><h2 id="settings-heading">Strategia i limity</h2><span id="config-state" class="config-state">Wczytywanie</span></div>
+        <form id="settings-form">
+          <fieldset id="settings-fields" disabled>
+            <legend class="visually-hidden">Ustawienia wybranego środowiska i rynku</legend>
+            <div class="fields">
+              <label>Strategia <select id="strategy"><option value="trend">Trend · średnie 5 / 12</option><option value="breakout">Wybicie · 8 kroków</option></select></label>
+              <label>Ryzyko na pozycję <select id="risk"><option value="low">Niskie · 0,5%</option><option value="medium">Średnie · 1%</option><option value="high">Wysokie · 2%</option></select></label>
+              <label>Żądana wartość w USDT <input id="size" type="number" min="1" max="100000000" step="0.01" required value="1000"></label>
+              <label id="leverage-field" hidden>Dźwignia <select id="leverage"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="5">5×</option></select></label>
+              <label>Limit straty sesji <select id="session-limit"><option value="1">1%</option><option value="2" selected>2%</option><option value="3">3%</option></select></label>
+              <label>Limit obsunięcia <select id="drawdown-limit"><option value="3">3%</option><option value="5" selected>5%</option><option value="10">10%</option></select></label>
+              <label>Próg zmienności na krok <select id="volatility-limit"><option value="1">1%</option><option value="2">2%</option><option value="3" selected>3%</option><option value="5">5%</option></select></label>
+            </div>
+            <label class="toggle"><input id="auto" type="checkbox"><span id="auto-label">Automatyczne wejścia przy krokach symulacji</span></label>
+          </fieldset>
+          <p id="config-note" class="muted hint">Ustawienia są zapisywane osobno dla każdego środowiska i rynku.</p>
+          <div class="actions save-actions"><button id="save" class="primary" type="submit" disabled>Zapisz ustawienia</button><button id="discard" type="button" disabled>Cofnij zmiany</button></div>
+        </form>
+        <p id="order-note" class="muted">Silnik ogranicza wartość pozycji według zapisanego ryzyka, dostępnych środków i prowizji.</p>
+        <div id="order-actions" class="actions"><button id="long" type="button" class="primary" disabled>Kup</button><button id="short" type="button" hidden disabled>Short</button><button id="close" type="button" disabled>Zamknij pozycję</button></div>
+        <p id="action-status" class="action-status muted" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+
+    <section id="history-panel" class="panel history-panel" aria-labelledby="history-heading">
+      <div class="panel-head"><h2 id="history-heading">Historia zamkniętych transakcji</h2><span id="revision" class="muted"></span></div>
+      <p id="empty-history" class="muted">Oczekiwanie na historię…</p>
+      <div class="table-wrap"><table id="history" hidden><thead><tr><th>Krok</th><th>Kierunek</th><th>Wejście</th><th>Wyjście</th><th>P&amp;L brutto</th><th>Prowizje</th><th>P&amp;L netto</th><th>Powód</th></tr></thead><tbody></tbody></table></div>
+      <div id="history-pagination" class="actions history-pagination" hidden><button id="history-prev" type="button" disabled>Nowsze</button><span id="history-page" class="muted"></span><button id="history-next" type="button" disabled>Starsze</button></div>
+      <p id="history-note" class="muted footnote"></p>
+    </section>
+    </div>
+
+    <section id="auto-panel" hidden aria-labelledby="auto-heading">
+      <div class="panel auto-controls">
+        <div>
+          <h2 id="auto-heading">Auto Paper</h2>
+          <p class="muted hint">Symulowany handel kryptowalutami na rynku Spot Bybit. Lokalny model szuka zakupów z dodatnią prognozą po kosztach i sprawdza wyniki na danych historycznych.</p>
+        </div>
+        <div class="auto-actions">
+          <label for="auto-risk">Poziom ryzyka</label>
+          <select id="auto-risk" disabled>
+            <option value="low">Niskie</option>
+            <option value="medium">Średnie</option>
+            <option value="high">Wysokie</option>
+          </select>
+          <button id="auto-start" type="button" class="primary" disabled>Uruchom automat</button>
+          <button id="auto-stop" type="button" class="danger" disabled>Zatrzymaj</button>
+        </div>
+        <div class="auto-state">
+          <div role="status" aria-live="polite">
+            <p id="auto-status" class="connection-state" data-status="stopped">Oczekiwanie na stan automatu</p>
+            <p id="auto-message" class="muted hint"></p>
+          </div>
+          <p id="auto-error" class="action-status error" role="alert" hidden></p>
+        </div>
+        <dl class="data-pairs auto-pairs" aria-label="Limity wybranego poziomu ryzyka">
+          <div><dt>Budżet straty na pozycję</dt><dd id="auto-loss-budget">—</dd></div>
+          <div><dt>Limit liczby pozycji przy zakupie</dt><dd id="auto-position-limit">—</dd></div>
+          <div><dt>Limit zaangażowania przy zakupie</dt><dd id="auto-exposure-limit">—</dd></div>
+          <div><dt>Próg zatrzymania przy obsunięciu</dt><dd id="auto-drawdown-limit">—</dd></div>
+        </dl>
+        <p class="muted hint footnote">Budżet straty jest częścią wartości rachunku i opiera się na planowanym stopie. Przy skoku ceny strata może być większa. Po zatrzymaniu pozycje pozostają zapisane do wznowienia automatu.</p>
+      </div>
+
+      <section class="metrics auto-metrics" aria-label="Wynik rachunku Auto Paper">
+        <div><small>Dostępne środki</small><strong id="auto-cash">—</strong></div>
+        <div><small>Wartość rachunku*</small><strong id="auto-equity">—</strong></div>
+        <div><small>Zrealizowany wynik netto</small><strong id="auto-realized">—</strong></div>
+        <div><small>Naliczone prowizje</small><strong id="auto-fees">—</strong></div>
+        <div><small>Bieżące obsunięcie*</small><strong id="auto-drawdown">—</strong></div>
+      </section>
+
+      <section id="auto-daily-goal" class="panel auto-section daily-goal-card" aria-labelledby="auto-goal-heading">
+        <div class="panel-head"><h3 id="auto-goal-heading">Dzienny cel zysku Auto Paper</h3><span id="auto-goal-action" class="muted">—</span></div>
+        <p id="auto-goal-status" class="connection-state hint" role="status">Stan celu niedostępny.</p>
+        <dl class="data-pairs auto-pairs">
+          <div><dt>Wynik netto okresu*</dt><dd id="auto-goal-gain">Niedostępne</dd></div>
+          <div><dt>Postęp do celu</dt><dd id="auto-goal-progress">Niedostępne</dd></div>
+          <div><dt>Cel zysku</dt><dd id="auto-goal-target">Niedostępne</dd></div>
+          <div><dt>Koniec okresu</dt><dd><time id="auto-goal-end">Niedostępne</time></dd></div>
+        </dl>
+        <progress id="auto-goal-progress-bar" max="100" aria-label="Postęp do celu" hidden></progress>
+        <p class="muted hint footnote">Okres obejmuje kolejne 24 godziny od pierwszej aktualnej wyceny. Wynik uwzględnia naliczone i szacowane prowizje zamknięcia.</p>
+        <p class="muted hint footnote">Cel nie gwarantuje zysku i nie zmienia poziomu ryzyka ani warunków wejścia. Dotyczy wyłącznie Auto Paper.</p>
+      </section>
+
+      <section class="panel auto-section market-chart" aria-labelledby="market-chart-heading">
+        <div class="panel-head"><div><h3 id="market-chart-heading">Wykres rynku</h3><p class="muted hint">Zamknięte świece 15 min · Bybit Spot</p></div><div class="actions"><label for="chart-symbol">Para</label><select id="chart-symbol"><option value="BTCUSDT">BTCUSDT</option></select><button id="chart-refresh" type="button">Odśwież wykres</button></div></div>
+        <p id="chart-status" class="muted hint" role="status">Wykres zostanie pobrany po uruchomieniu silnika.</p>
+        <canvas id="market-chart" role="img" aria-label="Wykres ceny z zamkniętych świec Bybit"></canvas>
+        <p id="chart-point" class="muted hint">Wskaż punkt na wykresie, aby sprawdzić cenę i godzinę.</p>
+      </section>
+      <section class="panel auto-section" aria-labelledby="auto-market-heading">
+        <h3 id="auto-market-heading">Skan rynku Bybit Spot</h3>
+        <dl class="data-pairs auto-pairs">
+          <div><dt>Czas notowań</dt><dd><time id="auto-market-time">—</time></dd></div>
+          <div><dt>Pary kryptowalutowe USDT</dt><dd id="auto-market-total">—</dd></div>
+          <div><dt>Pary sprawdzone w cyklu</dt><dd id="auto-market-eligible">—</dd></div>
+          <div><dt>Pary ocenione w ostatnim skanie</dt><dd id="auto-market-analyzed">—</dd></div>
+        </dl>
+        <p class="muted hint">Prognoza dotyczy około godziny. Szacowany koszt uwzględnia prowizje, różnicę cen kupna i sprzedaży oraz zapas na zmianę ceny.</p>
+        <p id="auto-candidates-empty" class="muted">Brak ocenionych par.</p>
+        <div class="table-wrap">
+          <table id="auto-candidates" aria-label="Ocena par" hidden>
+            <thead><tr><th scope="col">Para</th><th scope="col">Prognoza netto</th><th scope="col">Szac. koszt</th><th scope="col">Próby historyczne</th><th scope="col">Śr. wynik netto prób</th><th scope="col">Decyzja</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel auto-section" aria-labelledby="auto-positions-heading">
+        <h3 id="auto-positions-heading">Otwarte pozycje</h3>
+        <p id="auto-positions-empty" class="muted">Brak otwartych pozycji.</p>
+        <div class="table-wrap">
+          <table id="auto-positions" aria-labelledby="auto-positions-heading" hidden>
+            <thead><tr><th scope="col">Para</th><th scope="col">Czas otwarcia</th><th scope="col">Ilość</th><th scope="col">Wejście (USDT)</th><th scope="col">Cena sprzedaży (USDT)*</th><th scope="col">Stop / cel (USDT)</th><th scope="col">Wynik netto (USDT)*</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="muted hint footnote">* Wartość rachunku i szacowany wynik pozycji zależą od dostępności aktualnych cen sprzedaży. Wynik netto uwzględnia prowizje.</p>
+      </section>
+
+      <section class="panel auto-section" aria-labelledby="auto-trades-heading">
+        <h3 id="auto-trades-heading">Ostatnie zamknięte transakcje</h3>
+        <p id="auto-trades-empty" class="muted">Brak zamkniętych transakcji.</p>
+        <div class="table-wrap auto-history" role="region" aria-labelledby="auto-trades-heading" tabindex="0">
+          <table id="auto-trades" aria-labelledby="auto-trades-heading" hidden>
+            <thead><tr><th scope="col">Para</th><th scope="col">Czas zamknięcia</th><th scope="col">Wejście (USDT)</th><th scope="col">Wyjście (USDT)</th><th scope="col">Prowizje (USDT)</th><th scope="col">Wynik netto (USDT)</th><th scope="col">Powód</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel auto-section" aria-labelledby="auto-news-heading">
+        <h3 id="auto-news-heading">Oficjalne komunikaty Bybit</h3>
+        <p class="muted hint">Ostatni odczyt <time id="auto-news-time">—</time></p>
+        <p id="auto-news-empty" class="muted">Brak pobranych komunikatów.</p>
+        <ul id="auto-news" class="auto-news" data-i18n-skip hidden></ul>
+      </section>
+    </section>
+
+    <section id="futures-auto-panel" aria-labelledby="futures-heading" hidden>
+      <section class="panel auto-section">
+        <div class="panel-head futures-controls">
+          <div><h2 id="futures-heading">Auto Futures Paper</h2><p class="muted hint">Kontrakty bezterminowe na kryptowaluty z Bybit. Long i short na osobnym wirtualnym rachunku.</p></div>
+          <div class="actions">
+            <label for="futures-risk">Poziom ryzyka</label>
+            <select id="futures-risk" disabled><option value="low">Niskie</option><option value="medium">Średnie</option><option value="high">Wysokie</option></select>
+            <button id="futures-start" class="primary" type="button" disabled>Uruchom automat</button>
+            <button id="futures-stop" type="button" disabled>Zatrzymaj</button>
+          </div>
+        </div>
+        <div class="auto-state" role="status">
+          <strong id="futures-status">Oczekiwanie na stan Futures Paper</strong>
+          <p id="futures-message" class="muted hint"></p>
+          <p id="futures-error" class="negative" hidden></p>
+        </div>
+        <dl class="quote-pairs auto-pairs">
+          <div><dt>Budżet straty na pozycję</dt><dd id="futures-loss-budget">—</dd></div>
+          <div><dt>Limit liczby pozycji</dt><dd id="futures-position-limit">—</dd></div>
+          <div><dt>Limit zaangażowania</dt><dd id="futures-exposure-limit">—</dd></div>
+          <div><dt>Próg zatrzymania przy obsunięciu</dt><dd id="futures-drawdown-limit">—</dd></div>
+        </dl>
+        <p class="muted footnote">Model depozytu izolowanego 1× uwzględnia umowną prowizję 0,06% od wykonania oraz depozyt utrzymania 0,5%. Kwotę fundingu wylicza z publicznych stawek Bybit i wartości pozycji przy otwarciu.</p>
+      </section>
+      <section class="metrics auto-metrics futures-metrics" aria-label="Wynik rachunku Futures Paper">
+        <div><span>Dostępne środki</span><strong id="futures-cash">—</strong></div>
+        <div><span>Wartość rachunku</span><strong id="futures-equity">—</strong></div>
+        <div><span>Zrealizowany wynik netto</span><strong id="futures-realized">—</strong></div>
+        <div><span>Naliczone prowizje</span><strong id="futures-fees">—</strong></div>
+        <div><span>Rozliczony funding</span><strong id="futures-funding">—</strong></div>
+        <div><span>Bieżące obsunięcie</span><strong id="futures-drawdown">—</strong></div>
+      </section>
+      <p id="futures-funding-warning" class="panel negative" role="status" hidden></p>
+      <p id="futures-shortfall-warning" class="panel negative" hidden></p>
+      <section class="panel auto-section" aria-labelledby="futures-market-heading">
+        <h3 id="futures-market-heading">Skan kontraktów Futures</h3>
+        <dl class="quote-pairs auto-pairs">
+          <div><dt>Czas notowań</dt><dd><time id="futures-market-time">—</time></dd></div>
+          <div><dt>Kontrakty kryptowalutowe USDT</dt><dd id="futures-market-total">—</dd></div>
+          <div><dt>Pary sprawdzone w cyklu</dt><dd id="futures-market-eligible">—</dd></div>
+          <div><dt>Pary ocenione w ostatnim skanie</dt><dd id="futures-market-analyzed">—</dd></div>
+        </dl>
+        <p id="futures-candidates-empty" class="muted">Brak ocenionych par.</p>
+        <div class="table-wrap"><table id="futures-candidates" aria-label="Ocena kontraktów" hidden><thead><tr><th>Para</th><th>Kierunek</th><th>Prognoza netto</th><th>Szac. koszt</th><th>Próby historyczne</th><th>Śr. wynik netto prób</th><th>Decyzja</th></tr></thead><tbody></tbody></table></div>
+      </section>
+      <section class="panel auto-section" aria-labelledby="futures-positions-heading">
+        <h3 id="futures-positions-heading">Otwarte pozycje</h3>
+        <p id="futures-positions-empty" class="muted">Brak otwartych pozycji.</p>
+        <div class="table-wrap"><table id="futures-positions" aria-label="Otwarte pozycje Futures" hidden><thead><tr><th>Para</th><th>Kierunek</th><th>Ilość</th><th>Wejście</th><th>Cena referencyjna</th><th>Stop loss</th><th>Take profit</th><th>Próg likwidacji</th><th>Wynik netto (USDT)</th><th>Funding (USDT)</th><th>Otwarcie</th></tr></thead><tbody></tbody></table></div>
+      </section>
+      <section class="panel auto-section" aria-labelledby="futures-trades-heading">
+        <h3 id="futures-trades-heading">Ostatnie zamknięte transakcje</h3>
+        <p id="futures-trades-empty" class="muted">Brak zamkniętych transakcji.</p>
+        <div class="table-wrap"><table id="futures-trades" aria-label="Zamknięte transakcje Futures" hidden><thead><tr><th>Para</th><th>Kierunek</th><th>Wejście</th><th>Wyjście</th><th>Wynik brutto (USDT)</th><th>Prowizje (USDT)</th><th>Funding (USDT)</th><th>Wynik netto (USDT)</th><th>Powód</th><th>Zamknięcie</th></tr></thead><tbody></tbody></table></div>
+      </section>
+      <section class="panel auto-section" aria-labelledby="futures-news-heading">
+        <h3 id="futures-news-heading">Oficjalne komunikaty Bybit</h3>
+        <p id="futures-news-empty" class="muted">Brak pobranych komunikatów.</p>
+        <ul id="futures-news" class="auto-news" data-i18n-skip hidden></ul>
+      </section>
+    </section>
+
+    <section class="panel activity-panel" aria-labelledby="activity-heading">
+      <div class="panel-head"><h3 id="activity-heading">Co robi aplikacja</h3><div class="actions"><button id="open-logs" type="button">Otwórz dziennik</button><button id="activity-clear" type="button">Wyczyść</button></div></div>
+      <p class="muted hint">Ostatnie działania i błędy z bieżącej sesji.</p>
+      <p id="logs-status" class="muted hint" role="status">Sprawdzanie dziennika aplikacji…</p>
+      <p id="logs-directory" class="muted footnote" data-i18n-skip></p>
+      <ol id="activity-list" aria-live="polite"><li>Oczekiwanie na silnik…</li></ol>
+    </section>
+    <dialog id="application-settings" aria-labelledby="application-settings-heading">
+      <div class="panel-head"><h2 id="application-settings-heading">Ustawienia aplikacji</h2><button id="close-settings" type="button" aria-label="Zamknij ustawienia">Zamknij</button></div>
+      <form id="application-settings-form">
+        <fieldset id="application-settings-fields" disabled>
+          <label for="app-language">Język / Language</label><select id="app-language"><option value="pl">Polski</option><option value="en">English</option></select>
+          <h3>Skanowanie rynku Auto Paper</h3>
+          <p class="muted hint">Filtry obowiązują w następnych analizach. Stop loss, take profit i czas pozycji są stałymi parametrami obecnego modelu.</p>
+          <div class="fields">
+            <label>Minimalny obrót 24 h (USDT)<input id="setting-turnover" type="number" min="100000" max="10000000000" step="100000" required></label>
+            <label>Maksymalny spread (%)<input id="setting-spread" type="number" min="0.01" max="1" step="0.01" required></label>
+            <label>Liczba analizowanych par<input id="setting-pairs" type="number" min="1" max="24" step="1" required></label>
+            <label>Stop loss modelu (%)<input id="setting-stop" type="number" disabled></label>
+            <label>Take profit modelu (%)<input id="setting-take" type="number" disabled></label>
+            <label>Czas pozycji modelu (min)<input id="setting-hold" type="number" disabled></label>
+          </div>
+          <fieldset id="daily-goal-settings" disabled>
+            <legend class="visually-hidden">Dzienny cel zysku Auto Paper</legend>
+            <label class="toggle"><input id="setting-daily-goal-enabled" type="checkbox"><span>Dzienny cel zysku Auto Paper</span></label>
+            <div class="fields">
+              <label>Cel zysku (%)<input id="setting-daily-target" type="number" min="0.1" max="100" step="0.1" value="10" required disabled></label>
+              <label>Działanie po osiągnięciu celu<select id="setting-daily-action" disabled><option value="pause">Zamknij pozycje i wstrzymaj</option><option value="observe">Tylko pokazuj postęp</option></select></label>
+            </div>
+            <p id="daily-goal-settings-note" class="muted hint">Wstrzymaj Auto Paper, aby zmienić dzienny cel.</p>
+          </fieldset>
+          <p id="settings-feedback" class="muted hint" role="status">Odczytywanie ustawień…</p>
+          <button id="save-application-settings" class="primary" type="submit">Zapisz ustawienia aplikacji</button>
+        </fieldset>
+      </form>
+      <hr>
+      <h3>Połączenie z Bybit Global Unified</h3>
+      <p class="muted hint">Dodaj klucz API i sekret w bezpiecznym oknie Windows. Podgląd konta obsługuje klucze tylko do odczytu oraz klucze z uprawnieniem handlu. Klucz zapisuje się w Menedżerze poświadczeń Windows.</p>
+      <label for="connection-environment">Środowisko API</label><select id="connection-environment"><option value="bybit-demo">Bybit Global Demo</option><option value="live">Bybit Global Live · rzeczywisty rachunek</option></select>
+      <p id="connection-status" class="connection-state" role="status">Sprawdzanie konfiguracji…</p>
+      <div class="actions connection-actions"><button id="connection-save" type="button">Dodaj lub zmień API</button><button id="connection-remove" type="button">Usuń zapisane API</button><button id="connection-test" class="primary" type="button">Sprawdź połączenie</button></div>
+      <p id="connection-feedback" class="muted hint" role="status"></p>
+      <p class="muted footnote">Integracja obsługuje rachunek Bybit Global Unified. Demo i Live mają oddzielne klucze. Wybór Live umożliwia odczyt rzeczywistego portfela i pozycji. Przyciski Auto Paper sterują osobnym portfelem symulacji.</p>
+    </dialog>
+    <dialog id="application-help" aria-labelledby="application-help-heading">
+      <div class="panel-head"><h2 id="application-help-heading">Pomoc i pierwsze kroki</h2><button id="close-help" type="button" aria-label="Zamknij pomoc">Zamknij</button></div>
+      <h3>Dane rynku i wykonanie transakcji</h3>
+      <p>Auto Paper i Paper z notowaniami pobierają prawdziwe ceny Bybit. Zakupy w tych zakładkach rozliczają się na wirtualnym saldzie. Bybit Demo odczytuje konto demonstracyjne, a Live odczytuje rzeczywiste konto po dodaniu odpowiedniego klucza API.</p>
+      <h3>Uruchomienie automatu</h3>
+      <ol><li>Otwórz Auto Paper i wybierz poziom ryzyka.</li><li>W Ustawieniach możesz zmienić filtry rynku i sprawdzić parametry wyjścia.</li><li>Kliknij Uruchom automat. Stan skanowania i powody pominięcia par zobaczysz nad tabelą.</li><li>Otwarte pozycje i wynik netto znajdziesz pod oceną par. Brak przewagi po kosztach oznacza oczekiwanie na kolejne dane.</li></ol>
+      <h3>Auto Futures Paper</h3>
+      <p>Wybierz poziom ryzyka i uruchom symulację long i short na osobnym rachunku 1×. Włącz ją ponownie po restarcie. Dzienny cel zysku dotyczy zakładki Auto Paper Spot.</p>
+      <p>Model korzysta z 280–400 zamkniętych świec 15-minutowych. Ostatnie 80 świec służy do oceny historycznych decyzji. Oficjalne komunikaty Bybit są filtrem ostrzeżeń. Fora i inne portale nie są źródłem sygnałów.</p>
+      <h3>Dziennik aplikacji</h3>
+      <p>W sekcji Co robi aplikacja kliknij Otwórz dziennik. Pliki obejmują kolejne odczyty stanu silnika, skany, powody braku wejść, transakcje Paper i błędy.</p>
+      <h3>Podłączenie konta</h3>
+      <ol><li>Przygotuj klucz API konta Bybit Global Unified dla wybranego środowiska. Podgląd obsługuje klucze tylko do odczytu oraz klucze z uprawnieniem handlu.</li><li>Otwórz Ustawienia, wybierz Demo albo Live i kliknij Dodaj lub zmień API.</li><li>Wpisz klucz i sekret w oknie Windows, a potem kliknij Sprawdź połączenie.</li><li>W zakładce konta wybierz Odśwież dane konta, aby zobaczyć jego aktualny stan.</li></ol>
+      <h3>Zlecenia demonstracyjne na giełdzie</h3>
+      <p>W Bybit przełącz konto na Demo Trading, otwórz profil → API i utwórz osobny klucz z uprawnieniem Spot Trade. W aplikacji wybierz Bybit Demo → Dodaj API do zleceń Demo. Po zapisaniu kliknij Odśwież zlecenia. Formularz odblokuje się po potwierdzeniu połączenia. Następnie sprawdź i potwierdź zlecenie Limit BTCUSDT. Wykonanie oraz anulowanie potwierdza giełda. Klucz Live nie działa w Demo.</p>
+      <h3>Zatrzymanie i praca w tle</h3>
+      <p>Zatrzymaj wstrzymuje zakupy, sprzedaż i odczyt cen Auto Paper. Pozycje pozostają zapisane. Zamknięcie okna chowa aplikację do zasobnika. Wybierz Zakończ w menu ikony, aby zamknąć program. Po restarcie automat wymaga ponownego uruchomienia.</p>
+      <h3>Gdy wystąpi błąd</h3>
+      <p>Brak notowań lub internetu wstrzymuje operacje wymagające aktualnej ceny. Sprawdź połączenie i odśwież dane. Błąd API może wynikać z niewłaściwego środowiska, uprawnień klucza lub czasu Windows. Błąd zapisu zatrzymuje silnik. Sprawdź wolne miejsce i uprawnienia folderu, a następnie uruchom aplikację ponownie.</p>
+      <p class="muted">Komunikaty i wyniki działań pozostają widoczne w sekcji Co robi aplikacja.</p>
+    </dialog>
+    <dialog id="demo-order-confirmation" aria-labelledby="demo-order-confirmation-heading">
+      <h2 id="demo-order-confirmation-heading">Potwierdź zlecenie Demo</h2>
+      <p id="demo-order-confirmation-details"></p>
+      <p id="demo-order-confirmation-note" class="muted">Potwierdzenie wyśle zlecenie Limit BTCUSDT na konto Bybit Demo.</p>
+      <div class="actions"><button id="demo-order-confirm-back" type="button">Wróć</button><button id="demo-order-confirm-send" class="primary" type="button">Wyślij zlecenie Demo</button></div>
+    </dialog>
+    <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomione symulacje mogą pracować dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji symulacje są wstrzymane.</p></footer>
+  </main>
+</body>
+</html>

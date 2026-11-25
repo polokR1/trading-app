@@ -3,49 +3,94 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PoloQP · Trading Demo</title>
+<title>PoloqP Trading AI · Demo i Live</title>
 <link rel="stylesheet" href="style.css">
 <script defer src="engine.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
-<header><div><small>PoloQP</small><h1>Trading Demo</h1></div><span class="badge">Symulacja offline</span></header>
+<header>
+  <div><small>PoloqP</small><h1>Trading AI</h1><p class="muted">Panel strategii, symulacji i kontroli ryzyka</p></div>
+  <span class="badge">Prototyp offline · bez Bybit API</span>
+</header>
 <main>
-<section class="toolbar" aria-label="Rynek i symulacja">
-<label>Rynek <select id="market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
-<div class="actions"><button id="step">Następny krok</button><button id="run" class="primary">Uruchom rynek</button></div>
+<nav class="mode-tabs" aria-label="Środowisko handlu">
+  <button id="demo-tab" class="active" aria-pressed="true">DEMO · symulacja</button>
+  <button id="live-tab" aria-pressed="false">LIVE · zablokowany</button>
+</nav>
+<section id="live-panel" hidden aria-labelledby="live-heading">
+  <div class="panel locked">
+    <div class="lock-icon" aria-hidden="true">🔒</div>
+    <div>
+      <h2 id="live-heading">Handel Live pozostaje wyłączony</h2>
+      <p>Ten prototyp nie łączy się z Bybit i nigdy nie wysyła prawdziwych zleceń. Integracja wymaga oddzielnego bezpiecznego procesu, magazynu kluczy, synchronizacji rachunku i dodatkowych testów.</p>
+      <p class="muted">Docelowo Live otrzyma ten sam katalog strategii co Demo, ale własne saldo, konfigurację ryzyka, historię i wyraźną autoryzację przed uruchomieniem.</p>
+      <p class="muted">Nie wpisuj kluczy API ani danych logowania do tej strony.</p>
+    </div>
+  </div>
 </section>
-<section class="metrics" aria-label="Wynik konta">
-<div><small>Saldo dostępne</small><strong id="cash"></strong></div>
-<div><small>Wartość konta</small><strong id="equity"></strong></div>
-<div><small>Zrealizowany P&amp;L netto</small><strong id="realized"></strong></div>
-<div><small>Naliczone prowizje</small><strong id="fees"></strong></div>
-</section>
-<div class="grid">
-<section class="panel chart">
-<div class="panel-head"><div><small>Kurs wygenerowany lokalnie</small><h2>BTC / USDT</h2></div><strong id="price"></strong></div>
-<canvas id="chart" role="img" aria-label="Wykres symulowanej ceny BTC"></canvas>
-<p id="tick" class="muted"></p>
-<h3>Otwarta pozycja</h3><p id="position"></p>
-</section>
-<section class="panel">
-<h2>Strategia i ryzyko</h2>
-<div class="fields">
-<label>Strategia <select id="strategy"><option value="trend">Trend · średnie 5 / 12</option><option value="breakout">Wybicie · 8 kroków</option></select></label>
-<label>Ryzyko na pozycję <select id="risk"><option value="low">Niskie · 0,5%</option><option value="medium">Średnie · 1%</option><option value="high">Wysokie · 2%</option></select></label>
-<label>Wartość pozycji w USDT <input id="size" type="number" min="1" step="0.01" value="1000"></label>
-<label id="leverage-field" hidden>Dźwignia <select id="leverage"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="5">5×</option></select></label>
-</div>
-<p id="quote" class="muted"></p>
-<label class="toggle"><input id="auto" type="checkbox"> Automatyczne zlecenia demo</label>
-<div class="actions"><button id="long" class="primary">Kup / Long</button><button id="short">Short</button><button id="close">Zamknij pozycję</button></div>
-<p id="status" class="muted" role="status"></p>
-</section>
-</div>
-<section class="panel">
-<div class="panel-head"><h2>Historia transakcji</h2><button id="reset">Zresetuj wybrany rynek</button></div>
-<p id="empty" class="muted">Brak zamkniętych transakcji.</p>
-<div class="table-wrap"><table id="history" hidden><thead><tr><th>Krok</th><th>Kierunek</th><th>Wejście</th><th>Wyjście</th><th>Prowizje</th><th>P&amp;L netto</th><th>Powód</th></tr></thead><tbody></tbody></table></div>
+<section id="demo-panel" aria-label="Symulacja handlu Demo">
+  <section class="toolbar" aria-label="Rynek i symulacja">
+    <label>Rynek
+      <select id="market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select>
+    </label>
+    <div class="actions"><button id="step">Następny krok</button><button id="run" class="primary">Uruchom rynek</button></div>
+  </section>
+  <p class="muted hint">Dane cenowe są sztuczne. Zlecenia Demo i ich wykonania są wyłącznie lokalną symulacją.</p>
+  <section class="metrics" aria-label="Wynik rachunku">
+    <div><small>Saldo dostępne</small><strong id="cash"></strong></div>
+    <div><small>Wartość konta</small><strong id="equity"></strong></div>
+    <div><small>Zrealizowany P&amp;L netto</small><strong id="realized"></strong></div>
+    <div><small>Niezrealizowany P&amp;L netto*</small><strong id="unrealized"></strong></div>
+    <div><small>Naliczone prowizje</small><strong id="fees"></strong></div>
+    <div><small>Bieżące obsunięcie</small><strong id="drawdown"></strong></div>
+  </section>
+  <div class="grid">
+    <section class="panel chart">
+      <div class="panel-head"><div><small>Kurs wygenerowany lokalnie</small><h2>BTC / USDT</h2></div><strong id="price"></strong></div>
+      <canvas id="chart" role="img" aria-label="Wykres symulowanej ceny BTC"></canvas>
+      <p id="tick" class="muted"></p>
+      <h3>Otwarta pozycja</h3><p id="position"></p>
+      <h3>Automatyczna ocena ryzyka</h3>
+      <div id="risk-report" class="risk-report" role="status"></div>
+    </section>
+    <section class="panel">
+      <h2>Strategia i limity</h2>
+      <div class="fields">
+        <label>Strategia
+          <select id="strategy"><option value="trend">Trend · średnie 5 / 12</option><option value="breakout">Wybicie · 8 kroków</option></select>
+        </label>
+        <label>Ryzyko na pozycję
+          <select id="risk"><option value="low">Niskie · 0,5%</option><option value="medium">Średnie · 1%</option><option value="high">Wysokie · 2%</option></select>
+        </label>
+        <label>Wartość pozycji w USDT
+          <input id="size" type="number" min="1" step="0.01" value="1000">
+        </label>
+        <label id="leverage-field" hidden>Dźwignia
+          <select id="leverage"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="5">5×</option></select>
+        </label>
+        <label>Limit straty sesji
+          <select id="session-limit"><option value="1">1%</option><option value="2" selected>2%</option><option value="3">3%</option></select>
+        </label>
+        <label>Limit obsunięcia
+          <select id="drawdown-limit"><option value="3">3%</option><option value="5" selected>5%</option><option value="10">10%</option></select>
+        </label>
+        <label>Próg zmienności na krok
+          <select id="volatility-limit"><option value="1">1%</option><option value="2">2%</option><option value="3" selected>3%</option><option value="5">5%</option></select>
+        </label>
+      </div>
+      <p id="quote" class="muted"></p>
+      <label class="toggle"><input id="auto" type="checkbox"> Automatyczne zlecenia Demo</label>
+      <div class="actions"><button id="long" class="primary">Kup / Long</button><button id="short">Short</button><button id="close">Zamknij pozycję</button></div>
+      <p id="status" class="muted" role="status"></p>
+    </section>
+  </div>
+  <section class="panel">
+    <div class="panel-head"><h2>Historia zamkniętych transakcji</h2><button id="reset">Zresetuj wybrany rynek</button></div>
+    <p id="empty" class="muted">Brak zamkniętych transakcji.</p>
+    <div class="table-wrap"><table id="history" hidden><thead><tr><th>Krok</th><th>Kierunek</th><th>Wejście</th><th>Wyjście</th><th>P&amp;L brutto</th><th>Prowizje</th><th>P&amp;L netto</th><th>Powód</th></tr></thead><tbody></tbody></table></div>
+    <p class="muted footnote">* Niezrealizowany P&amp;L uwzględnia prowizję wejścia i prognozowaną prowizję wyjścia. Model Futures nie uwzględnia funding, likwidacji, poślizgu ani depozytu utrzymania. Prawdziwa strata może być większa od planowanej.</p>
+  </section>
 </section>
 </main>
 </body>
