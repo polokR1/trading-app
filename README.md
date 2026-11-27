@@ -43,6 +43,8 @@ npm run smoke:product
 
 Sprawdzenia `smoke:market` i `smoke:auto` używają rzeczywistych publicznych danych Bybit i tymczasowych rachunków Paper.
 
+Osobny test historyczny odtwarza oba automaty Paper i porównuje ich wynik po kosztach na danych Bybit. [Uruchomienie i założenia testu](docs/PAPER-BACKTEST.md)
+
 ## Zachowany prototyp przeglądarkowy v0.2
 
 Repozytorium zawiera **lokalny prototyp przeglądarkowy**, który stanowi punkt wyjścia do budowy docelowej aplikacji Windows do obsługi Bybit Spot i Futures. Program **nie łączy się jeszcze z giełdą, nie korzysta z API i nie może wysłać prawdziwych zleceń**.
@@ -104,6 +106,6 @@ Punkty 1–2 mają już fundament w wersji Windows v0.3. Szczegóły obecnego za
 5. Przechowywać klucze API tylko w bezpiecznym magazynie systemowym backendu, z minimalnymi uprawnieniami i bez praw wypłat. **Nie wprowadzać ich do przeglądarkowej wersji demo.**
 6. Rozbudować ledger o wykonania częściowe, prowizje w różnych walutach, funding i dokładne uzgadnianie P&L z Bybit.
 7. Dodać realne dzienne limity straty według jednoznacznie ustalonej strefy czasowej i daty resetu, limity całkowitej ekspozycji, korelacji pozycji, kill switch i przełącznik autoryzacji Live.
-8. Zbudować backtesting z prowizjami, poślizgiem i bez wycieku danych z przyszłości; dopiero potem eksperymentować z modelami AI.
+8. Rozszerzyć test historyczny o odtworzenie arkusza zleceń, poślizgu i częściowych wykonań. [Obecna próba](docs/PAPER-BACKTEST.md)
 
 **Bezpieczeństwo:** żadna strategia ani model AI nie powinny samodzielnie omijać Risk Engine. Handel Live pozostaje wyłączony, dopóki integracja i testy nie zostaną ukończone.
