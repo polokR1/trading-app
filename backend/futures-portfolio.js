@@ -1,7 +1,7 @@
 "use strict";
 
 const { FEE, PRICE_BUFFER } = require("./futures-scan");
-const { STOP_PCT, TAKE_PCT } = require("./futures-model");
+const { TAKE_PCT, DEFAULT_PAPER_RULES, validStopLossPct } = require("./auto-model");
 const { DEFAULT_HOLD_MINUTES, validHoldMinutes, validSavedHold, holdDeadline } = require("./hold-duration");
 const { USDT_SYMBOL } = require("./bybit");
 
@@ -99,14 +99,16 @@ function figures(state, tickers, time = null) {
     settlementReserve: state.trades.reduce((sum, p) => sum + p.settlementReserve, 0),
     drawdownPct: equity === null ? null : state.peak > 0 ? Math.max(0, 100 * (1 - equity / state.peak)) : 0 };
 }
-function openPosition(state, ticker, view, bar, time, side, instrument, maxHoldMinutes = DEFAULT_HOLD_MINUTES) {
+function openPosition(state, ticker, view, bar, time, side, instrument, maxHoldMinutes = DEFAULT_HOLD_MINUTES,
+  stopLossPct = DEFAULT_PAPER_RULES.stopLossPct) {
   const limit = LIMITS[state.risk];
-  if (!validHoldMinutes(maxHoldMinutes) || !sideValid(side) || !executable(ticker) || !positive(ticker.mark) || !view.fundingComplete || view.equity === null
+  if (!validHoldMinutes(maxHoldMinutes) || !validStopLossPct(stopLossPct) || !sideValid(side) || !executable(ticker)
+    || !positive(ticker.mark) || !view.fundingComplete || view.equity === null
     || state.halt || state.positions.length >= limit.maxPositions || state.positions.some(p => p.symbol === ticker.symbol)
     || state.lastEntryBar !== null && state.lastEntryBar >= bar
     || !instrument || ![instrument.qtyStep, instrument.minOrderQty, instrument.minNotional].every(positive)) return false;
   const entry = side === "long" ? ticker.ask : ticker.bid;
-  const stop = entry * (1 - direction(side) * STOP_PCT);
+  const stop = entry * (1 - direction(side) * (stopLossPct / 100));
   const stopExit = stop * (1 - direction(side) * PRICE_BUFFER);
   const fundingAllowance = Math.max(0.0001, Math.abs(ticker.fundingRate ?? 0));
   const lossPerUnit = Math.abs(entry - stopExit) + (entry + stopExit) * FEE + entry * fundingAllowance;

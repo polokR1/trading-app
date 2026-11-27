@@ -2,10 +2,12 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { BAR_MS } = require("../backend/auto-model");
+const spotModel = require("../backend/auto-model");
+const futuresModel = require("../backend/futures-model");
 const { getCandles, measureBook } = require("../scripts/paper-backtest-data");
 const { replayMarket } = require("../scripts/paper-backtest");
 
+const { BAR_MS } = spotModel;
 const from = Date.UTC(2026, 8, 1);
 const symbol = "BTCUSDT";
 
@@ -117,4 +119,67 @@ test("the open-interest filter accepts prior growth and ignores a point at the d
   assert.equal(report.growth.opened, 1);
   assert.equal(report.growth.signalBars, 1);
   assert.equal(report.growth.filteredSignals, 1);
+});
+
+test("a lower expected return threshold affects both the validation and the current signal", () => {
+  const candles = dataset(0)[0].candles.map((bar, i) => {
+    const open = 100 * 1.001 ** i;
+    const close = open * 1.001;
+    return { ...bar, open, low: open, close, high: close };
+  });
+  const options = { costPct: 0.37 };
+  const rules = { minNetPct: 0, stopLossPct: 2, minValidationTrades: 5 };
+  assert.equal(spotModel.analyzePair(candles, options).ready, false);
+  assert.equal(spotModel.analyzePair(candles, { ...options, rules }).ready, true);
+  assert.equal(futuresModel.analyzePair(candles, options).long.ready, false);
+  assert.equal(futuresModel.analyzePair(candles, { ...options, rules }).long.ready, true);
+  for (const candle of candles.slice(-79)) candle.low *= 0.983;
+  const tight = { ...rules, stopLossPct: 1.5 };
+  assert.ok(spotModel.analyzePair(candles, { ...options, rules: tight }).validationNetPct < 0);
+  assert.ok(futuresModel.analyzePair(candles, { ...options, rules: tight }).long.validationNetPct < 0);
+  assert.ok(spotModel.analyzePair(candles, { ...options, rules }).validationNetPct > 0);
+});
+
+test("changing the minimum validation count still requires a profitable majority", () => {
+  const candles = dataset(0)[0].candles.map((bar, i) => {
+    const open = 100 * 1.002 ** i;
+    const close = open * 1.002;
+    return { ...bar, open, low: open, close, high: close };
+  });
+  const scoringIndices = new Set([319, 323, 327, 398]);
+  const fit = { holdoutStart: 319, predictAt: index => scoringIndices.has(index) ? 1 : 0 };
+  const options = { costPct: 0.37 };
+  const rules = { minNetPct: 0.08, stopLossPct: 2, minValidationTrades: 3 };
+  assert.equal(spotModel.analyzePair(candles, options, fit).validationTrades, 3);
+  assert.equal(spotModel.analyzePair(candles, options, fit).ready, false);
+  assert.equal(spotModel.analyzePair(candles, { ...options, rules }, fit).ready, true);
+  assert.equal(futuresModel.analyzePair(candles, { ...options, rules }, fit).long.ready, true);
+  for (const candle of [candles[320], candles[324]]) candle.low *= 0.975;
+  assert.equal(spotModel.analyzePair(candles, { ...options, rules }, fit).ready, false);
+  assert.equal(futuresModel.analyzePair(candles, { ...options, rules }, fit).long.ready, false);
+});
+
+test("replay applies the entry threshold again after repricing the candidate", async () => {
+  const variants = [...options.variants, { name: "easier", spreadBps: 6, rules: { minNetPct: 0.04 } }];
+  const result = await replayMarket(dataset(2), "spot", { ...options, variants }, {
+    analyze: (_candles, { costPct }) => ({ ...ready, grossPct: (100 + 0.05) / (1 - costPct / 100) - 100, netPct: 0.05 })
+  });
+  assert.equal(result.baseline.opened, 0);
+  assert.equal(result.easier.opened, 1);
+});
+
+test("a tighter research stop closes a Spot long and a Futures short at their own levels", async () => {
+  const variants = [...options.variants, { name: "tight", spreadBps: 6, rules: { stopLossPct: 1.5 } }];
+  for (const market of ["spot", "linear"]) {
+    const data = dataset(1, market);
+    Object.assign(data[0].candles[399], { low: 98.25, high: 101.75 });
+    const result = await replayMarket(data, market, { ...options, to: from + BAR_MS, variants }, {
+      analyze: () => market === "spot" ? ready : { long: { ...ready, ready: false }, short: ready }
+    });
+    assert.equal(result.baseline.open, 1);
+    assert.equal(result.tight.closed, 1);
+    const trade = result.tight.trades[0];
+    assert.equal(trade.reason, "Stop loss");
+    assert.ok(Math.abs(trade.exit / trade.entry - (market === "spot" ? 0.985 : 1.015)) < 1e-9);
+  }
 });

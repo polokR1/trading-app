@@ -6,6 +6,9 @@ const spot = require("../backend/auto-portfolio");
 const futures = require("../backend/futures-portfolio");
 const spotScanner = require("../backend/auto-scan");
 const futuresScanner = require("../backend/futures-scan");
+const spotModel = require("../backend/auto-model");
+const futuresModel = require("../backend/futures-model");
+const { DEFAULT_PAPER_RULES, validPaperRules } = spotModel;
 const { SCAN_DEFAULTS } = require("../backend/app-settings");
 const { validHoldMinutes } = require("../backend/hold-duration");
 const { BAR_MS, HOUR, DAY, HISTORY_BARS, createRequester, downloadDataset, measureBook } = require("./paper-backtest-data");
@@ -48,14 +51,27 @@ function marketAt(tapes, i, time, halfSpread, point) {
   return { time, tickers };
 }
 
-async function availableSignals(scanner, tapes, market, i, analyze, settings, signal) {
+async function availableSignals(scanner, tapes, market, history, analyze, settings, signal, minNetPct) {
   const instruments = [...tapes.values()].map(tape => tape.instrument);
   const quotes = async () => ({ time: market.time, instruments });
-  const candles = async symbol => ({ time: market.time, candles: tapes.get(symbol).candles.slice(i - HISTORY_BARS, i) });
+  const candles = async symbol => ({ time: market.time, candles: history(symbol) });
   const news = async () => ({ time: market.time, news: [] });
   const data = { spotInstruments: quotes, linearInstruments: quotes, spotCandles: candles, linearCandles: candles, spotNews: news };
   const analysis = await scanner.scan(data, market, signal, () => market.time, analyze, settings);
-  return scanner.rankCandidates(analysis, market, market.time).filter(candidate => candidate.eligible);
+  return scanner.rankCandidates(analysis, market, market.time, minNetPct).filter(candidate => candidate.eligible);
+}
+
+function fitForWindow(candles, fits) {
+  if (!fits.has(candles)) {
+    const fit = spotModel.fitClosedCandles(candles);
+    if (!fit) fits.set(candles, null);
+    else {
+      const predictions = [];
+      fits.set(candles, { holdoutStart: fit.holdoutStart,
+        predictAt: index => predictions[index] ??= fit.predictAt(index) });
+    }
+  }
+  return fits.get(candles);
 }
 
 function marketDirection(tapes, i) {
@@ -136,6 +152,7 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
   const isFutures = market === "linear";
   const portfolio = isFutures ? futures : spot;
   const scanner = isFutures ? futuresScanner : spotScanner;
+  const model = isFutures ? futuresModel : spotModel;
   const { from, to, risk, maxHoldMinutes, variants, settings = SCAN_DEFAULTS } = options;
   const firstBar = data[0]?.candles[0]?.time;
   const start = (from - firstBar) / BAR_MS, end = (to - firstBar) / BAR_MS;
@@ -152,8 +169,12 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
   }
   const groups = new Map();
   for (const variant of variants) {
-    if (!groups.has(variant.spreadBps)) groups.set(variant.spreadBps, []);
-    groups.get(variant.spreadBps).push(createVariant(portfolio, risk, variant));
+    const rules = { ...DEFAULT_PAPER_RULES, ...variant.rules };
+    if (!validPaperRules(rules)) throw new Error("Nieprawidłowe progi wariantu " + variant.name);
+    const { spreadBps } = variant;
+    const key = JSON.stringify([spreadBps, rules.minNetPct, rules.stopLossPct, rules.minValidationTrades]);
+    if (!groups.has(key)) groups.set(key, { rules, spreadBps, records: [] });
+    groups.get(key).records.push(createVariant(portfolio, risk, { ...variant, rules }));
   }
   const signal = new AbortController().signal;
   // A scan selects the same latest closed bar as the application. Quotes read at the next open
@@ -162,12 +183,24 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
     const time = firstBar + i * BAR_MS;
     const closeTime = time + BAR_MS - 1;
     const direction = marketDirection(tapes, i);
-    for (const [spread, records] of groups) {
-      const halfSpread = spread / 20_000;
-      const opening = marketAt(tapes, i, time, halfSpread, "open");
-      const closing = marketAt(tapes, i, closeTime, halfSpread, "close");
+    const windows = new Map();
+    const fits = new WeakMap();
+    const quotes = new Map();
+    const history = symbol => {
+      if (!windows.has(symbol)) windows.set(symbol, tapes.get(symbol).candles.slice(i - HISTORY_BARS, i));
+      return windows.get(symbol);
+    };
+    for (const { spreadBps, rules, records } of groups.values()) {
+      const halfSpread = spreadBps / 20_000;
+      if (!quotes.has(spreadBps)) quotes.set(spreadBps, {
+        opening: marketAt(tapes, i, time, halfSpread, "open"),
+        closing: marketAt(tapes, i, closeTime, halfSpread, "close")
+      });
+      const { opening, closing } = quotes.get(spreadBps);
+      const score = (candles, args) => analyze ? analyze(candles, { ...args, rules })
+        : model.analyzePair(candles, { ...args, rules }, fitForWindow(candles, fits));
       const signals = records.some(item => !item.state.halt)
-        ? await availableSignals(scanner, tapes, opening, i, analyze, settings, signal) : [];
+        ? await availableSignals(scanner, tapes, opening, history, score, settings, signal, rules.minNetPct) : [];
 
       for (const record of records) {
         const { state } = record;
@@ -187,8 +220,8 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
             const ticker = opening.tickers.get(candidate.symbol);
             const opened = isFutures
               ? futures.openPosition(state, { ...ticker, nextFundingAt: null }, view, time - BAR_MS,
-                time, candidate.side, tapes.get(ticker.symbol).instrument, maxHoldMinutes)
-              : spot.openPosition(state, ticker, view, time - BAR_MS, time, maxHoldMinutes);
+                time, candidate.side, tapes.get(ticker.symbol).instrument, maxHoldMinutes, rules.stopLossPct)
+              : spot.openPosition(state, ticker, view, time - BAR_MS, time, maxHoldMinutes, rules.stopLossPct);
             if (opened) record.opened++;
           }
         }
@@ -207,12 +240,12 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
     }
   }
   const results = {};
-  for (const record of [...groups.values()].flat()) {
+  for (const record of [...groups.values()].flatMap(group => group.records)) {
     const { state, startedWith, endEquity, trades } = record;
     portfolio.validate(state);
     if (record.opened !== trades.length + state.positions.length) throw new Error("Niespójna liczba pozycji.");
     results[record.name] = {
-      spreadBps: record.spreadBps, filter: record.filter ?? null, startingEquity: startedWith, endEquity,
+      spreadBps: record.spreadBps, rules: record.rules, filter: record.filter ?? null, startingEquity: startedWith, endEquity,
       net: endEquity - startedWith, returnPct: 100 * (endEquity / startedWith - 1), realized: state.realized,
       fees: state.fees, funding: state.funding ?? 0, maxDrawdownPct: record.maxDrawdownPct, haltAt: record.haltAt,
       opened: record.opened, closed: trades.length, open: state.positions.length, wins: trades.filter(item => item.pnl > 0).length,

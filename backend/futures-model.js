@@ -1,12 +1,12 @@
 "use strict";
 
-const { fitClosedCandles, grossReturn, MIN_NET_PCT, MIN_VALIDATION_TRADES,
+const { fitClosedCandles, grossReturn, MIN_NET_PCT, DEFAULT_PAPER_RULES, validPaperRules,
   BAR_MS, HORIZON, HOLD_MS, STOP_PCT, TAKE_PCT } = require("./auto-model");
 
-function validationReturn(candles, index, side) {
+function validationReturn(candles, index, side, stopLossPct) {
   const entry = candles[index + 1].open;
   const direction = side === "long" ? 1 : -1;
-  const stop = entry * (1 - direction * STOP_PCT);
+  const stop = entry * (1 - direction * (stopLossPct / 100));
   const take = entry * (1 + direction * TAKE_PCT);
   for (let offset = 1; offset <= HORIZON; offset++) {
     const bar = candles[index + offset];
@@ -23,10 +23,12 @@ function netReturn(grossPct, costPct) {
   return grossPct - costPct;
 }
 
-function analyzePair(candles, options) {
+function analyzePair(candles, options, fitted) {
   const costPct = options?.costPct;
-  if (!Number.isFinite(costPct) || costPct < 0 || costPct >= 100) return null;
-  const fit = fitClosedCandles(candles);
+  const rules = options?.rules ?? DEFAULT_PAPER_RULES;
+  if (!Number.isFinite(costPct) || costPct < 0 || costPct >= 100 || !validPaperRules(rules)) return null;
+  const { minNetPct, stopLossPct, minValidationTrades } = rules;
+  const fit = fitted === undefined ? fitClosedCandles(candles) : fitted;
   if (!fit) return null;
 
   const results = {};
@@ -36,8 +38,8 @@ function analyzePair(candles, options) {
     let index = fit.holdoutStart;
     while (index + HORIZON < candles.length) {
       const expected = netReturn(direction * fit.predictAt(index), costPct);
-      if (expected >= MIN_NET_PCT) {
-        const outcome = netReturn(validationReturn(candles, index, side), costPct);
+      if (expected >= minNetPct) {
+        const outcome = netReturn(validationReturn(candles, index, side, stopLossPct), costPct);
         if (!Number.isFinite(outcome)) return null;
         outcomes.push(outcome);
         index += HORIZON;
@@ -51,7 +53,7 @@ function analyzePair(candles, options) {
     const validationTrades = outcomes.length;
     const validationNetPct = validationTrades ? outcomes.reduce((sum, outcome) => sum + outcome / validationTrades, 0) : null;
     const wins = outcomes.filter(outcome => outcome > 0).length;
-    const ready = netPct >= MIN_NET_PCT && validationTrades >= MIN_VALIDATION_TRADES
+    const ready = netPct >= minNetPct && validationTrades >= minValidationTrades
       && validationNetPct > 0 && wins * 2 > validationTrades;
     results[side] = { side, grossPct, netPct, validationTrades, validationNetPct, ready };
   }

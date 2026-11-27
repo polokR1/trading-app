@@ -22,3 +22,22 @@ Daty oznaczają północ UTC na początku próby, na granicy obu okresów i na k
 Pierwsza próba przyjmuje stały spread, pomija odtworzenie ostrzeżeń z komunikatów w czasie historycznym i stosuje pobrane przy teście parametry kontraktów Futures. Sygnały i wyceny mają rozdzielczość 15 minut. Rynek może osiągnąć inne ceny pomiędzy tymi punktami. Dobór sześciu obecnie handlowanych par ogranicza wnioski do tej próby. Futures przybliża cenę referencyjną ceną kontraktu.
 
 Pomiar arkusza liczy cenę średnią kupna i sprzedaży tej samej ilości z maksymalnie 50 poziomów jednej migawki. Pokazuje dostępny rozmiar i różnicę od najlepszego spreadu. Weryfikacja historycznego wpływu głębokości i częściowych wykonań wymaga migawek z okresu próby. [Arkusz zleceń Bybit](https://bybit-exchange.github.io/docs/v5/market/orderbook)
+
+## Próba progu wejścia i stop loss
+
+```powershell
+node scripts/paper-tuning.js .runtime/paper-backtest-nov2026 2026-06-01 .runtime/paper-tuning-nov2026
+```
+
+Skrypt odtwarza dwa poprzednie okresy i sprawdza wcześniejszy zakres od podanej daty do początku testu pierwotnego. Wymaga poprzedniego `results.json` i korzysta z jego par, profilu ryzyka oraz filtrów. Wynik zapisuje do `tuning-results.json` w katalogu nowej próby. Dodatkowe dane pozostają w `check-data`. Pełne wyniki bazowe na poprzednich danych muszą być zgodne co do transakcji, wycen i metryk.
+
+| Wariant | Minimalna prognoza netto | Stop loss | Minimum transakcji w walidacji |
+|---|---:|---:|---:|
+| Baza | 0,08% | 2% | 5 |
+| Próg 0,04% | 0,04% | 2% | 5 |
+| Próg 0% | 0% | 2% | 5 |
+| Stop 1,5% | 0,08% | 1,5% | 5 |
+| Stop 2,5% | 0,08% | 2,5% | 5 |
+| Trzy transakcje walidacyjne | 0,08% | 2% | 3 |
+
+Wszystkie warianty przyjmują spread 0,06%. Próg netto jest używany do wyboru prób w walidacji, w bieżącej prognozie i przy sprawdzeniu ceny wejścia. Zmiana stop loss wpływa na walidację oraz na poziom stopu, wielkość i zamknięcie pozycji. Walidacja nadal wymaga dodatniego średniego wyniku i większości zyskownych transakcji. Parametry są przekazywane przez lokalny skrypt testowy. Automat uruchamiany z aplikacji korzysta z wartości domyślnych.

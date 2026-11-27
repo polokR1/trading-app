@@ -2,7 +2,7 @@
 
 const { FEE, PRICE_BUFFER } = require("./auto-scan");
 const { USDT_SYMBOL } = require("./bybit");
-const { STOP_PCT, TAKE_PCT } = require("./auto-model");
+const { TAKE_PCT, DEFAULT_PAPER_RULES, validStopLossPct } = require("./auto-model");
 const { DEFAULT_HOLD_MINUTES, validHoldMinutes, validSavedHold, holdDeadline } = require("./hold-duration");
 
 const ENVIRONMENT = "paper-auto";
@@ -116,11 +116,13 @@ function figures(state, tickers) {
   return { positions, exposure, equity, drawdownPct };
 }
 
-function openPosition(state, ticker, snapshot, bar, time, maxHoldMinutes = DEFAULT_HOLD_MINUTES) {
+function openPosition(state, ticker, snapshot, bar, time, maxHoldMinutes = DEFAULT_HOLD_MINUTES,
+  stopLossPct = DEFAULT_PAPER_RULES.stopLossPct) {
   const limit = LIMITS[state.risk];
-  if (!validHoldMinutes(maxHoldMinutes) || snapshot.equity === null || state.positions.length >= limit.maxPositions) return false;
+  if (!validHoldMinutes(maxHoldMinutes) || !validStopLossPct(stopLossPct) || snapshot.equity === null
+    || state.positions.length >= limit.maxPositions) return false;
   const entry = ticker.ask;
-  const stop = entry * (1 - STOP_PCT);
+  const stop = entry * (1 - stopLossPct / 100);
   const entryUnitCost = entry * (1 + FEE);
   const exposureLimit = limit.exposurePct / 100;
   const immediateLoss = entryUnitCost - ticker.bid * (1 - FEE);
