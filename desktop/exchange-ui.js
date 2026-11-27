@@ -7,6 +7,7 @@
   const t = text => i18n?.text(text) ?? text;
   const demo = "demo-trading";
   const live = "live-trading";
+  const defaultHoldMinutes = 60;
   const environments = {
     [demo]: "Bybit Demo · środki demonstracyjne",
     [live]: "Bybit Live · prawdziwe pieniądze"
@@ -15,7 +16,8 @@
   const fields = {
     orderLimit: "exchange-order-limit", exposureLimit: "exchange-exposure-limit", dailyLossLimit: "exchange-daily-loss-limit",
     slippageBps: "exchange-slippage", stopLossPct: "exchange-stop-loss",
-    trailActivationPct: "exchange-trail-activation", trailDistancePct: "exchange-trail-distance"
+    trailActivationPct: "exchange-trail-activation", trailDistancePct: "exchange-trail-distance",
+    maxHoldMinutes: "exchange-max-hold"
   };
   const fieldEntries = Object.entries(fields);
   const statuses = {
@@ -145,8 +147,12 @@
     return response.snapshot;
   }
 
+  function configValue(config, field) {
+    return config?.[field] ?? (field === "maxHoldMinutes" ? defaultHoldMinutes : "");
+  }
+
   function loadFields(mode) {
-    for (const [field, id] of fieldEntries) $(id).value = mode.draft?.[field] ?? mode.snapshot?.config?.[field] ?? "";
+    for (const [field, id] of fieldEntries) $(id).value = mode.draft?.[field] ?? configValue(mode.snapshot?.config, field);
     $("exchange-exposure-limit").setCustomValidity("");
   }
 
@@ -178,10 +184,30 @@
     return canChange(mode) && !mode.snapshot.running && !mode.snapshot.closing;
   }
 
+  function startBlocker(mode) {
+    if (!ready()) return supported && engineState === "starting"
+      ? "Poczekaj na uruchomienie silnika." : "Silnik automatu jest niedostępny.";
+    const snapshot = mode.snapshot;
+    if (mode.readError) return "Poczekaj na ponowny odczyt stanu automatu.";
+    if (!snapshot) return "Poczekaj na odczyt stanu automatu.";
+    if (snapshot.closing || mode.mutation === "close") return "Poczekaj na zakończenie zamykania pozycji.";
+    if (busy(mode) || snapshot.status === "checking") return "Poczekaj na zakończenie bieżącej operacji automatu.";
+    if (snapshot.running) return "Automat już działa na wybranym rynku.";
+    const connection = connectionFor(mode.environment);
+    if (connection.action === "status") return "Trwa sprawdzanie klucza handlowego…";
+    if (connection.action) return "Dokończ operację w oknie Windows…";
+    if (connection.configured === false) return mode.environment === live
+      ? "Dodaj klucz handlowy Live przyciskiem Dodaj lub zmień API do handlu w sekcji Konto automatu. Zakładka Live · podgląd korzysta z osobnego wpisu."
+      : "Dodaj klucz handlowy Demo przyciskiem Dodaj lub zmień API do handlu w sekcji Konto automatu.";
+    if (connection.configured !== true) return "Stan klucza handlowego jest nieznany. Sprawdź klucz w sekcji Konto automatu.";
+    if (snapshot.pending) return "Poprzednie zlecenie czeka na rozliczenie. Wybierz Odśwież stan giełdy.";
+    if (!snapshot.config) return "Ustaw i zapisz limity dla wybranego rynku i środowiska.";
+    if (mode.draft) return "Zapisz zmiany limitów przed uruchomieniem automatu.";
+    return "";
+  }
+
   function canStart(mode) {
-    return canChange(mode) && Boolean(mode.snapshot.config) && !mode.draft && !mode.snapshot.running
-      && mode.snapshot.status !== "checking" && !mode.snapshot.closing && !mode.snapshot.pending
-      && hasKey(mode);
+    return !startBlocker(mode);
   }
 
   function canClose(mode) {
@@ -269,7 +295,7 @@
       ? " · " + (typeof connection.feedback === "string" ? t(connection.feedback) : errorText(connection.feedback.error)) : "";
     write("exchange-key-status", keyStatus + feedback);
     write("exchange-key-scope", t(mode.environment === demo ? "Ręczne zlecenia Demo korzystają z tego samego wpisu."
-      : "Podgląd konta Live korzysta z osobnego wpisu."));
+      : "Zakładka Live · podgląd służy do odczytu. Automat Live korzysta z osobnego wpisu handlowego."));
     $("exchange-key-status").dataset.status = connection.feedback?.error ? "unavailable"
       : connection.action ? "loading" : connection.configured ? "ready" : "idle";
     const inUse = mode.snapshot?.running || mode.snapshot?.closing;
@@ -333,12 +359,16 @@
     write("exchange-position-price", number(position?.entryPrice));
     write("exchange-position-pnl", number(position?.unrealizedPnl));
     writeTime("exchange-position-time", position?.openedAt);
+    write("exchange-position-max-hold", number(position?.maxHoldMinutes, "min"));
+    writeTime("exchange-position-deadline", position?.holdDeadline);
     write("exchange-position-stop", number(position?.stopPrice));
     write("exchange-position-goal", number(position?.goalPrice));
     write("exchange-position-best", number(position?.bestPrice));
     const canMonitor = ready() && !mode.readError && mode.snapshot?.status !== "error";
     const running = canMonitor && mode.snapshot?.running;
     const trailing = position?.trailActive;
+    showMessage("exchange-position-hold-state", trailing === true && Number.isFinite(position?.holdDeadline)
+      ? " · " + t("Stop kroczący zastąpił limit czasu") : "");
     let trailingLabel = "—";
     if (typeof trailing === "boolean") {
       if (!canMonitor) trailingLabel = "Stan nadzoru niepotwierdzony";
@@ -395,6 +425,7 @@
       write("exchange-confirm-order", number(config.orderLimit, "USDT"));
       write("exchange-confirm-exposure", number(config.exposureLimit, "USDT"));
       write("exchange-confirm-daily-loss", number(config.dailyLossLimit, "USDT"));
+      write("exchange-confirm-hold", number(configValue(config, "maxHoldMinutes")));
     }
     showMessage("exchange-confirm-position", position ? [position.symbol, side(position.side, mode.market), number(position.qty)].join(" · ") : "");
     const newPositionPolicy = starting && policyText(config);
@@ -422,7 +453,9 @@
     write("exchange-status", t(label));
     const detail = mode.readError ? errorText(mode.readError) : t(mode.snapshot?.message || "");
     showMessage("exchange-message", detail === t(label) ? "" : detail);
-    $("exchange-start").disabled = !canStart(mode);
+    const blocker = startBlocker(mode);
+    $("exchange-start").disabled = Boolean(blocker);
+    showMessage("exchange-start-note", t(blocker));
     $("exchange-stop").disabled = !canStop(mode);
     $("exchange-refresh").disabled = !canRefresh(mode);
     $("exchange-close").disabled = !canClose(mode);
@@ -468,7 +501,7 @@
   for (const [, id] of fieldEntries) $(id).addEventListener("input", () => {
     if (!canConfigure(current)) return;
     const saved = current.snapshot.config;
-    current.draft = saved && fieldEntries.every(([field, id]) => $(id).valueAsNumber === saved[field]) ? null
+    current.draft = saved && fieldEntries.every(([field, id]) => $(id).valueAsNumber === configValue(saved, field)) ? null
       : Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).value]));
     $("exchange-exposure-limit").setCustomValidity("");
     current.feedback = null;

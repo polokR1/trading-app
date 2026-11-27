@@ -1,7 +1,8 @@
 "use strict";
 
 const { FEE, PRICE_BUFFER } = require("./futures-scan");
-const { HOLD_MS, STOP_PCT, TAKE_PCT } = require("./futures-model");
+const { STOP_PCT, TAKE_PCT } = require("./futures-model");
+const { DEFAULT_HOLD_MINUTES, validHoldMinutes, validSavedHold, holdDeadline } = require("./hold-duration");
 const { USDT_SYMBOL } = require("./bybit");
 
 const ENVIRONMENT = "paper-futures";
@@ -42,7 +43,8 @@ const TRADE_KEYS = ["symbol", "side", "qty", "entry", "exit", "openedAt", "close
   "funding", "fundingCheckedAt", "nextFundingAt", "settlementReserve", "liquidationShortfall", "reason"];
 const validNextFunding = p => p.nextFundingAt === null || (timestamp(p.nextFundingAt) && p.nextFundingAt > p.fundingCheckedAt);
 function validPosition(p) {
-  return shape(p, POSITION_KEYS) && typeof p.symbol === "string" && USDT_SYMBOL.test(p.symbol) && sideValid(p.side)
+  const keys = p && Object.hasOwn(p, "maxHoldMinutes") ? [...POSITION_KEYS, "maxHoldMinutes"] : POSITION_KEYS;
+  return shape(p, keys) && validSavedHold(p) && typeof p.symbol === "string" && USDT_SYMBOL.test(p.symbol) && sideValid(p.side)
     && [p.qty, p.entry, p.stop, p.take, p.entryFee].every(positive)
     && [p.margin, p.fundingShortfall].every(nonnegative) && finite(p.funding)
     && timestamp(p.openedAt) && timestamp(p.fundingCheckedAt) && p.fundingCheckedAt >= p.openedAt && validNextFunding(p)
@@ -97,9 +99,9 @@ function figures(state, tickers, time = null) {
     settlementReserve: state.trades.reduce((sum, p) => sum + p.settlementReserve, 0),
     drawdownPct: equity === null ? null : state.peak > 0 ? Math.max(0, 100 * (1 - equity / state.peak)) : 0 };
 }
-function openPosition(state, ticker, view, bar, time, side, instrument) {
+function openPosition(state, ticker, view, bar, time, side, instrument, maxHoldMinutes = DEFAULT_HOLD_MINUTES) {
   const limit = LIMITS[state.risk];
-  if (!sideValid(side) || !executable(ticker) || !positive(ticker.mark) || !view.fundingComplete || view.equity === null
+  if (!validHoldMinutes(maxHoldMinutes) || !sideValid(side) || !executable(ticker) || !positive(ticker.mark) || !view.fundingComplete || view.equity === null
     || state.halt || state.positions.length >= limit.maxPositions || state.positions.some(p => p.symbol === ticker.symbol)
     || state.lastEntryBar !== null && state.lastEntryBar >= bar
     || !instrument || ![instrument.qtyStep, instrument.minOrderQty, instrument.minNotional].every(positive)) return false;
@@ -127,6 +129,7 @@ function openPosition(state, ticker, view, bar, time, side, instrument) {
   state.lastEntryBar = bar;
   state.positions.push({ symbol: ticker.symbol, side, qty, entry, stop, take: entry * (1 + direction(side) * TAKE_PCT),
     openedAt: time, margin, entryFee, funding: 0, fundingCheckedAt: time,
+    ...(maxHoldMinutes === DEFAULT_HOLD_MINUTES ? {} : { maxHoldMinutes }),
     nextFundingAt: timestamp(ticker.nextFundingAt) && ticker.nextFundingAt > time ? ticker.nextFundingAt : null,
     fundingShortfall: 0 });
   return true;
@@ -142,7 +145,7 @@ function closePositions(state, tickers, time) {
     else if (state.halt === "drawdown") reason = EXIT_REASONS.drawdown;
     else if (d * (exit - p.stop) <= 0) reason = EXIT_REASONS.stop;
     else if (d * (exit - p.take) >= 0) reason = EXIT_REASONS.take;
-    else if (time - p.openedAt >= HOLD_MS) reason = EXIT_REASONS.time;
+    else if (time >= holdDeadline(p)) reason = EXIT_REASONS.time;
     if (!reason) return true;
     const gross = grossPnl(p, exit), exitFee = p.qty * exit * FEE;
     const rawReleased = p.margin + gross - exitFee;

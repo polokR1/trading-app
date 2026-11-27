@@ -164,7 +164,9 @@
     appState = snapshot;
     $("app-version").textContent = snapshot.version ? "v" + snapshot.version : "";
     $("app-language").value = snapshot.language;
-    for (const [field, id] of Object.entries(settingsFields)) $(id).value = snapshot.settings[field];
+    for (const [field, id] of Object.entries(settingsFields)) $(id).value = snapshot.settings[field] ?? "";
+    $("setting-paper-spot-hold").value = snapshot.settings.paperSpotHoldMinutes ?? 60;
+    $("setting-paper-futures-hold").value = snapshot.settings.paperFuturesHoldMinutes ?? 60;
     if (!dailyGoalDirty || resetGoal) {
       const target = snapshot.settings.dailyProfitTargetPct;
       if (Number.isFinite(target) && target > 0) dailyGoalTargetDraft = target;
@@ -213,6 +215,8 @@
           minTurnover: $("setting-turnover").valueAsNumber,
           maxSpreadPct: $("setting-spread").valueAsNumber,
           analysisSize: $("setting-pairs").valueAsNumber,
+          paperSpotHoldMinutes: $("setting-paper-spot-hold").valueAsNumber,
+          paperFuturesHoldMinutes: $("setting-paper-futures-hold").valueAsNumber,
           dailyProfitTargetPct: goalTarget,
           dailyGoalAction: goalAction
         }

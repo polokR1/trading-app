@@ -237,7 +237,8 @@ class FuturesPaper {
         && !next.positions.some(p => p.symbol === item.symbol));
       if (candidate) {
         const raw = analysis.candidates.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
-        opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time, candidate.side, raw?.instrument);
+        opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time, candidate.side, raw?.instrument,
+          this.scanSettings?.()?.paperFuturesHoldMinutes);
       }
     }
     if (changed || closed || opened) {

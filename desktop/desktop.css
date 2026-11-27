@@ -11,6 +11,7 @@ dialog h2 { margin: 0; }
 dialog h3 { margin: 22px 0 10px; }
 dialog label { color: #bccce0; font-size: .9rem; }
 dialog input, dialog select { margin-top: 5px; }
+#setting-hold { color: #a6b6c9; background: #151e2a; }
 dialog hr { border: 0; border-top: 1px solid #344760; margin: 24px 0; }
 dialog p, dialog li { line-height: 1.6; }
 dialog li + li { margin-top: 6px; }
@@ -115,8 +116,10 @@ fieldset:disabled { opacity: .65; }
 .exchange-selectors, .exchange-run-controls { display: flex; align-items: center; gap: 12px; }
 .exchange-selectors { flex-wrap: wrap; }
 .exchange-selectors label { color: #c3d0df; }
-.exchange-run-controls { justify-content: space-between; }
+.exchange-run-controls { align-items: flex-start; justify-content: space-between; }
 .exchange-state { min-width: 0; max-width: 48ch; overflow-wrap: anywhere; }
+.exchange-run-actions { min-width: 0; max-width: 54ch; }
+.exchange-start-note { border-left: 2px solid #927543; color: #f0d58f; padding-left: 10px; font-size: .9rem; overflow-wrap: anywhere; }
 .exchange-live-notice { background: #35212a; border-color: #a25364; color: #ffd4d4; }
 .exchange-help { border-top: 1px solid #344760; margin-top: 14px; padding-top: 12px; }
 .exchange-help summary { width: fit-content; cursor: pointer; color: #c5def0; }

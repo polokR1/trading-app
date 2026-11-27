@@ -68,8 +68,8 @@ function setup(t, { market = "spot", environment = "live-trading", patch = {} } 
   const create = () => { const book = new ExchangeBook(root, dependencies); books.push(book); return book; };
   const book = create();
   t.after(() => { for (const item of books) item.close(); rmSync(root, { recursive: true, force: true }); });
-  return { book, sent, profiles, create, bybit, now: () => now, step: async (book = books.at(-1)) => {
-    now += 60_000;
+  return { book, sent, profiles, create, bybit, now: () => now, step: async (book = books.at(-1), wait = 60_000) => {
+    now += wait;
     await book.tick();
     return book.snapshot();
   }, setPrice: value => { price = value; }, setUid: value => { uid = value; },
@@ -354,4 +354,27 @@ test("a small known Spot residue still allows a later signal without selling the
   assert.ok(Math.abs(flat.orders[0].dustQty - 0.0005) < 1e-12);
   for (let minute = 0; minute < 15 && f.sent.length === 2; minute++) await f.step();
   assert.equal(f.sent[2].side, "Buy");
+});
+
+test("Bybit holds a confirmed position until its pinned deadline across a config change and restart", async t => {
+  const f = setup(t, { environment: "demo-trading" });
+  assert.throws(() => f.book.configure({ ...config, maxHoldMinutes: 241 }), { code: "VALIDATION_ERROR" });
+  assert.equal(f.book.configure({ ...config, maxHoldMinutes: 120 }).config.maxHoldMinutes, 120);
+  f.book.start(true);
+  await f.book.tick();
+  const opening = f.now();
+  f.fill({ status: "Cancelled", qty: 3 });
+  f.setFunds({ spot: 3 });
+  await f.step();
+  f.book.close();
+  const restored = f.create();
+  assert.equal(restored.snapshot().position.holdDeadline, opening + 120 * 60_000);
+  restored.configure(config);
+  assert.equal(restored.snapshot().config.maxHoldMinutes, 60);
+  restored.start(true);
+  await f.step(restored, 59 * 60_000);
+  assert.equal(f.sent.length, 1);
+  await f.step(restored, 60 * 60_000);
+  assert.equal(f.sent.length, 2);
+  assert.equal(restored.snapshot().pending.reason, "time-limit");
 });

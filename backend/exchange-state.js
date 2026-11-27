@@ -3,6 +3,7 @@
 const { SYMBOL, UID, LINK, ORDER_ID, ORDER_SIDES, SEQUENCE, BAR_MS, fields, isPlain, number, nonnegative, positive,
   timestamp, dayAt, approxEqual, decimal, validConfig } = require("./exchange-order-policy");
 const { initialProtection, validProtection } = require("./exchange-protection");
+const { DEFAULT_HOLD_MINUTES, holdMinutes, validSavedHold } = require("./hold-duration");
 
 const TERMINAL = new Set(["Filled", "Cancelled", "Rejected", "PartiallyFilledCanceled", "Deactivated"]);
 const OUTSTANDING = new Set(["sending", "acknowledged", "unknown", "New", "PartiallyFilled", "Untriggered", "Triggered"]);
@@ -34,7 +35,7 @@ function validPending(order, market, statuses = OUTSTANDING) {
 function validPosition(position, market) {
   return isPlain(position) && matches(position.uid, UID) && matches(position.symbol, SYMBOL) && position.symbol === position.base + "USDT"
     && DIRECTION.includes(position.side) && (market === "futures" || position.side === "long")
-    && positive(position.qty) && positive(position.entryPrice) && positive(position.basis)
+    && positive(position.qty) && positive(position.entryPrice) && positive(position.basis) && validSavedHold(position)
     && decimal(position.priceStep) && positive(Number(position.priceStep))
     && number(position.entryFee) && nonnegative(position.balanceBefore) && timestamp(position.openedAt)
     && validProtection(position.protection, position.side) && position.protection.updatedAt >= position.openedAt
@@ -145,9 +146,11 @@ function settleOrder(state, remote, now) {
   if (order.kind === "open") {
     const qty = fill.qty - fill.baseFee;
     if (!positive(qty)) return null;
+    const maxHoldMinutes = holdMinutes(order.config);
     next.position = { uid: order.uid, symbol: order.symbol, base: order.base, side: order.direction, qty,
       entryPrice: summary.averagePrice, basis: fill.value, entryFee: fill.quoteFee, balanceBefore: order.balanceBefore,
       openedAt: fill.time, fundingDue: order.fundingDue, priceStep: order.priceStep, seq: fill.seq,
+      ...(maxHoldMinutes === DEFAULT_HOLD_MINUTES ? {} : { maxHoldMinutes }),
       protection: initialProtection(order.direction, summary.averagePrice, fill.time, order.config), exitReason: null };
     return next;
   }

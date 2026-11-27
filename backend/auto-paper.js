@@ -322,7 +322,8 @@ class AutoPaper {
     if (!closed && !next.halt && !dailyPaused && analysis && (next.lastEntryBar === null || next.lastEntryBar < analysis.bar)) {
       const candidate = rankCandidates(analysis, market, this.now())
         .find(item => item.eligible && !next.positions.some(position => position.symbol === item.symbol));
-      if (candidate) opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time);
+      if (candidate) opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time,
+        this.scanSettings?.()?.paperSpotHoldMinutes);
     }
     if (changed || closed || opened) this.commit(next, next.halt ? "risk-limit" : dailyPaused ? "daily-goal"
       : closed ? "sell" : opened ? "buy" : "valuation-peak");

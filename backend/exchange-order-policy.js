@@ -1,5 +1,7 @@
 "use strict";
 
+const { validSavedHold } = require("./hold-duration");
+
 const SCALE = 10n ** 18n;
 const BPS = 10_000n;
 const DECIMAL = /^(?:0|[1-9]\d{0,17})(?:\.\d{1,18})?$/;
@@ -12,7 +14,6 @@ const DAY_MS = 86_400_000;
 const BAR_MS = 900_000;
 const MAX_QUOTE_AGE = 15_000;
 const QUOTE_FUTURE_TOLERANCE = 2_000;
-const POSITION_TTL = 3_600_000;
 const FUNDING_BUFFER = 300_000;
 const EXCHANGE_PROFILES = Object.freeze(["demo-trading", "live-trading"]);
 const EXCHANGE_MARKETS = Object.freeze(["spot", "futures"]);
@@ -37,7 +38,9 @@ const decimal = value => typeof value === "string" && DECIMAL.test(value);
 function validConfig(config) {
   const ranges = { orderLimit: [0.01, 1e6], exposureLimit: [0.01, 1e6], dailyLossLimit: [0.01, 1e6],
     slippageBps: [0, 100], stopLossPct: [0.1, 20], trailActivationPct: [0.1, 50], trailDistancePct: [0.1, 20] };
-  return fields(config, Object.keys(ranges)) && Object.entries(ranges).every(([key, [min, max]]) => {
+  const keys = Object.keys(ranges);
+  if (config && Object.hasOwn(config, "maxHoldMinutes")) keys.push("maxHoldMinutes");
+  return fields(config, keys) && validSavedHold(config) && Object.entries(ranges).every(([key, [min, max]]) => {
     const step = key === "slippageBps" ? 1 : 100;
     const value = config[key];
     return number(value) && value >= min && value <= max && value === Math.round(value * step) / step;
@@ -120,6 +123,6 @@ function entryCapacity(market, config, freeQuote, realized, direction) {
     (config.dailyLossLimit + Math.min(0, realized)) / worstMove);
 }
 
-module.exports = { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, LINK, ORDER_ID, ORDER_SIDES, SEQUENCE, BAR_MS, POSITION_TTL,
+module.exports = { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, LINK, ORDER_ID, ORDER_SIDES, SEQUENCE, BAR_MS,
   FUNDING_BUFFER, COST_BUFFER, MAX_QUOTE_AGE, fields, isPlain, number, nonnegative, positive, timestamp, dayAt,
   approxEqual, liveQuote, decimal, validConfig, buildTicket, spotBelowMinimum, entryCapacity };

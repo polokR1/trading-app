@@ -3,12 +3,13 @@
 const { randomBytes } = require("node:crypto");
 const { Store } = require("./store");
 const { ExchangeScanner } = require("./exchange-scan");
-const { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, ORDER_ID, BAR_MS, POSITION_TTL, FUNDING_BUFFER,
+const { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, ORDER_ID, BAR_MS, FUNDING_BUFFER,
   COST_BUFFER, MAX_QUOTE_AGE, fields, number, nonnegative, positive, timestamp, approxEqual, liveQuote,
   validConfig, buildTicket, spotBelowMinimum, entryCapacity } = require("./exchange-order-policy");
 const { TERMINAL, OUTSTANDING, initialState, validateState, expectedSide, dayAt, dayKey, addDay, settleOrder, retainSpotDust,
   settleFunding } = require("./exchange-state");
 const { advanceProtection, stopTriggered, protectionView } = require("./exchange-protection");
+const { DEFAULT_HOLD_MINUTES, holdMinutes, holdDeadline } = require("./hold-duration");
 
 const POLL_MS = 5_000;
 const SCAN_MS = 60_000;
@@ -159,9 +160,11 @@ class ExchangeBook {
     const mark = this.mark;
     const viewPosition = position ? { symbol: position.symbol, side: position.side, qty: position.qty,
       ...protectionView(position),
+      maxHoldMinutes: holdMinutes(position), holdDeadline: holdDeadline(position),
       entryPrice: position.entryPrice, openedAt: position.openedAt, unrealizedPnl: liveQuote(mark, position.symbol, this.now())
         ? unrealized(position, mark, this.market) : null } : null;
-    return structuredClone({ environment: this.environment, market: this.market, config,
+    return structuredClone({ environment: this.environment, market: this.market,
+      config: config ? { maxHoldMinutes: DEFAULT_HOLD_MINUTES, ...config } : null,
       running: this.running, closing: this.closeRequested, status: this.status, reasonCode: this.reasonCode, message: STATUS_TEXT[this.reasonCode],
       account: this.account, position: viewPosition, pending: orderView(pending), orders: orders.slice(0, 100).map(orderView),
       netToday: net, day: new Date(dayAt(this.now())).toISOString().slice(0, 10), dayLocked: locked,
@@ -171,7 +174,9 @@ class ExchangeBook {
   configure(config) {
     if (!validConfig(config)) throw commandError("Sprawdź wartości limitów i minimalny krok ustawień.");
     if (this.running || this.closeRequested) throw commandError("Zatrzymaj automat przed zmianą limitów.");
-    this.commit({ ...this.state, config: { ...config } }, "exchange-config");
+    const nextConfig = { ...config };
+    if (nextConfig.maxHoldMinutes === DEFAULT_HOLD_MINUTES) delete nextConfig.maxHoldMinutes;
+    this.commit({ ...this.state, config: nextConfig }, "exchange-config");
     return this.snapshot();
   }
 
@@ -401,7 +406,7 @@ class ExchangeBook {
       else if (exposure > config.exposureLimit) reason = "exposure";
       else if (stopTriggered(protection, side, quote)) reason = protection.trailActive ? "trailing-stop" : "stop-loss";
       else if (fundingDue !== null && this.now() >= fundingDue - FUNDING_BUFFER) reason = "funding";
-      else if (!protection.trailActive && this.now() >= position.openedAt + POSITION_TTL) reason = "time-limit";
+      else if (!protection.trailActive && this.now() >= holdDeadline(position)) reason = "time-limit";
       if (reason) {
         position = { ...position, exitReason: reason };
         this.commit({ ...this.state, position }, "exchange-protective-exit");

@@ -68,7 +68,7 @@ if (!process.versions.electron) {
     assert.equal(result.ok, true, JSON.stringify(result));
     return result.snapshot;
   }
-  async function exerciseExchangePanel(window) {
+  async function exerciseExchangePanel(window, markKeyPresent) {
     await page(window, "document.getElementById('exchange-auto-tab').click()");
     await until(window, "!document.getElementById('exchange-config-fields').disabled", "Bybit settings ready");
     assert.equal(await page(window, "document.getElementById('exchange-environment').value"), "demo-trading");
@@ -84,7 +84,7 @@ if (!process.versions.electron) {
     await until(window, "!document.getElementById('exchange-config-fields').disabled", "Live Futures settings ready");
     assert.equal(await page(window, "document.getElementById('exchange-live-notice').hidden"), false);
     const fields = { "order-limit": "30", "exposure-limit": "35", "daily-loss-limit": "2",
-      slippage: "15", "stop-loss": "2", "trail-activation": "4", "trail-distance": "1" };
+      slippage: "15", "stop-loss": "2", "trail-activation": "4", "trail-distance": "1", "max-hold": "135" };
     await page(window, `{
       for (const [key, value] of Object.entries(${JSON.stringify(fields)})) {
         const field = document.getElementById('exchange-' + key);
@@ -93,22 +93,53 @@ if (!process.versions.electron) {
       }
       document.getElementById('exchange-config-form').requestSubmit();
     }`);
-    await until(window, "!document.getElementById('exchange-start').disabled", "saved Live limits enable review");
+    await until(window, "window.poloqp.exchangeSnapshot('live-trading','futures').then(r => r.snapshot?.config?.maxHoldMinutes === 135)",
+      "saved Live Futures durations");
+    assert.equal(await page(window, "document.getElementById('exchange-start').disabled"), true);
+    await until(window, "document.getElementById('exchange-start-note')?.textContent.includes('Dodaj klucz handlowy Live')", "missing trading key explained");
+    markKeyPresent();
+    await page(window, `{
+      const field = document.getElementById('exchange-environment');
+      for (const value of ['demo-trading', 'live-trading']) {
+        field.value = value;
+        field.dispatchEvent(new Event('change'));
+      }
+    }`);
+    await until(window, "!document.getElementById('exchange-start').disabled", "saved limits and trading key enable review");
     const live = await exchangeSnapshot(window, "live-trading", "futures");
     assert.equal(live.config.orderLimit, 30);
     assert.equal(live.config.dailyLossLimit, 2);
     assert.equal(live.config.trailActivationPct, 4);
     assert.equal(live.config.trailDistancePct, 1);
+    assert.equal(live.config.maxHoldMinutes, 135);
     assert.equal((await exchangeSnapshot(window, "demo-trading", "futures")).config, null);
     assert.equal((await exchangeSnapshot(window, "live-trading", "spot")).config, null);
     await page(window, "document.getElementById('exchange-start').click()");
     await until(window, "document.getElementById('exchange-confirmation').open", "Live confirmation shown");
     assert.match(await page(window, "document.getElementById('exchange-confirm-order').textContent"), /30/);
+    assert.match(await page(window, "document.getElementById('exchange-confirm-hold').textContent"), /135/);
     await page(window, "document.getElementById('exchange-confirm-back').click()");
     assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).running, false);
     const blocked = await page(window, "window.poloqp.exchangeStart('live-trading', 'futures', false)");
     assert.equal(blocked.error.code, "VALIDATION_ERROR");
     await capture(window, "desktop-exchange-live-smoke.png");
+  }
+  async function exercisePaperHoldSettings(window) {
+    await page(window, "document.getElementById('open-settings').click()");
+    await until(window, "!document.getElementById('setting-paper-spot-hold').disabled", "Paper hold settings open");
+    await page(window, `{
+      for (const [id, value] of [['setting-paper-spot-hold', '90'], ['setting-paper-futures-hold', '120']]) {
+        const field = document.getElementById(id);
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      document.getElementById('application-settings-form').requestSubmit();
+    }`);
+    await until(window, "window.poloqp.appSettings().then(r => r.snapshot?.settings.paperFuturesHoldMinutes === 120)", "Paper hold settings saved");
+    const { snapshot: app } = await page(window, "window.poloqp.appSettings()");
+    assert.equal(app.settings.paperSpotHoldMinutes, 90);
+    assert.equal(app.settings.maxHoldMinutes, 60);
+    await page(window, "document.getElementById('close-settings').click()");
   }
   async function until(window, condition, label, timeout = 4000) {
     const deadline = Date.now() + timeout;
@@ -268,17 +299,19 @@ if (!process.versions.electron) {
     }
     assert.equal((await snapshot(window, "bybit-demo")).demo.status, "idle");
     const command = runtime.client.command;
+    let hasLiveTradingKey = false;
     runtime.client.command = function (request) {
       if (request.type === "exchangeConnection") {
-        // The Windows credential vault is shared across profiles. Simulate presence in this test.
+        // The Windows credential vault is shared across profiles. Simulate key status here.
         assert.equal(request.action, "status");
-        return Promise.resolve({ ok: true, snapshot: { configured: true } });
+        return Promise.resolve({ ok: true, snapshot: { configured: request.environment !== "live-trading" || hasLiveTradingKey } });
       }
       assert.ok(request.type !== "exchangeStart" || request.confirmed === false);
       return command.call(this, request);
     };
-    try { await exerciseExchangePanel(window); }
+    try { await exerciseExchangePanel(window, () => { hasLiveTradingKey = true; }); }
     finally { runtime.client.command = command; }
+    await exercisePaperHoldSettings(window);
     const liveRead = await page(window, `window.poloqp.refreshDemo('live')`);
     assert.equal(liveRead.error.code, "ENVIRONMENT_BLOCKED");
     const invalid = await page(window, `window.poloqp.configure('paper','spot',{size:NaN})`);
@@ -380,7 +413,11 @@ if (!process.versions.electron) {
     assert.equal((await snapshot(stopped)).running.spot, false);
     const exchangeAfterRestart = await exchangeSnapshot(stopped, "live-trading", "futures");
     assert.equal(exchangeAfterRestart.config.orderLimit, 30);
+    assert.equal(exchangeAfterRestart.config.maxHoldMinutes, 135);
     assert.equal(exchangeAfterRestart.running, false);
+    const { snapshot: settingsAfterRestart } = await page(stopped, "window.poloqp.appSettings()");
+    assert.equal(settingsAfterRestart.settings.paperSpotHoldMinutes, 90);
+    assert.equal(settingsAfterRestart.settings.paperFuturesHoldMinutes, 120);
     await page(stopped, "document.getElementById('paper-tab').click()");
     runtime.client.child.kill();
     await once(runtime.client.child, "exit");

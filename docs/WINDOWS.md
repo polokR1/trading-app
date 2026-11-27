@@ -1,8 +1,8 @@
-# PoloqP Trading AI na Windows · 0.10.0
+# PoloqP Trading AI na Windows · 0.10.1
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.10.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. Instalator ma status `NotSigned`.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.10.1.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. Instalator ma status `NotSigned`.
 
 Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają ze wspólnego katalogu danych aplikacji opisanego niżej.
 
@@ -62,7 +62,7 @@ Zmiana zakładki nie przełącza działającego procesu Paper na rachunek giełd
 
 ## Ustawienia, wykres i pomoc
 
-Przycisk **Ustawienia** pozwala zapisać język polski lub angielski, minimalny obrót, maksymalny spread i liczbę analizowanych par. Parametry skanowania zmieniaj po wstrzymaniu automatu. Język można zmieniać podczas pracy. Parametry stop loss, take profit i czasu pozycji pokazują reguły obecnego modelu. Są stałe w tej wersji.
+Przycisk **Ustawienia** pozwala zapisać język, filtry skanowania i maksymalny czas nowych pozycji Spot Paper oraz Futures Paper. Parametry skanowania zmieniaj po wstrzymaniu automatów. Czasy Paper można zapisać podczas pracy. Każda otwarta pozycja zachowuje termin zapisany przy wejściu. Model ocenia sygnały w horyzoncie 60 minut, a wyjścia ochronne Paper korzystają ze swoich progów.
 
 Wykres Auto Paper przedstawia ostatnie 96 zamkniętych świec 15-minutowych wybranej pary. Aktualizuje się co około minutę, gdy zakładka jest widoczna. Najedź myszą na wykres, aby odczytać czas i cenę zamknięcia. Przycisk odświeżenia umożliwia ponowienie błędnego odczytu.
 

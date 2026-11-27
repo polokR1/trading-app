@@ -365,10 +365,13 @@
             <p id="exchange-status" class="connection-state" data-status="loading">Oczekiwanie na stan automatu</p>
             <p id="exchange-message" class="muted hint" hidden></p>
           </div>
-          <div class="actions">
-            <button id="exchange-refresh" type="button" disabled>Odśwież stan giełdy</button>
-            <button id="exchange-start" type="button" class="primary" data-i18n-skip disabled>Uruchom automat</button>
-            <button id="exchange-stop" type="button" class="danger" disabled>Zatrzymaj</button>
+          <div class="exchange-run-actions">
+            <div class="actions">
+              <button id="exchange-refresh" type="button" disabled>Odśwież stan giełdy</button>
+              <button id="exchange-start" type="button" class="primary" aria-describedby="exchange-start-note" data-i18n-skip disabled>Uruchom automat</button>
+              <button id="exchange-stop" type="button" class="danger" disabled>Zatrzymaj</button>
+            </div>
+            <p id="exchange-start-note" class="exchange-start-note hint" role="status" data-i18n-skip hidden></p>
           </div>
         </div>
         <p id="exchange-operation" class="action-status" role="status" aria-live="polite" data-i18n-skip hidden></p>
@@ -377,7 +380,7 @@
         <details class="exchange-help">
           <summary>Zasady działania i zatrzymania</summary>
           <p id="exchange-market-note" class="muted hint" data-i18n-skip></p>
-          <p class="muted hint">Automat prowadzi jedną pozycję na rynek i środowisko. Przed aktywacją stopu kroczącego zamknięcie może wyzwolić stop loss lub upływ 60 minut od otwarcia. Limit straty, ekspozycja i finansowanie kontraktów mogą niezależnie wyzwolić próbę zamknięcia.</p>
+          <p class="muted hint">Automat prowadzi jedną pozycję na rynek i środowisko. Przed aktywacją stopu kroczącego próbę zamknięcia może wyzwolić stop loss lub upływ limitu czasu zapisanego przy otwarciu. Dzienny limit straty, ekspozycja i finansowanie kontraktów mogą niezależnie wyzwolić próbę zamknięcia.</p>
           <p class="muted hint">Próg aktywacji odnosi się do zmiany ceny względem średniej ceny wejścia przed prowizjami. Automat śledzi ofertę kupna dla long i ofertę sprzedaży dla short. Po dotknięciu progu przesuwa stop według zapisanego odstępu od najlepszej zaobserwowanej ceny, poniżej dla long i powyżej dla short. Stop przesuwa się tylko w korzystnym kierunku. Obejmuje poziom celu po dalszym ruchu ceny, gdy możliwe jest zachowanie odstępu.</p>
           <p class="muted hint">Stop monitoruje uruchomiona aplikacja, także po zmianie rynku lub schowaniu okna do zasobnika. Luka cenowa, brak połączenia lub częściowe wykonanie mogą pozostawić pozycję otwartą albo zmienić cenę zamknięcia. Aby przerwać pracę, wybierz Zatrzymaj dla danego rynku albo Zakończ aplikację i silnik z menu ikony w zasobniku. Po ponownym otwarciu aplikacji uruchom automat ręcznie.</p>
         </details>
@@ -400,6 +403,7 @@
                 <label>Stop loss (%)<input id="exchange-stop-loss" type="number" min="0.10" max="20" step="0.01" required></label>
                 <label>Próg uruchomienia stopu kroczącego (%)<input id="exchange-trail-activation" type="number" min="0.10" max="50" step="0.01" required></label>
                 <label>Odstęp stopu kroczącego (%)<input id="exchange-trail-distance" type="number" min="0.10" max="20" step="0.01" required></label>
+                <label>Limit czasu przed aktywacją stopu (min)<input id="exchange-max-hold" type="number" min="60" max="240" step="15" value="60" required></label>
               </div>
               <div class="actions save-actions"><button id="exchange-config-save" type="submit" class="primary" disabled>Zapisz limity</button></div>
             </fieldset>
@@ -407,6 +411,7 @@
           <p class="muted footnote">Limity zapisują się osobno dla każdego środowiska i rynku. Limit zlecenia może wynosić najwyżej tyle, co limit ekspozycji. 1 bps to 0,01%.</p>
           <p class="muted footnote">Dzienny limit straty uwzględnia wynik netto automatu w dniu UTC i szacowaną stratę otwartej pozycji. Zmiana ceny lub częściowe wykonanie mogą zwiększyć stratę ponad ustawiony próg.</p>
           <p class="muted footnote">Otwarta pozycja korzysta z procentów stopu zapisanych przy jej otwarciu.</p>
+          <p class="muted footnote">Limit czasu dotyczy nowych pozycji przed aktywacją stopu kroczącego. Pozostałe limity, poślizg i zasady finansowania działają niezależnie.</p>
         </section>
 
         <section class="panel exchange-card" aria-labelledby="exchange-account-heading">
@@ -414,7 +419,7 @@
           <p id="exchange-key-status" class="connection-state exchange-key-status" role="status" data-i18n-skip></p>
           <p class="muted hint">Dodaj klucz API z uprawnieniami handlu dla wybranego rynku w oknie Windows. Demo i Live używają osobnych wpisów w Menedżerze poświadczeń.</p>
           <p id="exchange-key-scope" class="muted footnote" data-i18n-skip></p>
-          <div class="actions connection-actions"><button id="exchange-key-save" type="button" disabled>Dodaj lub zmień API</button><button id="exchange-key-remove" type="button" disabled>Usuń zapisane API</button></div>
+          <div class="actions connection-actions"><button id="exchange-key-save" type="button" disabled>Dodaj lub zmień API do handlu</button><button id="exchange-key-remove" type="button" disabled>Usuń zapisane API</button></div>
           <dl class="data-pairs">
             <div><dt>Stan połączenia</dt><dd id="exchange-account-status" data-i18n-skip>—</dd></div>
             <div><dt>Ostatni odczyt konta</dt><dd><time id="exchange-account-time" data-i18n-skip>—</time></dd></div>
@@ -453,6 +458,8 @@
             <div><dt>Stop kroczący</dt><dd id="exchange-position-trailing" data-i18n-skip>—</dd></div>
             <div><dt>Ochrona celu</dt><dd id="exchange-position-goal-state" data-i18n-skip>—</dd></div>
             <div><dt>Ustawienia przy otwarciu</dt><dd id="exchange-position-policy" data-i18n-skip>—</dd></div>
+            <div><dt>Limit czasu tej pozycji</dt><dd id="exchange-position-max-hold" data-i18n-skip>—</dd></div>
+            <div><dt>Pierwotny termin limitu czasu</dt><dd><time id="exchange-position-deadline" data-i18n-skip>—</time><span id="exchange-position-hold-state" class="muted" data-i18n-skip hidden></span></dd></div>
           </dl>
           <p id="exchange-position-exit" class="muted hint" data-i18n-skip hidden></p>
           <button id="exchange-close" class="danger" type="button" disabled>Zamknij pozycję automatu</button>
@@ -485,15 +492,21 @@
         <fieldset id="application-settings-fields" disabled>
           <label for="app-language">Język / Language</label><select id="app-language"><option value="pl">Polski</option><option value="en">English</option></select>
           <h3>Skanowanie rynku Auto Paper</h3>
-          <p class="muted hint">Filtry obowiązują w następnych analizach. Stop loss, take profit i czas pozycji są stałymi parametrami obecnego modelu.</p>
+          <p class="muted hint">Filtry obowiązują w następnych analizach. Pola modelu pokazują parametry używane do oceny sygnałów.</p>
           <div class="fields">
             <label>Minimalny obrót 24 h (USDT)<input id="setting-turnover" type="number" min="100000" max="10000000000" step="100000" required></label>
             <label>Maksymalny spread (%)<input id="setting-spread" type="number" min="0.01" max="1" step="0.01" required></label>
             <label>Liczba analizowanych par<input id="setting-pairs" type="number" min="1" max="24" step="1" required></label>
             <label>Stop loss modelu (%)<input id="setting-stop" type="number" disabled></label>
             <label>Take profit modelu (%)<input id="setting-take" type="number" disabled></label>
-            <label>Czas pozycji modelu (min)<input id="setting-hold" type="number" disabled></label>
+            <label>Horyzont modelu (min)<input id="setting-hold" type="number" value="60" readonly></label>
           </div>
+          <h3>Czas pozycji Paper</h3>
+          <div class="fields">
+            <label>Auto Paper Spot (min)<input id="setting-paper-spot-hold" type="number" min="60" max="240" step="15" value="60" required></label>
+            <label>Auto Futures Paper (min)<input id="setting-paper-futures-hold" type="number" min="60" max="240" step="15" value="60" required></label>
+          </div>
+          <p class="muted hint">Zapisany limit czasu obowiązuje przy nowych pozycjach w wybranym trybie Paper. Model prognozuje ruch w horyzoncie 60 minut.</p>
           <fieldset id="daily-goal-settings" disabled>
             <legend class="visually-hidden">Dzienny cel zysku Auto Paper</legend>
             <label class="toggle"><input id="setting-daily-goal-enabled" type="checkbox"><span>Dzienny cel zysku Auto Paper</span></label>
@@ -508,13 +521,13 @@
         </fieldset>
       </form>
       <hr>
-      <h3>Połączenie z Bybit Global Unified</h3>
+      <h3>Podgląd konta Bybit Global Unified</h3>
       <p class="muted hint">Dodaj klucz API i sekret w bezpiecznym oknie Windows. Podgląd konta obsługuje klucze tylko do odczytu oraz klucze z uprawnieniem handlu. Klucz zapisuje się w Menedżerze poświadczeń Windows.</p>
       <label for="connection-environment">Środowisko API</label><select id="connection-environment"><option value="bybit-demo">Bybit Global Demo</option><option value="live">Bybit Global Live · rzeczywisty rachunek</option></select>
       <p id="connection-status" class="connection-state" role="status">Sprawdzanie konfiguracji…</p>
       <div class="actions connection-actions"><button id="connection-save" type="button">Dodaj lub zmień API</button><button id="connection-remove" type="button">Usuń zapisane API</button><button id="connection-test" class="primary" type="button">Sprawdź połączenie</button></div>
       <p id="connection-feedback" class="muted hint" role="status"></p>
-      <p class="muted footnote">Integracja obsługuje rachunek Bybit Global Unified. Demo i Live mają oddzielne klucze. Wybór Live umożliwia odczyt rzeczywistego portfela i pozycji. Przyciski Auto Paper sterują osobnym portfelem symulacji.</p>
+      <p class="muted footnote">Tu zapisujesz klucz do podglądu portfela i pozycji. Klucz handlowy zapiszesz osobno w sekcji Automat Bybit → Konto automatu.</p>
     </dialog>
     <dialog id="application-help" aria-labelledby="application-help-heading">
       <div class="panel-head"><h2 id="application-help-heading">Pomoc i pierwsze kroki</h2><button id="close-help" type="button" aria-label="Zamknij pomoc">Zamknij</button></div>
@@ -558,6 +571,7 @@
         <div><dt>Limit zlecenia (USDT)</dt><dd id="exchange-confirm-order" data-i18n-skip>—</dd></div>
         <div><dt>Limit ekspozycji (USDT)</dt><dd id="exchange-confirm-exposure" data-i18n-skip>—</dd></div>
         <div><dt>Dzienny limit straty (USDT)</dt><dd id="exchange-confirm-daily-loss" data-i18n-skip>—</dd></div>
+        <div><dt>Limit czasu przed aktywacją stopu (min)</dt><dd id="exchange-confirm-hold" data-i18n-skip>—</dd></div>
       </dl>
       <p id="exchange-confirm-position" data-i18n-skip hidden></p>
       <p id="exchange-confirm-policy" class="muted" data-i18n-skip hidden></p>

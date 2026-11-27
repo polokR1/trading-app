@@ -2,7 +2,8 @@
 
 const { FEE, PRICE_BUFFER } = require("./auto-scan");
 const { USDT_SYMBOL } = require("./bybit");
-const { HOLD_MS, STOP_PCT, TAKE_PCT } = require("./auto-model");
+const { STOP_PCT, TAKE_PCT } = require("./auto-model");
+const { DEFAULT_HOLD_MINUTES, validHoldMinutes, validSavedHold, holdDeadline } = require("./hold-duration");
 
 const ENVIRONMENT = "paper-auto";
 const STARTING_CASH = 10_000;
@@ -41,7 +42,9 @@ const symbol = value => typeof value === "string" && USDT_SYMBOL.test(value);
 const near = (left, right) => Math.abs(left - right) <= 1e-7 * Math.max(1, Math.abs(left), Math.abs(right));
 
 function validPosition(item) {
-  return shape(item, ["symbol", "qty", "entry", "stop", "take", "openedAt"])
+  const keys = ["symbol", "qty", "entry", "stop", "take", "openedAt"];
+  if (item && Object.hasOwn(item, "maxHoldMinutes")) keys.push("maxHoldMinutes");
+  return shape(item, keys) && validSavedHold(item)
     && symbol(item.symbol) && [item.qty, item.entry, item.stop, item.take].every(positive)
     && item.stop < item.entry && item.entry < item.take && timestamp(item.openedAt);
 }
@@ -113,9 +116,9 @@ function figures(state, tickers) {
   return { positions, exposure, equity, drawdownPct };
 }
 
-function openPosition(state, ticker, snapshot, bar, time) {
+function openPosition(state, ticker, snapshot, bar, time, maxHoldMinutes = DEFAULT_HOLD_MINUTES) {
   const limit = LIMITS[state.risk];
-  if (snapshot.equity === null || state.positions.length >= limit.maxPositions) return false;
+  if (!validHoldMinutes(maxHoldMinutes) || snapshot.equity === null || state.positions.length >= limit.maxPositions) return false;
   const entry = ticker.ask;
   const stop = entry * (1 - STOP_PCT);
   const entryUnitCost = entry * (1 + FEE);
@@ -134,6 +137,7 @@ function openPosition(state, ticker, snapshot, bar, time) {
     capacity / (entryUnitCost + exposureLimit * immediateLoss));
   if (!positive(qty) || qty * entry < MIN_NOTIONAL) return false;
   const position = { symbol: ticker.symbol, qty, entry, stop, take: entry * (1 + TAKE_PCT), openedAt: time };
+  if (maxHoldMinutes !== DEFAULT_HOLD_MINUTES) position.maxHoldMinutes = maxHoldMinutes;
   const paid = costBasis(position);
   if (paid > state.cash) return false;
   state.cash -= paid;
@@ -154,7 +158,7 @@ function closePositions(state, tickers, time, forcedReason = null) {
     else if (forcedReason === EXIT_REASONS.dailyGoal) reason = forcedReason;
     else if (exit <= position.stop) reason = EXIT_REASONS.stop;
     else if (exit >= position.take) reason = EXIT_REASONS.take;
-    else if (time - position.openedAt >= HOLD_MS) reason = EXIT_REASONS.time;
+    else if (time >= holdDeadline(position)) reason = EXIT_REASONS.time;
     if (!reason) return true;
     const proceeds = netSale(position, exit);
     const fees = position.qty * (position.entry + exit) * FEE;

@@ -11,7 +11,7 @@ W zakładce **Auto Futures Paper** wybierz poziom ryzyka i kliknij **Uruchom aut
 
 ## Jak liczony jest wynik
 
-Symulacja rezerwuje depozyt izolowany przy dźwigni **1×**. Long otwiera po cenie ask i zamyka po bid. Short otwiera po bid i zamyka po ask. Zmiana ceny jest przemnażana przez liczbę jednostek oraz znak kierunku. Opłata modelu wynosi 0,06% nominału osobno przy wejściu i wyjściu. Stop loss wynosi 2%, take profit 4%, a maksymalny planowany czas pozycji jedną godzinę. Wyjścia ochronne używają dostępnej świeżej ceny, więc luka może spowodować wynik inny od poziomu stopu.
+Symulacja rezerwuje depozyt izolowany przy dźwigni **1×**. Long otwiera po cenie ask i zamyka po bid. Short otwiera po bid i zamyka po ask. Zmiana ceny jest przemnażana przez liczbę jednostek oraz znak kierunku. Opłata modelu wynosi 0,06% nominału osobno przy wejściu i wyjściu. Stop loss wynosi 2%, take profit 4%, a domyślny czas to 60 minut. W **Ustawieniach** można wydłużyć nowe pozycje Futures Paper do 240 minut w krokach po 15 minut. Model ocenia sygnały w horyzoncie godziny. Wyjścia ochronne używają dostępnej świeżej ceny, więc luka może spowodować wynik inny od poziomu stopu.
 
 Funding używa potwierdzonych publicznych stawek. Kwota to stawka przemnożona przez wartość pozycji przy wejściu. Przy dodatniej stawce long płaci, a short otrzymuje kwotę. Przy ujemnej stawce kierunki są odwrotne. Aplikacja zapisuje czas ostatniego potwierdzonego rozliczenia. Przy opóźnionej stawce okres pozostaje niepełny, a środki po wyjściu mogą czekać w rezerwie. Gdy luka w danych przekroczy siedem dni, wersja 0.9.0 zgłasza niepełną wycenę i blokuje nowe wejścia. [Historia fundingu Bybit](https://bybit-exchange.github.io/docs/v5/market/history-fund-rate)
 
