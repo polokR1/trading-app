@@ -11,7 +11,6 @@ dialog h2 { margin: 0; }
 dialog h3 { margin: 22px 0 10px; }
 dialog label { color: #bccce0; font-size: .9rem; }
 dialog input, dialog select { margin-top: 5px; }
-#setting-hold { color: #a6b6c9; background: #151e2a; }
 dialog hr { border: 0; border-top: 1px solid #344760; margin: 24px 0; }
 dialog p, dialog li { line-height: 1.6; }
 dialog li + li { margin-top: 6px; }
@@ -102,6 +101,18 @@ fieldset:disabled { opacity: .65; }
 .daily-goal-card progress { display: block; width: 100%; height: 14px; accent-color: #75ebbb; }
 .daily-goal-card .panel-head > .muted { font-size: .9rem; }
 #daily-goal-settings { border-top: 1px solid #344760; margin-top: 20px; padding-top: 6px; }
+.model-settings .model-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#exchange-model-settings .model-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fields.model-fields > label { grid-template-rows: auto auto 1fr; }
+.model-fields small, .model-rules small { line-height: 1.45; }
+.model-rules { grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid #344760; padding-top: 12px; margin-bottom: 0; }
+.model-rules dd { margin-bottom: 4px; }
+.model-suggestions { border: 1px solid #344760; border-radius: 8px; padding: 12px; margin-top: 12px; }
+.model-suggestions h4 { margin: 0; }
+.model-suggestions ul { display: grid; gap: 8px; list-style: none; padding-left: 0; }
+.model-suggestions .toggle { align-items: flex-start; margin: 0; }
+.model-suggestions small { display: block; }
+.model-settings .action-status[data-kind="waiting"] { color: #f0d58f; }
 .auto-section table { font-variant-numeric: tabular-nums; }
 .auto-section td:last-child { white-space: normal; min-width: 10ch; }
 .auto-history { max-height: 340px; }
@@ -111,7 +122,6 @@ fieldset:disabled { opacity: .65; }
 .auto-news li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid #283548; overflow-wrap: anywhere; }
 .exchange-card { min-width: 0; margin-bottom: 12px; }
 .exchange-card h3 { margin: 0; font-size: 1.08rem; }
-#exchange-config-fields .fields > label { grid-template-rows: 1fr auto; }
 .exchange-head, .exchange-run-controls { flex-wrap: wrap; }
 .exchange-selectors, .exchange-run-controls { display: flex; align-items: center; gap: 12px; }
 .exchange-selectors { flex-wrap: wrap; }
@@ -138,6 +148,7 @@ fieldset:disabled { opacity: .65; }
 footer p { margin-bottom: 0; }
 @media (max-width: 960px) {
   .mode-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .model-settings .model-fields, #exchange-model-settings .model-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .toolbar { align-items: flex-start; flex-wrap: wrap; }
   .market-controls { justify-content: flex-start; }
   .safety-panel { align-items: flex-start; flex-wrap: wrap; }
@@ -154,6 +165,7 @@ footer p { margin-bottom: 0; }
   .mode-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 420px) {
+  .model-settings .model-fields, #exchange-model-settings .model-fields, .model-rules { grid-template-columns: minmax(0, 1fr); }
   .panel-head { flex-wrap: wrap; }
   .market-controls { align-items: flex-start; }
   .quote-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }

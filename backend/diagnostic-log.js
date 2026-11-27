@@ -52,7 +52,7 @@ const OPERATIONS = new Set(["autoStart", "autoStop", "autoConfigure", "autoFutur
   "updateSettings", "restart", "shutdown", "quote", "scan", "commit", "funding", "initialize", "tick",
   "futuresAutoStart", "futuresAutoStop", "futuresAutoConfigure", "run", "open", "close", "step", "kill", "arm",
   "saveAppSettings", "manageConnection", "demoOrderConnection", "demoPlaceOrder", "demoCancelOrder", "demoResolveUnknown",
-  "refreshAccount", "refreshDemo", "demoRefreshOrders", "exchangeConfigure", "exchangeStart", "exchangeStop",
+  "refreshAccount", "refreshDemo", "demoRefreshOrders", "saveModelSettings", "exchangeConfigure", "exchangeStart", "exchangeStop",
   "exchangeRefresh", "exchangeClose", "exchangeConnection", "exchangeSettle"]);
 const ENUMS = {
   environment: new Set(["paper-auto", "paper-futures", "paper", "paper-market", "bybit-demo", "live", "demo-trading", "live-trading"]),

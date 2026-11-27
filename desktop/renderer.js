@@ -614,6 +614,10 @@
     $("auto-panel").hidden = !auto;
     window.poloqpFutures?.update(activeEnvironment, snapshot, engineStatus);
     window.poloqpExchange?.update(exchange, engineStatus);
+    window.poloqpModelSettings?.update("paper-spot-model", auto
+      ? { environment: autoBook, market: "spot", ready: ready(), running: snapshot?.running } : null);
+    window.poloqpModelSettings?.update("paper-futures-model", activeEnvironment === futuresBook
+      ? { environment: futuresBook, market: "futures", ready: ready(), running: snapshot?.running } : null);
     if (activeEnvironment === futuresBook || exchange) { ui?.update(activeEnvironment, snapshot, engineStatus); return; }
     if (auto) {
       renderAuto(snapshot);

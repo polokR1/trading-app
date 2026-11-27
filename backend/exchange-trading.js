@@ -106,7 +106,7 @@ class ExchangeBook {
   constructor(root, { environment, market, bybit, now, monotonicNow, scanner, scanSettings, readCredentials, log = () => {} }) {
     if (!EXCHANGE_PROFILES.includes(environment) || !EXCHANGE_MARKETS.includes(market)) throw commandError("Nieprawidłowy automat Bybit.");
     Object.assign(this, { environment, market, bybit, now, monotonicNow, readCredentials, log });
-    this.scanner = scanner ?? new ExchangeScanner({ market, bybit, now, scanSettings });
+    this.scanner = scanner ?? new ExchangeScanner({ market, bybit, now, scanSettings: () => scanSettings?.(environment, market) });
     this.running = this.closed = this.closeRequested = this.readRequested = false;
     this.auth = this.account = this.job = this.controller = this.lastScan = this.mark = this.runUid = this.fatal = null;
     this.nextAt = this.nextScanAt = 0;
@@ -313,9 +313,11 @@ class ExchangeBook {
     const scan = await this.scanner.scan({ signal });
     signal.throwIfAborted();
     if (!this.running) return;
+    if (scan.errorCode === "BYBIT_RATE_LIMITED") throw issue(scan.errorCode);
     const choices = scan.candidates.slice(0, MAX_CANDIDATE_CHECKS);
     this.lastScan = { time: scan.time, checked: scan.checked, candidate: null, reason: scan.reason };
-    this.emit("scan-complete", { time: scan.time, analyzed: scan.checked, eligible: scan.candidates.length });
+    if (scan.errorCode) this.emit("scan-error", { errorCode: scan.errorCode, reasonCode: "scan-unavailable" });
+    else this.emit("scan-complete", { time: scan.time, analyzed: scan.checked, eligible: scan.candidates.length, complete: true });
     if (!choices.length) return this.transition("waiting", "no-signal");
     for (const candidate of choices) {
       this.lastScan.candidate = { symbol: candidate.symbol, side: candidate.side, score: candidate.score };
@@ -592,6 +594,11 @@ class ExchangeTrading {
   }
 
   tick() { for (const book of this.books.values()) book.tick(); }
+
+  isActive(environment, market) {
+    const book = this.books.get(environment + market);
+    return book.running || book.closeRequested;
+  }
 
   managesSpotDemo() {
     const book = this.books.get("demo-tradingspot");

@@ -470,6 +470,9 @@
     renderAccount(mode);
     renderMarket(mode);
     renderReview();
+    window.poloqpModelSettings?.update("exchange-model",
+      { environment: mode.environment, market: mode.market, ready: ready(),
+        running: mode.snapshot && (mode.snapshot.running || mode.snapshot.closing === true) });
   }
 
   function cancelReview() {
@@ -545,6 +548,7 @@
       active = visible;
       engineState = status.state;
       $("exchange-auto-panel").hidden = !visible;
+      if (!visible) window.poloqpModelSettings?.update("exchange-model", null);
       if (!ready()) cancelReview();
       render();
       if (entering && ready()) void connect(current.environment, "status");

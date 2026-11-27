@@ -35,6 +35,7 @@ if (!process.versions.electron) {
   const { app, BrowserWindow } = require("electron");
   const { once } = require("node:events");
   const { DesktopRuntime } = require("../desktop/runtime");
+  const { DiagnosticLog } = require("../backend/diagnostic-log");
   const { pageURL, restrictWindow, windowOptions } = require("../desktop/security");
   const { productName } = require("../package.json");
   const fs = require("node:fs");
@@ -95,6 +96,17 @@ if (!process.versions.electron) {
     }`);
     await until(window, "window.poloqp.exchangeSnapshot('live-trading','futures').then(r => r.snapshot?.config?.maxHoldMinutes === 135)",
       "saved Live Futures durations");
+    await until(window, "document.getElementById('exchange-model-batch')?.matches(':enabled')", "Live Futures scanner settings ready");
+    await page(window, `{
+      const batch = document.getElementById('exchange-model-batch');
+      batch.value = '13';
+      batch.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('exchange-model-form').requestSubmit();
+    }`);
+    await until(window, "window.poloqp.modelSettings('live-trading','futures').then(r => r.snapshot?.settings.analysisSize === 13)",
+      "Live Futures scanner settings saved");
+    const demoScanner = (await page(window, "window.poloqp.modelSettings('demo-trading','futures')")).snapshot;
+    assert.equal(demoScanner.settings.analysisSize, 8);
     assert.equal(await page(window, "document.getElementById('exchange-start').disabled"), true);
     await until(window, "document.getElementById('exchange-start-note')?.textContent.includes('Dodaj klucz handlowy Live')", "missing trading key explained");
     markKeyPresent();
@@ -124,21 +136,50 @@ if (!process.versions.electron) {
     assert.equal(blocked.error.code, "VALIDATION_ERROR");
     await capture(window, "desktop-exchange-live-smoke.png");
   }
-  async function exercisePaperHoldSettings(window) {
-    await page(window, "document.getElementById('open-settings').click()");
-    await until(window, "!document.getElementById('setting-paper-spot-hold').disabled", "Paper hold settings open");
+  async function exerciseModelSettings(window) {
+    const log = new DiagnosticLog(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "logs"));
+    log.record("scan-error", { environment: "paper-auto", errorCode: "BYBIT_RATE_LIMITED" });
+    log.close();
+    for (const [tab, prefix, environment, market, hold, batch] of [
+      ["paper-auto-tab", "paper-spot-model", "paper-auto", "spot", 90, 20],
+      ["paper-futures-tab", "paper-futures-model", "paper-futures", "futures", 120, 6]
+    ]) {
+      await page(window, `document.getElementById(${JSON.stringify(tab)}).click()`);
+      await until(window, `document.getElementById('${prefix}-hold')?.matches(':enabled')`, "settings ready in " + tab);
+      await page(window, `{
+        for (const [id, value] of [['${prefix}-hold', '${hold}'], ['${prefix}-batch', '${batch}']]) {
+          const field = document.getElementById(id);
+          field.value = value;
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        document.getElementById('${prefix}-form').requestSubmit();
+      }`);
+      await until(window, `window.poloqp.modelSettings('${environment}', '${market}').then(r =>
+        r.snapshot?.settings.maxHoldMinutes === ${hold} && r.snapshot?.settings.analysisSize === ${batch})`, "local settings saved");
+    }
+    await page(window, "document.getElementById('paper-auto-tab').click()");
+    await until(window, "document.getElementById('paper-spot-model-suggest')?.matches(':enabled')", "proposal available on Spot page");
     await page(window, `{
-      for (const [id, value] of [['setting-paper-spot-hold', '90'], ['setting-paper-futures-hold', '120']]) {
-        const field = document.getElementById(id);
-        field.value = value;
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      document.getElementById('application-settings-form').requestSubmit();
+      const hold = document.getElementById('paper-spot-model-hold');
+      hold.value = '105';
+      hold.dispatchEvent(new Event('input', { bubbles: true }));
     }`);
-    await until(window, "window.poloqp.appSettings().then(r => r.snapshot?.settings.paperFuturesHoldMinutes === 120)", "Paper hold settings saved");
-    const { snapshot: app } = await page(window, "window.poloqp.appSettings()");
-    assert.equal(app.settings.paperSpotHoldMinutes, 90);
-    assert.equal(app.settings.maxHoldMinutes, 60);
+    await page(window, "document.getElementById('paper-spot-model-suggest').click()");
+    await until(window, "document.getElementById('paper-spot-model-preview')?.matches(':enabled')", "proposal can be previewed");
+    await page(window, "document.getElementById('paper-spot-model-preview').click()");
+    await until(window, "document.getElementById('paper-spot-model-batch').value === '8'", "proposal updated the draft");
+    const spot = (await page(window, "window.poloqp.modelSettings('paper-auto','spot')")).snapshot;
+    assert.equal(spot.settings.analysisSize, 20, "a draft never applies a proposal");
+    assert.equal(spot.settings.maxHoldMinutes, 90);
+    assert.equal(await page(window, "document.getElementById('paper-spot-model-hold').value"), "105");
+    assert.equal(spot.rules.forecastMinutes, 60);
+    await page(window, "document.getElementById('paper-spot-model-form').requestSubmit()");
+    await until(window, "window.poloqp.modelSettings('paper-auto','spot').then(r => r.snapshot?.settings.analysisSize === 8)", "proposal saved by user action");
+    const futures = (await page(window, "window.poloqp.modelSettings('paper-futures','futures')")).snapshot;
+    assert.equal(futures.settings.analysisSize, 6);
+    assert.equal(futures.settings.maxHoldMinutes, 120);
+    await page(window, "document.getElementById('open-settings').click()");
+    assert.equal(await page(window, "document.getElementById('application-settings').contains(document.getElementById('paper-spot-model-batch'))"), false);
     await page(window, "document.getElementById('close-settings').click()");
   }
   async function until(window, condition, label, timeout = 4000) {
@@ -261,8 +302,8 @@ if (!process.versions.electron) {
       "close", "configure", "connectionStatus", "demoCancelOrder", "demoOrderConnection", "demoOrdersSnapshot",
       "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "exchangeClose", "exchangeConfigure",
       "exchangeConnection", "exchangeRefresh", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoSnapshot",
-      "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "onStatus", "open", "openDiagnosticLogs",
-      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "snapshot", "status", "step"]);
+      "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
+      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "snapshot", "status", "step", "suggestModelSettings"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);
@@ -311,7 +352,7 @@ if (!process.versions.electron) {
     };
     try { await exerciseExchangePanel(window, () => { hasLiveTradingKey = true; }); }
     finally { runtime.client.command = command; }
-    await exercisePaperHoldSettings(window);
+    await exerciseModelSettings(window);
     const liveRead = await page(window, `window.poloqp.refreshDemo('live')`);
     assert.equal(liveRead.error.code, "ENVIRONMENT_BLOCKED");
     const invalid = await page(window, `window.poloqp.configure('paper','spot',{size:NaN})`);
@@ -415,9 +456,11 @@ if (!process.versions.electron) {
     assert.equal(exchangeAfterRestart.config.orderLimit, 30);
     assert.equal(exchangeAfterRestart.config.maxHoldMinutes, 135);
     assert.equal(exchangeAfterRestart.running, false);
-    const { snapshot: settingsAfterRestart } = await page(stopped, "window.poloqp.appSettings()");
-    assert.equal(settingsAfterRestart.settings.paperSpotHoldMinutes, 90);
-    assert.equal(settingsAfterRestart.settings.paperFuturesHoldMinutes, 120);
+    const { snapshot: spotSettings } = await page(stopped, "window.poloqp.modelSettings('paper-auto','spot')");
+    const { snapshot: futureSettings } = await page(stopped, "window.poloqp.modelSettings('paper-futures','futures')");
+    assert.equal(spotSettings.settings.maxHoldMinutes, 105);
+    assert.equal(futureSettings.settings.maxHoldMinutes, 120);
+    assert.equal(futureSettings.settings.analysisSize, 6);
     await page(stopped, "document.getElementById('paper-tab').click()");
     runtime.client.child.kill();
     await once(runtime.client.child, "exit");

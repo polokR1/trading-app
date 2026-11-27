@@ -8,6 +8,7 @@ const vm = require("node:vm");
 const i18n = require("../desktop/i18n");
 
 const html = fs.readFileSync(path.join(__dirname, "..", "desktop", "index.html"), "utf8");
+const desktopPath = file => path.join(__dirname, "..", "desktop", file);
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 function fixture({ running = false, target = 0, action = "pause" } = {}) {
@@ -35,10 +36,16 @@ function fixture({ running = false, target = 0, action = "pause" } = {}) {
   const $ = id => elements.get(id) ?? null;
   const events = new Map();
   const saves = [];
+  const languageSaves = [];
   const state = {
-    version: "0.8.0", language: "pl", settings: {
+    version: "0.8.0", language: "pl"
+  };
+  const model = {
+    environment: "paper-auto", market: "spot", running,
+    rules: { forecastMinutes: 60, stopLossPct: 2, takeProfitPct: 4 },
+    settings: {
       minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8,
-      stopPct: 1, takePct: 2, maxHoldMinutes: 60,
+      maxHoldMinutes: 60,
       dailyProfitTargetPct: target, dailyGoalAction: action
     }
   };
@@ -46,11 +53,23 @@ function fixture({ running = false, target = 0, action = "pause" } = {}) {
   let snapshotReads = 0;
   const bridge = {
     async appSettings() { return { ok: true, snapshot: structuredClone(state) }; },
-    async autoSnapshot() { snapshotReads++; return { ok: true, snapshot: structuredClone(auto) }; },
+    async modelSettings() { snapshotReads++; return { ok: true, snapshot: structuredClone(model) }; },
+    async suggestModelSettings() {
+      return { ok: true, snapshot: {
+        environment: "paper-auto", market: "spot", suggested: { ...model.settings, analysisSize: 4, maxSpreadPct: 0.1 }, basis: "recent",
+        evidence: { scans: 12, signalScans: 2, rateLimits: 5, windowMinutes: 60 },
+        changes: [{ field: "analysisSize", current: model.settings.analysisSize, suggested: 4, reason: "rate-limited" },
+          { field: "maxSpreadPct", current: model.settings.maxSpreadPct, suggested: 0.1, reason: "spread-guard" }]
+      } };
+    },
+    async saveModelSettings(environment, market, settings) {
+      saves.push(structuredClone({ environment, market, settings }));
+      Object.assign(model.settings, settings);
+      return { ok: true, snapshot: structuredClone(model) };
+    },
     async saveAppSettings(patch) {
-      saves.push(structuredClone(patch));
+      languageSaves.push(structuredClone(patch));
       state.language = patch.language;
-      Object.assign(state.settings, patch.settings);
       return { ok: true, snapshot: structuredClone(state) };
     },
     async connectionStatus() { return { ok: true, snapshot: {} }; }
@@ -69,14 +88,22 @@ function fixture({ running = false, target = 0, action = "pause" } = {}) {
     dispatchEvent(event) { for (const handler of events.get(event.type) ?? []) handler(event); }
   };
   class CustomEvent { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } }
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "desktop", "ui.js"), "utf8"), {
+  const ctx = vm.createContext({
     window, document: { getElementById: $, createElement: tag => new Element(tag) },
     Intl, Date, Number, Map, Object, Array, Error, CustomEvent, console
   });
+  vm.runInContext(fs.readFileSync(desktopPath("ui.js"), "utf8"), ctx);
+  if (fs.existsSync(desktopPath("model-settings-ui.js"))) {
+    vm.runInContext(fs.readFileSync(desktopPath("model-settings-ui.js"), "utf8"), ctx);
+  }
   return {
-    $, window, saves, state, auto,
+    $, window, saves, languageSaves, state, model, auto,
     get snapshotReads() { return snapshotReads; },
     async ready() { window.poloqpUi.update("paper", null, { state: "ready" }); await settle(); },
+    selectModel({ active = true, ready = true, running = model.running } = {}) {
+      window.poloqpModelSettings.update("paper-spot-model", active
+        ? { environment: "paper-auto", market: "spot", ready, running } : null);
+    },
     emitAuto(snapshot) { window.dispatchEvent(new CustomEvent("poloqp-auto", { detail: snapshot })); }
   };
 }
@@ -85,11 +112,12 @@ test("goal defaults off, waits for paused Auto Paper, and saves percentage and a
   const f = fixture();
   await f.ready();
   const { $ } = f;
+  assert.ok($("paper-spot-model-form"), "Auto Paper owns the daily goal settings form");
+  f.selectModel();
+  assert.equal($("daily-goal-settings").disabled, true, "unknown saved settings must lock goal edits");
+  await settle();
   assert.equal($("setting-daily-goal-enabled").checked, false);
   assert.equal(Number($("setting-daily-target").value), 10);
-  assert.equal($("daily-goal-settings").disabled, true, "unknown running state must lock goal edits");
-  f.window.poloqpUi.openSettings();
-  await settle();
   assert.equal(f.snapshotReads, 1);
   assert.equal($("daily-goal-settings").disabled, false);
   $("setting-daily-goal-enabled").checked = true;
@@ -98,7 +126,9 @@ test("goal defaults off, waits for paused Auto Paper, and saves percentage and a
   await $("setting-daily-target").emit("input");
   $("setting-daily-action").value = "observe";
   await $("setting-daily-action").emit("change");
-  await $("application-settings-form").emit("submit");
+  await $("paper-spot-model-form").emit("submit");
+  assert.equal(f.saves[0].environment, "paper-auto");
+  assert.equal(f.saves[0].market, "spot");
   assert.equal(f.saves[0].settings.dailyProfitTargetPct, 12.5);
   assert.equal(f.saves[0].settings.dailyGoalAction, "observe");
   assert.equal($("setting-daily-goal-enabled").checked, true);
@@ -108,59 +138,123 @@ test("goal defaults off, waits for paused Auto Paper, and saves percentage and a
 test("disabling sends zero while draft target survives updates, reopen, and saving off", async () => {
   const f = fixture({ target: 8, action: "observe" });
   await f.ready();
-  f.emitAuto(f.auto);
+  f.selectModel();
+  await settle();
   const { $ } = f;
   $("setting-daily-target").value = "15";
   await $("setting-daily-target").emit("input");
   $("setting-daily-goal-enabled").checked = false;
   await $("setting-daily-goal-enabled").emit("change");
-  f.window.poloqpUi.update("paper", null, { state: "ready" });
-  f.window.poloqpUi.openSettings();
+  f.selectModel({ active: false });
+  f.selectModel();
   await settle();
   assert.equal(Number($("setting-daily-target").value), 15);
   assert.equal($("setting-daily-goal-enabled").checked, false);
   assert.equal($("setting-daily-target").disabled, true);
-  await $("application-settings-form").emit("submit");
+  await $("paper-spot-model-form").emit("submit");
   assert.equal(f.saves[0].settings.dailyProfitTargetPct, 0);
   assert.equal(f.saves[0].settings.dailyGoalAction, "observe");
-  f.window.poloqpUi.openSettings();
+  f.selectModel({ active: false });
+  f.selectModel();
   await settle();
   assert.equal(Number($("setting-daily-target").value), 15);
 });
 
-test("running events lock goal changes in every selected mode and language saves preserve draft", async () => {
+test("running events lock only the selected model and language saves preserve its goal draft", async () => {
   const f = fixture({ target: 5 });
   await f.ready();
-  f.emitAuto(f.auto);
+  f.selectModel();
+  await settle();
   const { $ } = f;
   $("setting-daily-target").value = "9";
   await $("setting-daily-target").emit("input");
-  f.emitAuto({ ...f.auto, running: true });
+  f.selectModel({ running: true });
   f.window.poloqpUi.update("live", null, { state: "ready" });
   assert.equal($("daily-goal-settings").disabled, true);
+  await $("paper-spot-model-form").emit("submit");
+  assert.equal(f.saves.length, 0);
   $("app-language").value = "en";
   await $("application-settings-form").emit("submit");
-  assert.equal(f.saves[0].language, "en");
-  assert.equal(f.saves[0].settings.dailyProfitTargetPct, 5, "disabled draft cannot change a running goal");
+  assert.deepEqual(f.languageSaves[0], { language: "en" }, "global save only changes language");
   assert.equal(Number($("setting-daily-target").value), 9, "unrelated save cannot erase draft");
-  f.emitAuto({ ...f.auto, running: false });
+  f.selectModel({ running: false });
   assert.equal($("daily-goal-settings").disabled, false);
-  f.window.poloqpUi.update("paper", null, { state: "failed" });
+  f.selectModel({ ready: false });
   assert.equal($("daily-goal-settings").disabled, true);
 });
 
-test("failed running-state confirmation locks goal edits until a fresh valid snapshot arrives", async () => {
+test("a failed model read locks goal edits and lets the user retry", async () => {
   const f = fixture({ target: 5 });
   await f.ready();
-  f.emitAuto(f.auto);
-  f.window.poloqp.autoSnapshot = async () => ({ ok: false, error: { message: "private diagnostic" } });
-  f.window.poloqpUi.openSettings();
+  const read = f.window.poloqp.modelSettings;
+  f.window.poloqp.modelSettings = async () => ({ ok: false, error: { message: "private diagnostic" } });
+  f.selectModel();
   await settle();
   assert.equal(f.$("daily-goal-settings").disabled, true);
-  assert.match(f.$("daily-goal-settings-note").textContent, /Ponownie otwórz ustawienia/u);
-  assert.doesNotMatch(f.$("daily-goal-settings-note").textContent, /private/u);
-  f.emitAuto(f.auto);
+  assert.match(f.$("paper-spot-model-status").textContent, /odczytać ustawień/u);
+  assert.doesNotMatch(f.$("paper-spot-model-status").textContent, /private/u);
+  f.window.poloqp.modelSettings = read;
+  await f.$("paper-spot-model-reload").emit("click");
+  await settle();
   assert.equal(f.$("daily-goal-settings").disabled, false);
+});
+
+test("recommendation preview fills only scanner fields and never saves the settings", async () => {
+  const f = fixture({ target: 5 });
+  await f.ready();
+  f.selectModel();
+  await settle();
+  const { $ } = f;
+  $("paper-spot-model-hold").value = "90";
+  await $("paper-spot-model-hold").emit("input");
+  await $("paper-spot-model-suggest").emit("click");
+  await settle();
+  assert.match($("paper-spot-model-suggestion-summary").textContent, /12.*2.*5/u);
+  assert.equal(Number($("paper-spot-model-batch").value), 8);
+  assert.equal(f.saves.length, 0);
+  const spreadCheckbox = $("paper-spot-model-suggestion-changes").children[1].children[0].children[0];
+  spreadCheckbox.checked = false;
+  await spreadCheckbox.emit("change");
+  await $("paper-spot-model-preview").emit("click");
+  assert.equal(Number($("paper-spot-model-batch").value), 4);
+  assert.equal(Number($("paper-spot-model-spread").value), 0.2);
+  assert.equal(Number($("paper-spot-model-hold").value), 90);
+  assert.equal(Number($("setting-daily-target").value), 5);
+  assert.equal(f.saves.length, 0);
+  await $("paper-spot-model-form").emit("submit");
+  assert.equal(f.saves[0].settings.analysisSize, 4);
+  assert.equal(f.saves[0].settings.maxHoldMinutes, 90);
+});
+
+test("a late Demo response does not replace Live Futures settings or its run lock", async () => {
+  const f = fixture();
+  await f.ready();
+  const values = (environment, market, running, analysisSize) => ({ ok: true, snapshot: {
+    environment, market, running, rules: { forecastMinutes: 60 },
+    settings: { minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize }
+  } });
+  let finishDemo;
+  const requests = [];
+  f.window.poloqp.modelSettings = (environment, market) => {
+    requests.push([environment, market]);
+    if (environment === "demo-trading") return new Promise(resolve => { finishDemo = resolve; });
+    return Promise.resolve(values(environment, market, true, 12));
+  };
+  const select = (environment, market) =>
+    f.window.poloqpModelSettings.update("exchange-model", { environment, market, ready: true });
+  select("demo-trading", "spot");
+  select("live-trading", "futures");
+  await settle();
+  assert.equal(Number(f.$("exchange-model-batch").value), 12);
+  assert.equal(f.$("exchange-model-fields").disabled, true);
+  finishDemo(values("demo-trading", "spot", false, 5));
+  await settle();
+  assert.equal(Number(f.$("exchange-model-batch").value), 12);
+  assert.equal(f.$("exchange-model-fields").disabled, true);
+  select("demo-trading", "spot");
+  assert.equal(Number(f.$("exchange-model-batch").value), 5);
+  assert.equal(f.$("exchange-model-fields").disabled, false);
+  assert.deepEqual(requests, [["demo-trading", "spot"], ["live-trading", "futures"]]);
 });
 
 test("goal snapshots render net profit, local end time, status and clamped accessible progress", async () => {

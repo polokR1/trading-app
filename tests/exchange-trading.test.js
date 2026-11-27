@@ -6,6 +6,7 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 const { ExchangeBook } = require("../backend/exchange-trading");
+const { ExchangeScanner } = require("../backend/exchange-scan");
 const { Store } = require("../backend/store");
 const { buildTicket } = require("../backend/exchange-order-policy");
 const { initialProtection, advanceProtection, validProtection } = require("../backend/exchange-protection");
@@ -377,4 +378,46 @@ test("Bybit holds a confirmed position until its pinned deadline across a config
   await f.step(restored, 60 * 60_000);
   assert.equal(f.sent.length, 2);
   assert.equal(restored.snapshot().pending.reason, "time-limit");
+});
+
+test("a throttled market scan records the real error and waits before another scan", async t => {
+  const f = setup(t, { environment: "demo-trading" });
+  const events = [];
+  let scans = 0;
+  f.book.log = (type, details) => events.push({ type, ...details });
+  f.book.scanner.scan = async () => {
+    scans++;
+    return { time: null, checked: 0, candidates: [], errorCode: "BYBIT_RATE_LIMITED" };
+  };
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const view = await f.step(f.book, 15_000);
+  assert.equal(view.reasonCode, "rate-limit");
+  assert.equal(scans, 1);
+  assert.equal(f.sent.length, 0);
+  assert.equal(events.filter(event => event.type === "scan-complete").length, 0);
+  assert.ok(events.some(event => event.market === "spot" && event.errorCode === "BYBIT_RATE_LIMITED"));
+});
+
+test("failed quote reads are excluded from exchange scan completion logs", async t => {
+  const f = setup(t, { environment: "demo-trading" });
+  const events = [];
+  f.book.log = (type, details) => events.push({ type, ...details });
+  f.bybit.spotTickers = async () => { throw Object.assign(new Error("unavailable"), { code: "BYBIT_UNAVAILABLE" }); };
+  f.book.scanner = new ExchangeScanner({ market: "spot", bybit: () => f.bybit, now: f.now });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  await f.step();
+  await f.step();
+  assert.equal(f.sent.length, 0);
+  assert.equal(events.filter(event => event.type === "scan-complete").length, 0);
+  assert.equal(events.filter(event => event.type === "scan-error" && event.errorCode === "BYBIT_UNAVAILABLE").length, 3);
+  f.book.scanner.scan = async () => ({ time: f.now(), checked: 2, candidates: [], reason: "No signal" });
+  await f.step();
+  const complete = events.filter(event => event.type === "scan-complete");
+  assert.equal(complete.length, 1);
+  assert.equal(complete[0].eligible, 0);
+  assert.equal(complete[0].complete, true);
 });

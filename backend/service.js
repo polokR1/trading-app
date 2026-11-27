@@ -12,6 +12,7 @@ const { RequestSlot } = require("./request-slot");
 const schema = require("./validation");
 const adapters = require("./adapters");
 const { AppSettings } = require("./app-settings");
+const { ModelSettings, modelCommand, MODEL_COMMANDS } = require("./model-settings");
 const { AppOperations, APP_COMMANDS } = require("./app-operations");
 const { DemoOrders, DEMO_ORDER_COMMANDS } = require("./demo-orders");
 const { ExchangeTrading, EXCHANGE_COMMANDS } = require("./exchange-trading");
@@ -106,17 +107,30 @@ class TradingService {
         this.revisions[environment] = loaded.revision;
       }
       this.appSettings = new AppSettings(root);
+      this.modelSettings = new ModelSettings(root, { legacy: () => this.appSettings.state.settings });
+      const spotSettings = () => this.modelSettings.settingsFor("paper-auto", "spot");
+      const futuresSettings = () => this.modelSettings.settingsFor("paper-futures", "futures");
       this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
         log: this.log,
-        scanSettings: () => this.appSettings.state.settings,
-        dailySettings: () => ({ targetPct: this.appSettings.state.settings.dailyProfitTargetPct,
-          action: this.appSettings.state.settings.dailyGoalAction }) });
+        scanSettings: () => {
+          const settings = spotSettings();
+          return { ...settings, paperSpotHoldMinutes: settings.maxHoldMinutes };
+        },
+        dailySettings: () => {
+          const { dailyProfitTargetPct, dailyGoalAction } = spotSettings();
+          return { targetPct: dailyProfitTargetPct, action: dailyGoalAction };
+        } });
       this.futuresPaper = new FuturesPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
-        scanSettings: () => this.appSettings.state.settings, log: this.log });
+        scanSettings: () => {
+          const settings = futuresSettings();
+          return { ...settings, paperFuturesHoldMinutes: settings.maxHoldMinutes };
+        },
+        log: this.log });
       this.appOperations = new AppOperations(this, { readAccountCredentials, manageCredentials });
       const language = () => this.appSettings.state.language;
       this.exchangeTrading = new ExchangeTrading(root, { bybit: () => this.getBybit(), now, monotonicNow,
-        scanSettings: () => this.appSettings.state.settings, readCredentials: readAccountCredentials, manageCredentials,
+        scanSettings: (environment, market) => this.modelSettings.settingsFor(environment, market),
+        readCredentials: readAccountCredentials, manageCredentials,
         language, log: this.log });
       this.demoOrders = new DemoOrders(root, { bybit: () => this.getBybit(), now, monotonicNow,
         readCredentials: readAccountCredentials, language, manageCredentials: (environment, action, options) => {
@@ -288,6 +302,7 @@ class TradingService {
       return this.diagnostics.status();
     }
     if (FUTURES_COMMANDS.includes(command?.type)) return this.dispatchFutures(command);
+    if (MODEL_COMMANDS.includes(command?.type)) return this.dispatchModelSettings(command);
     if (EXCHANGE_COMMANDS.includes(command?.type)) {
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
       if (["exchangeStart", "exchangeClose"].includes(command.type) && command.environment === "demo-trading"
@@ -382,6 +397,26 @@ class TradingService {
     }
   }
 
+  isModelActive(environment, market) {
+    if (environment === AUTO_PAPER) return this.autoPaper.running;
+    if (environment === "paper-futures") return this.futuresPaper.running;
+    return this.exchangeTrading.isActive(environment, market);
+  }
+
+  dispatchModelSettings(command) {
+    modelCommand(command);
+    if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+    const { type, environment, market, settings } = command;
+    const running = this.isModelActive(environment, market);
+    if (type === "saveModelSettings") return this.modelSettings.save(environment, market, settings, running);
+    if (type === "suggestModelSettings") {
+      const { suggestModelSettings } = require("./automation-advice");
+      return suggestModelSettings(this.diagnostics.directory, { environment, market },
+        this.modelSettings.settingsFor(environment, market), this.now());
+    }
+    return this.modelSettings.snapshot(environment, market, running);
+  }
+
   dispatchFutures(command) {
     const keys = command.type === "futuresAutoConfigure" ? ["type", "environment", "risk"] : ["type", "environment"];
     if (command.environment !== "paper-futures" || Reflect.ownKeys(command).length !== keys.length
@@ -447,6 +482,7 @@ class TradingService {
     this.appOperations?.close();
     this.demoOrders?.close();
     this.exchangeTrading?.close();
+    this.modelSettings?.close();
     this.appSettings?.close();
     for (const store of Object.values(this.stores)) store.close();
     this.diagnostics?.close();

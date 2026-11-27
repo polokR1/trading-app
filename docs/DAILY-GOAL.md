@@ -2,7 +2,7 @@
 
 Cel jest opcjonalnym ograniczeniem lokalnej symulacji. Nie określa oczekiwanej stopy zwrotu i nie zmienia warunków wejścia, profilu ryzyka, SL/TP ani kosztów. Domyślnie jest wyłączony. Włączenie i zmiana wymagają wstrzymania Auto Paper.
 
-W Ustawieniach można wybrać procent od 0,1 do 100 i jedno z dwóch zachowań:
+Na karcie **Auto Paper**, w sekcji **Ustawienia automatu**, można wybrać procent od 0,1 do 100 i jedno z dwóch zachowań:
 
 - **Zamknij pozycje i wstrzymaj** — po osiągnięciu celu lokalne pozycje są zamykane po świeżym bid z naliczeniem prowizji. Nowe wejścia czekają na kolejny okres.
 - **Tylko pokazuj postęp** — program pokazuje osiągnięcie celu i kontynuuje strategię z dotychczasowymi limitami.

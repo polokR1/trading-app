@@ -21,9 +21,9 @@ class ExchangeScanner {
     const { recent, latestClosedBar, FEED_MAX_AGE_MS } = model;
     let market = null;
     let checked = 0;
-    const empty = reason => ({
+    const empty = (reason, errorCode = "MARKET_UNAVAILABLE") => ({
       time: !signal.aborted && recent(market?.time, this.now(), QUOTE_MAX_AGE_MS) ? market.time : null,
-      checked, candidates: [], reason
+      checked, candidates: [], reason, errorCode
     });
 
     try {
@@ -47,7 +47,7 @@ class ExchangeScanner {
             const history = await bybit[candles](symbol, options);
             const last = history.candles.at(-1);
             if (!recent(history.time, this.now(), FEED_MAX_AGE_MS) || latestClosedBar(history.time) !== initialBar
-              || (last && last.time !== initialBar)) candleReadIncomplete = true;
+              || last?.time !== initialBar) candleReadIncomplete = true;
             return history;
           } catch (error) {
             // The Paper scanners turn individual read failures into rejected candidates.
@@ -83,12 +83,16 @@ class ExchangeScanner {
       }
       return {
         time: market.time, checked, candidates,
-        reason: candidates.length ? null : ranked[0]?.reason ?? "Brak par spełniających warunki obrotu i spreadu."
+        reason: candidates.length ? null : ranked[0]?.reason ?? "Brak par spełniających warunki obrotu i spreadu.",
+        ...(candleReadIncomplete ? { errorCode: "MARKET_UNAVAILABLE" } : {})
       };
     } catch (error) {
       if (signal.aborted) return empty("Skanowanie rynku zostało przerwane.");
-      if (error?.code === "BYBIT_RATE_LIMITED") return empty("Bybit ograniczył liczbę zapytań. Skan zostanie ponowiony.");
-      return empty("Nie udało się pobrać danych do skanowania rynku Bybit.");
+      if (error?.code === "BYBIT_RATE_LIMITED") {
+        return empty("Bybit ograniczył liczbę zapytań. Skan zostanie ponowiony.", error.code);
+      }
+      const errorCode = ["BYBIT_UNAVAILABLE", "BYBIT_INVALID_RESPONSE"].includes(error?.code) ? error.code : "MARKET_UNAVAILABLE";
+      return empty("Nie udało się pobrać danych do skanowania rynku Bybit.", errorCode);
     }
   }
 }

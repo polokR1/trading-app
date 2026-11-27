@@ -1,8 +1,8 @@
-# PoloqP Trading AI na Windows · 0.10.1
+# PoloqP Trading AI na Windows · 0.10.2
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.10.1.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. Instalator ma status `NotSigned`.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.10.2.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. Instalator ma status `NotSigned`.
 
 Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają ze wspólnego katalogu danych aplikacji opisanego niżej.
 
@@ -38,7 +38,7 @@ Oba tryby mają oddzielne konta Spot i Futures po 10 000 wirtualnych USDT oraz w
 
 Otwórz **Auto Paper**, wybierz poziom ryzyka i kliknij **Uruchom automat**. Skaner i lokalny model na bieżąco przetwarzają publiczne dane Spot USDT z Bybit. Przycisk **Zatrzymaj** wstrzymuje też symulowane wyjścia z pozycji. Do odczytów nie potrzeba klucza. [Strategia, prowizje, limity i zachowanie po wstrzymaniu](AUTO-PAPER.md)
 
-Opcjonalny cel znajdziesz w **Ustawienia → Dzienny cel zysku Auto Paper**. Po wstrzymaniu automatu zaznacz opcję, wpisz procent i wybierz działanie po osiągnięciu. Ustawienie 10% oznacza cel netto względem kapitału na początku okresu, a nie obiecaną stopę zwrotu. Panel Auto Paper pokazuje postęp, kwotę celu i koniec okresu. Domyślnie cel jest wyłączony. [Szczegółowe zasady 24 godzin](DAILY-GOAL.md)
+Opcjonalny cel znajdziesz w **Auto Paper → Ustawienia automatu**. Po wstrzymaniu automatu zaznacz opcję, wpisz procent i wybierz działanie po osiągnięciu. Ustawienie 10% oznacza cel netto względem kapitału na początku okresu. Panel Auto Paper pokazuje postęp, kwotę celu i koniec okresu. Domyślnie cel jest wyłączony. [Szczegółowe zasady 24 godzin](DAILY-GOAL.md)
 
 W starszych trybach **Paper** i **Paper · notowania Bybit** samo uruchomienie rynku odświeża ceny. Do samoczynnych zleceń trzeba osobno zaznaczyć automatyczne wejścia w ustawieniach strategii i zapisać ustawienia. Stan jest pokazany przy każdym rynku. **Auto Paper** skanuje Spot, a **Auto Futures Paper** skanuje kontrakty i symuluje long oraz short na osobnym rachunku 1×. [Obsługa Auto Futures Paper](AUTO-FUTURES-PAPER.md)
 
@@ -62,7 +62,9 @@ Zmiana zakładki nie przełącza działającego procesu Paper na rachunek giełd
 
 ## Ustawienia, wykres i pomoc
 
-Przycisk **Ustawienia** pozwala zapisać język, filtry skanowania i maksymalny czas nowych pozycji Spot Paper oraz Futures Paper. Parametry skanowania zmieniaj po wstrzymaniu automatów. Czasy Paper można zapisać podczas pracy. Każda otwarta pozycja zachowuje termin zapisany przy wejściu. Model ocenia sygnały w horyzoncie 60 minut, a wyjścia ochronne Paper korzystają ze swoich progów.
+Przycisk **Ustawienia** pozwala zapisać język i połączenia do podglądu Bybit. Filtry skanowania oraz czas nowych pozycji są w zakładkach automatów. Wstrzymaj wybrany automat, aby zapisać jego ustawienia. Każda otwarta pozycja zachowuje termin zapisany przy wejściu. Model ocenia sygnały w horyzoncie 60 minut.
+
+Propozycje dla danego modelu uwzględniają zapisane skany i ograniczenia liczby odczytów. Program korzysta z ostatnich fragmentów dziennika z okresu do 12 godzin. Gdy brakuje pomiarów, podaje wartości referencyjne. Przy powtarzającym się limicie można zmniejszyć liczbę par analizowanych w jednym skanie. Obok propozycji widać powody zmian. Wstawienie do formularza pozwala sprawdzić wartości przed samodzielnym zapisem. Ocena rentowności ustawień wymaga osobnych prób na porównywalnych danych. [Limity Bybit](https://bybit-exchange.github.io/docs/v5/rate-limit)
 
 Wykres Auto Paper przedstawia ostatnie 96 zamkniętych świec 15-minutowych wybranej pary. Aktualizuje się co około minutę, gdy zakładka jest widoczna. Najedź myszą na wykres, aby odczytać czas i cenę zamknięcia. Przycisk odświeżenia umożliwia ponowienie błędnego odczytu.
 

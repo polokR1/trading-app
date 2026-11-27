@@ -16,6 +16,8 @@ Wybierz **Automat Bybit → Bybit Live → Dodaj lub zmień API do handlu**. For
 
 ## Znaczenie ustawień
 
+Filtry skanowania znajdują się w **Ustawieniach automatu**. Zapis dotyczy wybranego rynku i środowiska. Obok parametrów pojawiają się objaśnienia oraz propozycja oparta na odczytach z dziennika lub na wartościach referencyjnych. Limity zleceń, kapitału i ochrony ustala użytkownik w tej samej zakładce.
+
 | Ustawienie | Działanie |
 | --- | --- |
 | Limit zlecenia | Maksymalna wartość planowanego wejścia w USDT przed opłatami. Silnik zaokrągla ilość w dół według reguł pary i uwzględnia koszt, środki oraz dzienny budżet straty. |

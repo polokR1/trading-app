@@ -11,6 +11,7 @@
   <script defer src="ui.js"></script>
   <script defer src="demo-orders-ui.js"></script>
   <script defer src="futures-ui.js"></script>
+  <script defer src="model-settings-ui.js"></script>
   <script defer src="exchange-ui.js"></script>
   <script defer src="renderer.js"></script>
 </head>
@@ -182,7 +183,7 @@
         </div>
         <div class="auto-actions">
           <label for="auto-risk">Poziom ryzyka</label>
-          <select id="auto-risk" disabled>
+          <select id="auto-risk" aria-describedby="auto-risk-description" disabled>
             <option value="low">Niskie</option>
             <option value="medium">Średnie</option>
             <option value="high">Wysokie</option>
@@ -203,6 +204,7 @@
           <div><dt>Limit zaangażowania przy zakupie</dt><dd id="auto-exposure-limit">—</dd></div>
           <div><dt>Próg zatrzymania przy obsunięciu</dt><dd id="auto-drawdown-limit">—</dd></div>
         </dl>
+        <p id="auto-risk-description" class="muted hint footnote">Poziom ryzyka ustala budżet straty na pozycję, limity liczby pozycji i zaangażowania oraz próg obsunięcia.</p>
         <p class="muted hint footnote">Budżet straty jest częścią wartości rachunku i opiera się na planowanym stopie. Przy skoku ceny strata może być większa. Po zatrzymaniu pozycje pozostają zapisane do wznowienia automatu.</p>
       </div>
 
@@ -226,6 +228,47 @@
         <progress id="auto-goal-progress-bar" max="100" aria-label="Postęp do celu" hidden></progress>
         <p class="muted hint footnote">Okres obejmuje kolejne 24 godziny od pierwszej aktualnej wyceny. Wynik uwzględnia naliczone i szacowane prowizje zamknięcia.</p>
         <p class="muted hint footnote">Cel nie gwarantuje zysku i nie zmienia poziomu ryzyka ani warunków wejścia. Dotyczy wyłącznie Auto Paper.</p>
+      </section>
+
+      <section id="paper-spot-model-settings" class="panel auto-section model-settings" aria-labelledby="paper-spot-model-heading">
+        <h3 id="paper-spot-model-heading">Ustawienia automatu</h3>
+        <form id="paper-spot-model-form">
+          <fieldset id="paper-spot-model-fields" disabled>
+            <legend class="visually-hidden">Filtry skanu i wyjścia</legend>
+            <div class="fields model-fields">
+              <label>Minimalny obrót 24 h (USDT)<input id="paper-spot-model-turnover" type="number" min="100000" max="10000000000" step="100000" aria-describedby="paper-spot-model-turnover-note" required><small id="paper-spot-model-turnover-note">Pary z niższym obrotem w ostatnich 24 godzinach są pomijane.</small></label>
+              <label>Maksymalny spread (%)<input id="paper-spot-model-spread" type="number" min="0.01" max="1" step="0.01" aria-describedby="paper-spot-model-spread-note" required><small id="paper-spot-model-spread-note">Różnica między ceną sprzedaży (ask) i kupna (bid) jako procent ceny ask.</small></label>
+              <label>Liczba analizowanych par<input id="paper-spot-model-batch" type="number" min="1" max="24" step="1" aria-describedby="paper-spot-model-batch-note" required><small id="paper-spot-model-batch-note">Maksymalna liczba par ocenianych dokładnie podczas jednego skanu.</small></label>
+              <label>Maksymalny czas pozycji (min)<input id="paper-spot-model-hold" type="number" min="60" max="240" step="15" aria-describedby="paper-spot-model-hold-note" required><small id="paper-spot-model-hold-note">Po tym czasie automat próbuje zamknąć pozycję. Limit zapisuje się przy otwarciu.</small></label>
+            </div>
+            <fieldset id="daily-goal-settings" disabled>
+              <legend class="visually-hidden">Dzienny cel zysku Auto Paper</legend>
+              <label class="toggle"><input id="setting-daily-goal-enabled" type="checkbox"><span>Dzienny cel zysku Auto Paper</span></label>
+              <div class="fields">
+                <label>Cel zysku (%)<input id="setting-daily-target" type="number" min="0.1" max="100" step="0.1" value="10" required disabled></label>
+                <label>Działanie po osiągnięciu celu<select id="setting-daily-action" disabled><option value="pause">Zamknij pozycje i wstrzymaj</option><option value="observe">Tylko pokazuj postęp</option></select></label>
+              </div>
+              <p class="muted hint">Zmiana celu lub działania rozpocznie nowy okres 24 h po aktualnej wycenie. Ponowne uruchomienie bez zmian zachowuje okres.</p>
+            </fieldset>
+          </fieldset>
+          <div class="actions save-actions">
+            <button id="paper-spot-model-save" class="primary" type="submit" disabled>Zapisz ustawienia automatu</button>
+            <button id="paper-spot-model-suggest" type="button" disabled>Zaproponuj ustawienia</button>
+            <button id="paper-spot-model-reload" type="button" hidden>Ponów odczyt ustawień</button>
+          </div>
+        </form>
+        <p id="paper-spot-model-status" class="action-status" role="status" data-i18n-skip hidden></p>
+        <div id="paper-spot-model-suggestion" class="model-suggestions" hidden>
+          <h4>Sugestie silnika</h4>
+          <p id="paper-spot-model-suggestion-summary" class="muted hint" data-i18n-skip></p>
+          <ul id="paper-spot-model-suggestion-changes" data-i18n-skip></ul>
+          <button id="paper-spot-model-preview" type="button" disabled>Wstaw wybrane propozycje</button>
+        </div>
+        <dl class="data-pairs model-rules">
+          <div><dt>Horyzont prognozy</dt><dd id="paper-spot-model-forecast" data-i18n-skip>—</dd><small>Okres, dla którego model ocenia ruch ceny.</small></div>
+          <div><dt>Stop loss</dt><dd id="paper-spot-model-stop" data-i18n-skip>—</dd><small>Próg ruchu ceny przeciw pozycji, po którym automat próbuje ją zamknąć.</small></div>
+          <div><dt>Take profit</dt><dd id="paper-spot-model-take" data-i18n-skip>—</dd><small>Próg ruchu ceny na korzyść pozycji, po którym automat próbuje ją zamknąć.</small></div>
+        </dl>
       </section>
 
       <section class="panel auto-section market-chart" aria-labelledby="market-chart-heading">
@@ -289,7 +332,7 @@
           <div><h2 id="futures-heading">Auto Futures Paper</h2><p class="muted hint">Kontrakty bezterminowe na kryptowaluty z Bybit. Long i short na osobnym wirtualnym rachunku.</p></div>
           <div class="actions">
             <label for="futures-risk">Poziom ryzyka</label>
-            <select id="futures-risk" disabled><option value="low">Niskie</option><option value="medium">Średnie</option><option value="high">Wysokie</option></select>
+            <select id="futures-risk" aria-describedby="futures-risk-description" disabled><option value="low">Niskie</option><option value="medium">Średnie</option><option value="high">Wysokie</option></select>
             <button id="futures-start" class="primary" type="button" disabled>Uruchom automat</button>
             <button id="futures-stop" type="button" disabled>Zatrzymaj</button>
           </div>
@@ -305,6 +348,7 @@
           <div><dt>Limit zaangażowania</dt><dd id="futures-exposure-limit">—</dd></div>
           <div><dt>Próg zatrzymania przy obsunięciu</dt><dd id="futures-drawdown-limit">—</dd></div>
         </dl>
+        <p id="futures-risk-description" class="muted hint footnote">Poziom ryzyka ustala budżet straty na pozycję, limity liczby pozycji i zaangażowania oraz próg obsunięcia.</p>
         <p class="muted footnote">Model depozytu izolowanego 1× uwzględnia umowną prowizję 0,06% od wykonania oraz depozyt utrzymania 0,5%. Kwotę fundingu wylicza z publicznych stawek Bybit i wartości pozycji przy otwarciu.</p>
       </section>
       <section class="metrics auto-metrics futures-metrics" aria-label="Wynik rachunku Futures Paper">
@@ -317,6 +361,37 @@
       </section>
       <p id="futures-funding-warning" class="panel negative" role="status" hidden></p>
       <p id="futures-shortfall-warning" class="panel negative" hidden></p>
+      <section id="paper-futures-model-settings" class="panel auto-section model-settings" aria-labelledby="paper-futures-model-heading">
+        <h3 id="paper-futures-model-heading">Ustawienia automatu</h3>
+        <form id="paper-futures-model-form">
+          <fieldset id="paper-futures-model-fields" disabled>
+            <legend class="visually-hidden">Filtry skanu i wyjścia</legend>
+            <div class="fields model-fields">
+              <label>Minimalny obrót 24 h (USDT)<input id="paper-futures-model-turnover" type="number" min="100000" max="10000000000" step="100000" aria-describedby="paper-futures-model-turnover-note" required><small id="paper-futures-model-turnover-note">Pary z niższym obrotem w ostatnich 24 godzinach są pomijane.</small></label>
+              <label>Maksymalny spread (%)<input id="paper-futures-model-spread" type="number" min="0.01" max="1" step="0.01" aria-describedby="paper-futures-model-spread-note" required><small id="paper-futures-model-spread-note">Różnica między ceną sprzedaży (ask) i kupna (bid) jako procent ceny ask.</small></label>
+              <label>Liczba analizowanych par<input id="paper-futures-model-batch" type="number" min="1" max="24" step="1" aria-describedby="paper-futures-model-batch-note" required><small id="paper-futures-model-batch-note">Maksymalna liczba par ocenianych dokładnie podczas jednego skanu.</small></label>
+              <label>Maksymalny czas pozycji (min)<input id="paper-futures-model-hold" type="number" min="60" max="240" step="15" aria-describedby="paper-futures-model-hold-note" required><small id="paper-futures-model-hold-note">Po tym czasie automat próbuje zamknąć pozycję. Limit zapisuje się przy otwarciu.</small></label>
+            </div>
+          </fieldset>
+          <div class="actions save-actions">
+            <button id="paper-futures-model-save" class="primary" type="submit" disabled>Zapisz ustawienia automatu</button>
+            <button id="paper-futures-model-suggest" type="button" disabled>Zaproponuj ustawienia</button>
+            <button id="paper-futures-model-reload" type="button" hidden>Ponów odczyt ustawień</button>
+          </div>
+        </form>
+        <p id="paper-futures-model-status" class="action-status" role="status" data-i18n-skip hidden></p>
+        <div id="paper-futures-model-suggestion" class="model-suggestions" hidden>
+          <h4>Sugestie silnika</h4>
+          <p id="paper-futures-model-suggestion-summary" class="muted hint" data-i18n-skip></p>
+          <ul id="paper-futures-model-suggestion-changes" data-i18n-skip></ul>
+          <button id="paper-futures-model-preview" type="button" disabled>Wstaw wybrane propozycje</button>
+        </div>
+        <dl class="data-pairs model-rules">
+          <div><dt>Horyzont prognozy</dt><dd id="paper-futures-model-forecast" data-i18n-skip>—</dd><small>Okres, dla którego model ocenia ruch ceny.</small></div>
+          <div><dt>Stop loss</dt><dd id="paper-futures-model-stop" data-i18n-skip>—</dd><small>Próg ruchu ceny przeciw pozycji, po którym automat próbuje ją zamknąć.</small></div>
+          <div><dt>Take profit</dt><dd id="paper-futures-model-take" data-i18n-skip>—</dd><small>Próg ruchu ceny na korzyść pozycji, po którym automat próbuje ją zamknąć.</small></div>
+        </dl>
+      </section>
       <section class="panel auto-section" aria-labelledby="futures-market-heading">
         <h3 id="futures-market-heading">Skan kontraktów Futures</h3>
         <dl class="quote-pairs auto-pairs">
@@ -386,6 +461,35 @@
         </details>
       </section>
 
+      <section id="exchange-model-settings" class="panel exchange-card model-settings" aria-labelledby="exchange-model-heading">
+        <div class="panel-head"><h3 id="exchange-model-heading">Ustawienia automatu</h3><span id="exchange-model-mode" class="muted" data-i18n-skip></span></div>
+        <form id="exchange-model-form">
+          <fieldset id="exchange-model-fields" disabled>
+            <legend class="visually-hidden">Filtry skanu i wyjścia</legend>
+            <div class="fields model-fields">
+              <label>Minimalny obrót 24 h (USDT)<input id="exchange-model-turnover" type="number" min="100000" max="10000000000" step="100000" aria-describedby="exchange-model-turnover-note" required><small id="exchange-model-turnover-note">Pary z niższym obrotem w ostatnich 24 godzinach są pomijane.</small></label>
+              <label>Maksymalny spread (%)<input id="exchange-model-spread" type="number" min="0.01" max="1" step="0.01" aria-describedby="exchange-model-spread-note" required><small id="exchange-model-spread-note">Różnica między ceną sprzedaży (ask) i kupna (bid) jako procent ceny ask.</small></label>
+              <label>Liczba analizowanych par<input id="exchange-model-batch" type="number" min="1" max="24" step="1" aria-describedby="exchange-model-batch-note" required><small id="exchange-model-batch-note">Maksymalna liczba par ocenianych dokładnie podczas jednego skanu.</small></label>
+            </div>
+          </fieldset>
+          <div class="actions save-actions">
+            <button id="exchange-model-save" class="primary" type="submit" disabled>Zapisz ustawienia automatu</button>
+            <button id="exchange-model-suggest" type="button" disabled>Zaproponuj ustawienia</button>
+            <button id="exchange-model-reload" type="button" hidden>Ponów odczyt ustawień</button>
+          </div>
+        </form>
+        <p id="exchange-model-status" class="action-status" role="status" data-i18n-skip hidden></p>
+        <div id="exchange-model-suggestion" class="model-suggestions" hidden>
+          <h4>Sugestie silnika</h4>
+          <p id="exchange-model-suggestion-summary" class="muted hint" data-i18n-skip></p>
+          <ul id="exchange-model-suggestion-changes" data-i18n-skip></ul>
+          <button id="exchange-model-preview" type="button" disabled>Wstaw wybrane propozycje</button>
+        </div>
+        <dl class="data-pairs model-rules">
+          <div><dt>Horyzont prognozy</dt><dd id="exchange-model-forecast" data-i18n-skip>—</dd><small>Okres, dla którego model ocenia ruch ceny.</small></div>
+        </dl>
+      </section>
+
       <div class="exchange-grid">
         <section class="panel exchange-card" aria-labelledby="exchange-config-heading">
           <div class="panel-head">
@@ -395,20 +499,20 @@
           <form id="exchange-config-form">
             <fieldset id="exchange-config-fields" disabled>
               <legend class="visually-hidden">Limity wybranego środowiska i rynku</legend>
-              <div class="fields">
-                <label>Limit zlecenia (USDT)<input id="exchange-order-limit" type="number" min="0.01" max="1000000" step="0.01" required></label>
-                <label>Limit ekspozycji (USDT)<input id="exchange-exposure-limit" type="number" min="0.01" max="1000000" step="0.01" required></label>
-                <label>Dzienny limit straty (USDT)<input id="exchange-daily-loss-limit" type="number" min="0.01" max="1000000" step="0.01" required></label>
-                <label>Maks. poślizg ceny (bps)<input id="exchange-slippage" type="number" min="0" max="100" step="1" required></label>
-                <label>Stop loss (%)<input id="exchange-stop-loss" type="number" min="0.10" max="20" step="0.01" required></label>
-                <label>Próg uruchomienia stopu kroczącego (%)<input id="exchange-trail-activation" type="number" min="0.10" max="50" step="0.01" required></label>
-                <label>Odstęp stopu kroczącego (%)<input id="exchange-trail-distance" type="number" min="0.10" max="20" step="0.01" required></label>
-                <label>Limit czasu przed aktywacją stopu (min)<input id="exchange-max-hold" type="number" min="60" max="240" step="15" value="60" required></label>
+              <div class="fields model-fields">
+                <label>Limit zlecenia (USDT)<input id="exchange-order-limit" type="number" min="0.01" max="1000000" step="0.01" aria-describedby="exchange-order-limit-note" required><small id="exchange-order-limit-note">Maksymalna wartość pojedynczego zlecenia wejścia.</small></label>
+                <label>Limit ekspozycji (USDT)<input id="exchange-exposure-limit" type="number" min="0.01" max="1000000" step="0.01" aria-describedby="exchange-exposure-limit-note" required><small id="exchange-exposure-limit-note">Górny limit wartości pozycji. Automat może wcześniej zmniejszyć planowane wejście.</small></label>
+                <label>Dzienny limit straty (USDT)<input id="exchange-daily-loss-limit" type="number" min="0.01" max="1000000" step="0.01" aria-describedby="exchange-daily-loss-note" required><small id="exchange-daily-loss-note">Po osiągnięciu progu nowe wejścia są wstrzymane do północy UTC.</small></label>
+                <label>Maks. poślizg ceny (bps)<input id="exchange-slippage" type="number" min="0" max="100" step="1" aria-describedby="exchange-slippage-note" required><small id="exchange-slippage-note">Dopuszczalne odchylenie od bieżącej oferty przy ustalaniu ceny zlecenia. 1 bps to 0,01%.</small></label>
+                <label>Stop loss (%)<input id="exchange-stop-loss" type="number" min="0.10" max="20" step="0.01" aria-describedby="exchange-stop-loss-note" required><small id="exchange-stop-loss-note">Próg ruchu ceny przeciw pozycji, po którym automat próbuje ją zamknąć.</small></label>
+                <label>Próg uruchomienia stopu kroczącego (%)<input id="exchange-trail-activation" type="number" min="0.10" max="50" step="0.01" aria-describedby="exchange-trail-activation-note" required><small id="exchange-trail-activation-note">Korzystna zmiana ceny od wejścia, która uruchamia stop kroczący.</small></label>
+                <label>Odstęp stopu kroczącego (%)<input id="exchange-trail-distance" type="number" min="0.10" max="20" step="0.01" aria-describedby="exchange-trail-distance-note" required><small id="exchange-trail-distance-note">Odstęp stopu od najlepszej ceny zaobserwowanej po wejściu.</small></label>
+                <label>Limit czasu przed aktywacją stopu (min)<input id="exchange-max-hold" type="number" min="60" max="240" step="15" value="60" aria-describedby="exchange-max-hold-note" required><small id="exchange-max-hold-note">Po tym czasie automat próbuje zamknąć pozycję, jeśli stop kroczący czeka na aktywację.</small></label>
               </div>
               <div class="actions save-actions"><button id="exchange-config-save" type="submit" class="primary" disabled>Zapisz limity</button></div>
             </fieldset>
           </form>
-          <p class="muted footnote">Limity zapisują się osobno dla każdego środowiska i rynku. Limit zlecenia może wynosić najwyżej tyle, co limit ekspozycji. 1 bps to 0,01%.</p>
+          <p class="muted footnote">Limity zapisują się osobno dla każdego środowiska i rynku. Limit zlecenia może wynosić najwyżej tyle, co limit ekspozycji.</p>
           <p class="muted footnote">Dzienny limit straty uwzględnia wynik netto automatu w dniu UTC i szacowaną stratę otwartej pozycji. Zmiana ceny lub częściowe wykonanie mogą zwiększyć stratę ponad ustawiony próg.</p>
           <p class="muted footnote">Otwarta pozycja korzysta z procentów stopu zapisanych przy jej otwarciu.</p>
           <p class="muted footnote">Limit czasu dotyczy nowych pozycji przed aktywacją stopu kroczącego. Pozostałe limity, poślizg i zasady finansowania działają niezależnie.</p>
@@ -491,31 +595,6 @@
       <form id="application-settings-form">
         <fieldset id="application-settings-fields" disabled>
           <label for="app-language">Język / Language</label><select id="app-language"><option value="pl">Polski</option><option value="en">English</option></select>
-          <h3>Skanowanie rynku Auto Paper</h3>
-          <p class="muted hint">Filtry obowiązują w następnych analizach. Pola modelu pokazują parametry używane do oceny sygnałów.</p>
-          <div class="fields">
-            <label>Minimalny obrót 24 h (USDT)<input id="setting-turnover" type="number" min="100000" max="10000000000" step="100000" required></label>
-            <label>Maksymalny spread (%)<input id="setting-spread" type="number" min="0.01" max="1" step="0.01" required></label>
-            <label>Liczba analizowanych par<input id="setting-pairs" type="number" min="1" max="24" step="1" required></label>
-            <label>Stop loss modelu (%)<input id="setting-stop" type="number" disabled></label>
-            <label>Take profit modelu (%)<input id="setting-take" type="number" disabled></label>
-            <label>Horyzont modelu (min)<input id="setting-hold" type="number" value="60" readonly></label>
-          </div>
-          <h3>Czas pozycji Paper</h3>
-          <div class="fields">
-            <label>Auto Paper Spot (min)<input id="setting-paper-spot-hold" type="number" min="60" max="240" step="15" value="60" required></label>
-            <label>Auto Futures Paper (min)<input id="setting-paper-futures-hold" type="number" min="60" max="240" step="15" value="60" required></label>
-          </div>
-          <p class="muted hint">Zapisany limit czasu obowiązuje przy nowych pozycjach w wybranym trybie Paper. Model prognozuje ruch w horyzoncie 60 minut.</p>
-          <fieldset id="daily-goal-settings" disabled>
-            <legend class="visually-hidden">Dzienny cel zysku Auto Paper</legend>
-            <label class="toggle"><input id="setting-daily-goal-enabled" type="checkbox"><span>Dzienny cel zysku Auto Paper</span></label>
-            <div class="fields">
-              <label>Cel zysku (%)<input id="setting-daily-target" type="number" min="0.1" max="100" step="0.1" value="10" required disabled></label>
-              <label>Działanie po osiągnięciu celu<select id="setting-daily-action" disabled><option value="pause">Zamknij pozycje i wstrzymaj</option><option value="observe">Tylko pokazuj postęp</option></select></label>
-            </div>
-            <p id="daily-goal-settings-note" class="muted hint">Wstrzymaj Auto Paper, aby zmienić dzienny cel.</p>
-          </fieldset>
           <p id="settings-feedback" class="muted hint" role="status">Odczytywanie ustawień…</p>
           <button id="save-application-settings" class="primary" type="submit">Zapisz ustawienia aplikacji</button>
         </fieldset>
@@ -534,7 +613,7 @@
       <h3>Dane rynku i wykonanie transakcji</h3>
       <p>Auto Paper i Paper z notowaniami pobierają prawdziwe ceny Bybit. Zakupy w tych zakładkach rozliczają się na wirtualnym saldzie. Bybit Demo odczytuje konto demonstracyjne, a Live odczytuje rzeczywiste konto po dodaniu odpowiedniego klucza API.</p>
       <h3>Uruchomienie automatu</h3>
-      <ol><li>Otwórz Auto Paper i wybierz poziom ryzyka.</li><li>W Ustawieniach możesz zmienić filtry rynku i sprawdzić parametry wyjścia.</li><li>Kliknij Uruchom automat. Stan skanowania i powody pominięcia par zobaczysz nad tabelą.</li><li>Otwarte pozycje i wynik netto znajdziesz pod oceną par. Brak przewagi po kosztach oznacza oczekiwanie na kolejne dane.</li></ol>
+      <ol><li>Otwórz Auto Paper i wybierz poziom ryzyka.</li><li>Ustaw filtry rynku i czas pozycji w sekcji Ustawienia automatu w wybranej zakładce. Przejrzyj sugestie i zapisz wybrane zmiany.</li><li>Kliknij Uruchom automat. Stan skanowania i powody pominięcia par zobaczysz nad tabelą.</li><li>Otwarte pozycje i wynik netto znajdziesz pod oceną par. Brak przewagi po kosztach oznacza oczekiwanie na kolejne dane.</li></ol>
       <h3>Auto Futures Paper</h3>
       <p>Wybierz poziom ryzyka i uruchom symulację long i short na osobnym rachunku 1×. Włącz ją ponownie po restarcie. Dzienny cel zysku dotyczy zakładki Auto Paper Spot.</p>
       <p>Model korzysta z 280–400 zamkniętych świec 15-minutowych. Ostatnie 80 świec służy do oceny historycznych decyzji. Oficjalne komunikaty Bybit są filtrem ostrzeżeń. Fora i inne portale nie są źródłem sygnałów.</p>
