@@ -392,6 +392,24 @@ test("Bybit holds a confirmed position until its pinned deadline across a config
   assert.equal(restored.snapshot().pending.reason, "time-limit");
 });
 
+test("Futures explains why an eligible pair in Hedge mode is skipped and submits no order", async t => {
+  const f = setup(t, { market: "futures" });
+  const events = [];
+  f.book.log = (type, details) => events.push({ type, ...details });
+  f.bybit.tradingAccount = async () => ({ availableQuote: 0, hasOpenOrders: false,
+    marginMode: "ISOLATED_MARGIN", positionMode: "hedge", position: null });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const view = f.book.snapshot();
+  assert.equal(view.reasonCode, "futures-hedge-mode");
+  assert.match(view.lastScan.reason, /Hedge.*One-Way/);
+  assert.equal(view.pending, null);
+  assert.deepEqual(f.sent, []);
+  assert.ok(events.some(event => event.type === "state-transition" && event.reasonCode === "futures-hedge-mode"
+    && event.symbol === "EXAMPLEUSDT"));
+});
+
 test("a throttled market scan records the real error and waits before another scan", async t => {
   const f = setup(t, { environment: "demo-trading" });
   const events = [];

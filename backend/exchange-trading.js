@@ -29,6 +29,7 @@ const STATUS_TEXT = Object.freeze({
   "entry-used": "Automat podjął już próbę wejścia na tej parze w bieżącej świecy.",
   "account-busy": "Na tej parze są środki, pozycja lub zlecenia spoza automatu.",
   "futures-mode": "Sprawdź w Bybit tryb One-Way, izolowany depozyt, dźwignię 1× i wyłączone automatyczne dodawanie depozytu.",
+  "futures-hedge-mode": "Dla tej pary Bybit zgłasza tryb Hedge. Automat Futures wymaga trybu jednokierunkowego (One-Way).",
   "funding-close": "Zbliża się rozliczenie funding. Wejście na tej parze czeka.",
   "funding-pending": "Oczekiwanie na potwierdzenie rozliczenia funding przez Bybit.",
   "no-edge": "Bieżąca cena, koszty i wybrany poślizg przekraczają przewagę sygnału.",
@@ -327,6 +328,9 @@ class ExchangeBook {
       if (!reason) return;
       this.lastScan.reason = STATUS_TEXT[reason];
       this.transition("waiting", reason);
+      if (reason === "futures-hedge-mode" || reason === "futures-mode") {
+        this.emit("state-transition", { status: "waiting", reasonCode: reason, symbol: candidate.symbol });
+      }
     }
   }
 
@@ -343,6 +347,7 @@ class ExchangeBook {
       client.tradingAccount(this.environment, this.market, auth.credentials, symbol, { signal })
     ]);
     signal.throwIfAborted();
+    if (this.market === "futures" && account.positionMode === "hedge") return "futures-hedge-mode";
     if (account.hasOpenOrders !== false || (this.market === "spot"
       ? !onlyTrackedSpotResidual(account, this.state.orders, auth.uid, symbol) : account.position?.qty !== 0)) return "account-busy";
     if (this.market === "futures" && !marketModeOK(account)) return "futures-mode";

@@ -8,6 +8,8 @@ Panel **Automat Bybit** rozdziela środki demonstracyjne **Bybit Demo** i rzeczy
 2. W PoloqP wybierz **Automat Bybit → Bybit Demo**, a potem **Dodaj lub zmień API do handlu**. Wpisz klucz i sekret w oknie Windows. Wybierz rynek i zapisz wartości limitów. Dla Futures na giełdzie ustaw tryb One-Way, izolowany depozyt i dźwignię 1×. Wyłącz automatyczne dodawanie depozytu.
 3. Kliknij **Odśwież stan giełdy** i sprawdź uprawnienia. Następnie kliknij **Uruchom automat**. Skan wyświetla czas, liczbę sprawdzonych par, najlepszego kandydata oraz powód pominięcia. Przejrzyj w historii giełdy cały cykl od wejścia do wyjścia przed osobnym startem w Live.
 
+Jeśli powodem pominięcia jest **tryb Hedge**, sprawdź tryb pozycji tej pary na giełdzie. Ustawienie pojedynczej pary ma pierwszeństwo przed ustawieniem dla wszystkich par rozliczanych w USDT. Zmianę wykonujesz na koncie odpowiedniego środowiska w Bybit. [Tryby pozycji Bybit](https://bybit-exchange.github.io/docs/v5/position/position-mode)
+
 ## Sugestia limitu zlecenia
 
 Wybierz Demo albo Live oraz rynek Spot lub Futures. W sekcji **Limity automatu** uzupełnij pola i kliknij **Sprawdź limity ryzyka**. Aplikacja porównuje stop loss 1,5%, 2%, 2,5% i wartość z formularza. Dla każdej wartości pokazuje szacunek straty przy wpisanym limicie zlecenia oraz sugerowaną kwotę. Obliczenie używa tych samych zasad określania wielkości wejścia co automat, z pełnym dostępnym budżetem dziennym i pojemnością limitu ekspozycji.

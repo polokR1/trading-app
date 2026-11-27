@@ -222,6 +222,7 @@
     "Automat podjął już próbę wejścia na tej parze w bieżącej świecy.": "Automation already attempted entry on this pair during the current candle.",
     "Na tej parze są środki, pozycja lub zlecenia spoza automatu.": "This pair has assets, a position or orders outside this automation.",
     "Sprawdź w Bybit tryb One-Way, izolowany depozyt, dźwignię 1× i wyłączone automatyczne dodawanie depozytu.": "Check that Bybit uses one-way mode, isolated margin and 1× leverage with auto add margin disabled.",
+    "Dla tej pary Bybit zgłasza tryb Hedge. Automat Futures wymaga trybu jednokierunkowego (One-Way).": "Bybit reports hedge mode for this pair. Futures automation requires one-way mode.",
     "Zbliża się rozliczenie funding. Wejście na tej parze czeka.": "Funding is due soon. Entry for this pair is on hold.",
     "Oczekiwanie na potwierdzenie rozliczenia funding przez Bybit.": "Waiting for Bybit to confirm funding settlement.",
     "Bieżąca cena, koszty i wybrany poślizg przekraczają przewagę sygnału.": "The current price, costs and configured slippage outweigh the signal's expected advantage.",

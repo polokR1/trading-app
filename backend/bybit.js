@@ -6,6 +6,7 @@ const SYMBOL = "BTCUSDT";
 const PUBLIC_ORIGIN = "https://api.bybit.com";
 const PUBLIC_TICKERS = `${PUBLIC_ORIGIN}/v5/market/tickers`;
 const DEMO_ORIGIN = "https://api-demo.bybit.com";
+const ACCOUNT_INFO_PATH = "/v5/account/info";
 const RECV_WINDOW = "5000";
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_BTC_PRICE = 10_000_000;
@@ -297,9 +298,15 @@ function tradingSequence(value) {
   return seq;
 }
 
-function tradingPosition(result, symbol, marginMode) {
-  const [item] = responseList(result, "linear", 1);
-  requireResponse(result.nextPageCursor === "" && item?.symbol === symbol && [0, 1, 2].includes(item.positionIdx)
+function tradingPositionState(result, symbol, marginMode) {
+  const rows = responseList(result, "linear", 2);
+  const cursor = pageCursor(result.nextPageCursor);
+  if (rows.length === 2 && rows.every(row => row?.symbol === symbol)
+      && rows.some(row => row.positionIdx === 1) && rows.some(row => row.positionIdx === 2)) {
+    return { positionMode: "hedge", position: null };
+  }
+  const [item] = rows;
+  requireResponse(rows.length === 1 && cursor === "" && item?.symbol === symbol && [0, 1, 2].includes(item.positionIdx)
     && [0, 1].includes(item.autoAddMargin));
   const qty = strictNumber(item.size);
   requireResponse(Number.isFinite(qty) && (qty === 0 ? item.side === "" : ["Buy", "Sell"].includes(item.side)));
@@ -310,7 +317,7 @@ function tradingPosition(result, symbol, marginMode) {
   const averagePrice = qty === 0 ? null : strictNumber(item.avgPrice);
   requireResponse(averagePrice === null || averagePrice > 0);
   const seq = qty === 0 && (item.seq === -1 || item.seq === "-1") ? null : tradingSequence(item.seq);
-  return { qty, side, positionIdx: item.positionIdx, leverage, autoAddMargin: item.autoAddMargin === 1, averagePrice, seq };
+  return { position: { qty, side, positionIdx: item.positionIdx, leverage, autoAddMargin: item.autoAddMargin === 1, averagePrice, seq } };
 }
 
 function tradingFeeDetail(value) {
@@ -744,7 +751,7 @@ class BybitClient {
     const [wallet, orders, account, position] = await Promise.all([
       this.#tradingGet(connection, "/v5/account/wallet-balance", { accountType: "UNIFIED", coin: "USDT," + base }, signal),
       this.#tradingGet(connection, "/v5/order/realtime", { category, symbol, openOnly: 0, limit: 1 }, signal),
-      futures ? this.#tradingGet(connection, "/v5/account/info", null, signal) : null,
+      futures ? this.#tradingGet(connection, ACCOUNT_INFO_PATH, null, signal) : null,
       futures ? this.#tradingGet(connection, "/v5/position/list", { category, symbol }, signal) : null
     ]);
     const balances = tradingWallet(wallet.result, base);
@@ -752,9 +759,10 @@ class BybitClient {
     if (!futures) return { ...balances, hasOpenOrders, position: null };
     const { marginMode } = account.result;
     requireResponse(MARGIN_MODES.has(marginMode));
-    // Opening Futures uses isolated cash. Other margin modes can still expose a position for reconciliation.
-    if (marginMode !== "ISOLATED_MARGIN") balances.availableQuote = 0;
-    return { ...balances, hasOpenOrders, marginMode, position: tradingPosition(position.result, symbol, marginMode) };
+    const positionState = tradingPositionState(position.result, symbol, marginMode);
+    // Futures entries require isolated cash and a one-way position.
+    if (marginMode !== "ISOLATED_MARGIN" || positionState.positionMode === "hedge") balances.availableQuote = 0;
+    return { ...balances, hasOpenOrders, marginMode, ...positionState };
   }
 
   async tradingSubmit(environment, market, credentials, order, { signal } = {}) {
@@ -1049,7 +1057,10 @@ class BybitClient {
     if (auth && payload.retCode === 10003) throw new BybitError(live ? "LIVE_KEY_ENVIRONMENT" : "DEMO_KEY_ENVIRONMENT");
     if (auth && AUTH_CODES.has(payload.retCode)) throw new BybitError(authError);
     if (payload.retCode !== 0) throw new BybitError("BYBIT_UNAVAILABLE");
-    requireResponse(validTimestamp(payload.time) && payload.result &&
+    // Bybit can omit the response timestamp when returning account settings.
+    const accountInfoWithoutTime = auth && body === undefined && !Object.hasOwn(payload, "time")
+      && url === (live ? PUBLIC_ORIGIN : DEMO_ORIGIN) + ACCOUNT_INFO_PATH;
+    requireResponse((validTimestamp(payload.time) || accountInfoWithoutTime) && payload.result &&
       typeof payload.result === "object" && !Array.isArray(payload.result));
     return { time: payload.time, result: payload.result };
   }
