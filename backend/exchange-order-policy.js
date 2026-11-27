@@ -115,14 +115,34 @@ function spotBelowMinimum(rules, quantity, bid) {
   return qty < minQty || qty * price < minValue * SCALE;
 }
 
+function sizingLossFraction(market, config) {
+  return config.stopLossPct / 100 + COST_BUFFER[market] * 2 + config.slippageBps / 5000;
+}
+
 function entryCapacity(market, config, freeQuote, realized, direction) {
   const costs = COST_BUFFER[market];
-  const worstMove = config.stopLossPct / 100 + costs * 2 + config.slippageBps / 5000;
+  const worstMove = sizingLossFraction(market, config);
   const headroom = direction === "long" ? 1 + (config.trailActivationPct + 2 * config.trailDistancePct) / 100 : 1;
   return Math.min(config.orderLimit, config.exposureLimit / headroom, freeQuote / (1 + costs),
     (config.dailyLossLimit + Math.min(0, realized)) / worstMove);
 }
 
+function riskAdvice(market, config) {
+  if (!EXCHANGE_MARKETS.includes(market) || !validConfig(config)) return null;
+  const scenarios = [...new Set([1.5, 2, 2.5, config.stopLossPct])].sort((a, b) => a - b).map(stopLossPct => {
+    const scenario = { ...config, stopLossPct };
+    // The long-side exposure reserve is also the stricter sizing limit for a Futures profile.
+    const available = entryCapacity(market, scenario, Infinity, 0, "long");
+    const rounded = available >= config.orderLimit ? config.orderLimit : Math.floor(available * 100) / 100;
+    return { stopLossPct, lossUsdt: config.orderLimit * sizingLossFraction(market, scenario),
+      orderLimit: rounded >= 0.01 ? rounded : null };
+  });
+  const current = scenarios.find(item => item.stopLossPct === config.stopLossPct);
+  return { orderLimit: config.orderLimit, dailyLossLimit: config.dailyLossLimit, stopLossPct: config.stopLossPct,
+    costPerSidePct: COST_BUFFER[market] * 100, slippageBps: config.slippageBps,
+    suggestedOrderLimit: current.orderLimit, scenarios };
+}
+
 module.exports = { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, LINK, ORDER_ID, ORDER_SIDES, SEQUENCE, BAR_MS,
   FUNDING_BUFFER, COST_BUFFER, MAX_QUOTE_AGE, fields, isPlain, number, nonnegative, positive, timestamp, dayAt,
-  approxEqual, liveQuote, decimal, validConfig, buildTicket, spotBelowMinimum, entryCapacity };
+  approxEqual, liveQuote, decimal, validConfig, buildTicket, spotBelowMinimum, entryCapacity, riskAdvice };

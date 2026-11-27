@@ -84,11 +84,26 @@ if (!process.versions.electron) {
     }`);
     await until(window, "!document.getElementById('exchange-config-fields').disabled", "Live Futures settings ready");
     assert.equal(await page(window, "document.getElementById('exchange-live-notice').hidden"), false);
-    const fields = { "order-limit": "30", "exposure-limit": "35", "daily-loss-limit": "2",
+    const fields = { "order-limit": "30", "exposure-limit": "35", "daily-loss-limit": "0.5",
       slippage: "15", "stop-loss": "2", "trail-activation": "4", "trail-distance": "1", "max-hold": "135" };
     await page(window, `{
       for (const [key, value] of Object.entries(${JSON.stringify(fields)})) {
         const field = document.getElementById('exchange-' + key);
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      document.getElementById('exchange-risk-check').click();
+    }`);
+    await until(window, "!document.getElementById('exchange-risk-advice').hidden", "Live Futures risk advice shown");
+    assert.match(await page(window, "document.getElementById('exchange-risk-limit').textContent"), /18[,.]51/);
+    assert.equal(await page(window, "document.getElementById('exchange-risk-table').tBodies[0].rows.length"), 3);
+    assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).config, null);
+    await page(window, "document.getElementById('exchange-risk-apply').click()");
+    assert.equal(await page(window, "document.getElementById('exchange-order-limit').valueAsNumber"), 18.51);
+    assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).config, null);
+    await page(window, `{
+      for (const [id, value] of [['order-limit','30'], ['daily-loss-limit','2']]) {
+        const field = document.getElementById('exchange-' + id);
         field.value = value;
         field.dispatchEvent(new Event('input', { bubbles: true }));
       }
@@ -301,7 +316,7 @@ if (!process.versions.electron) {
     assert.deepEqual(isolation.methods, ["appSettings", "arm", "autoConfigure", "autoSnapshot", "autoStart", "autoStop",
       "close", "configure", "connectionStatus", "demoCancelOrder", "demoOrderConnection", "demoOrdersSnapshot",
       "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "exchangeClose", "exchangeConfigure",
-      "exchangeConnection", "exchangeRefresh", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoSnapshot",
+      "exchangeConnection", "exchangeRefresh", "exchangeRiskAdvice", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoSnapshot",
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
       "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "snapshot", "status", "step", "suggestModelSettings"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);

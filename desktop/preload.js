@@ -40,6 +40,7 @@ if (process.isMainFrame) {
     demoResolveUnknown: linkId => invoke("demoResolveUnknown", linkId),
     demoRefreshOrders: () => invoke("demoRefreshOrders"),
     exchangeSnapshot: (environment, market) => invoke("exchangeSnapshot", environment, market),
+    exchangeRiskAdvice: (environment, market, config) => invoke("exchangeRiskAdvice", environment, market, config),
     exchangeConfigure: (environment, market, config) => invoke("exchangeConfigure", environment, market, config),
     exchangeStart: (environment, market, confirmed) => invoke("exchangeStart", environment, market, confirmed),
     exchangeStop: (environment, market) => invoke("exchangeStop", environment, market),

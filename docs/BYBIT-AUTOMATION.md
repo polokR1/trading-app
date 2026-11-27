@@ -8,6 +8,12 @@ Panel **Automat Bybit** rozdziela środki demonstracyjne **Bybit Demo** i rzeczy
 2. W PoloqP wybierz **Automat Bybit → Bybit Demo**, a potem **Dodaj lub zmień API do handlu**. Wpisz klucz i sekret w oknie Windows. Wybierz rynek i zapisz wartości limitów. Dla Futures na giełdzie ustaw tryb One-Way, izolowany depozyt i dźwignię 1×. Wyłącz automatyczne dodawanie depozytu.
 3. Kliknij **Odśwież stan giełdy** i sprawdź uprawnienia. Następnie kliknij **Uruchom automat**. Skan wyświetla czas, liczbę sprawdzonych par, najlepszego kandydata oraz powód pominięcia. Przejrzyj w historii giełdy cały cykl od wejścia do wyjścia przed osobnym startem w Live.
 
+## Sugestia limitu zlecenia
+
+Wybierz Demo albo Live oraz rynek Spot lub Futures. W sekcji **Limity automatu** uzupełnij pola i kliknij **Sprawdź limity ryzyka**. Aplikacja porównuje stop loss 1,5%, 2%, 2,5% i wartość z formularza. Dla każdej wartości pokazuje szacunek straty przy wpisanym limicie zlecenia oraz sugerowaną kwotę. Obliczenie używa tych samych zasad określania wielkości wejścia co automat, z pełnym dostępnym budżetem dziennym i pojemnością limitu ekspozycji.
+
+Szacunek obejmuje ruch ceny do stopu, rezerwę kosztów i wpisany poślizg po obu stronach. Faktyczna strata może wzrosnąć przy gorszej cenie, przerwie w połączeniu albo częściowym wykonaniu. Wyliczenie dotyczy wybranego rynku. Podczas pracy automatu można porównać zapisaną konfigurację. Przycisk **Wstaw proponowaną kwotę** edytuje formularz zatrzymanego automatu. Zatwierdź zmianę osobno przyciskiem **Zapisz limity**.
+
 Demo rozlicza zlecenia na demonstracyjnym rachunku giełdy. Paper rozlicza transakcje wewnątrz aplikacji. Konto Global Demo posiada osobny identyfikator i oddzielny adres API. [Bybit Demo Trading](https://bybit-exchange.github.io/docs/v5/demo) · [Uprawnienia API](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
 
 ## Start w Live

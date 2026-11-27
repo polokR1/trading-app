@@ -3,9 +3,10 @@
 const { randomBytes } = require("node:crypto");
 const { Store } = require("./store");
 const { ExchangeScanner } = require("./exchange-scan");
+const { MIN_NET_PCT, MIN_VALIDATION_TRADES } = require("./auto-model");
 const { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, ORDER_ID, BAR_MS, FUNDING_BUFFER,
   COST_BUFFER, MAX_QUOTE_AGE, fields, number, nonnegative, positive, timestamp, approxEqual, liveQuote,
-  validConfig, buildTicket, spotBelowMinimum, entryCapacity } = require("./exchange-order-policy");
+  validConfig, buildTicket, spotBelowMinimum, entryCapacity, riskAdvice } = require("./exchange-order-policy");
 const { TERMINAL, OUTSTANDING, initialState, validateState, expectedSide, dayAt, dayKey, addDay, settleOrder, retainSpotDust,
   settleFunding } = require("./exchange-state");
 const { advanceProtection, stopTriggered, protectionView } = require("./exchange-protection");
@@ -513,7 +514,8 @@ class ExchangeBook {
 }
 
 const COMMAND_FIELDS = Object.freeze({
-  exchangeSnapshot: ["market"], exchangeConfigure: ["market", "config"], exchangeStart: ["market", "confirmed"],
+  exchangeSnapshot: ["market"], exchangeConfigure: ["market", "config"], exchangeRiskAdvice: ["market", "config"],
+  exchangeStart: ["market", "confirmed"],
   exchangeStop: ["market"], exchangeRefresh: ["market"], exchangeClose: ["market", "confirmed"], exchangeConnection: ["action"]
 });
 const EXCHANGE_COMMANDS = Object.keys(COMMAND_FIELDS);
@@ -549,6 +551,12 @@ class ExchangeTrading {
     }
     switch (type) {
       case "exchangeSnapshot": return book.snapshot();
+      case "exchangeRiskAdvice": {
+        const advice = riskAdvice(market, command.config);
+        if (!advice) throw commandError("Sprawdź wartości limitów i minimalny krok ustawień.");
+        return { environment, market, ...advice,
+          signalRules: { minNetPct: MIN_NET_PCT, minValidationTrades: MIN_VALIDATION_TRADES } };
+      }
       case "exchangeConfigure": return book.configure(command.config);
       case "exchangeStart": return book.start(command.confirmed);
       case "exchangeStop": return book.stop();

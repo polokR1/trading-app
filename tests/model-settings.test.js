@@ -89,6 +89,26 @@ test("requesting a proposal does not alter saved settings or arm any market", t 
   assert.equal(service.dispatch({ type: "exchangeSnapshot", environment: "live-trading", market: "spot" }).running, false);
 });
 
+test("exchange risk advice previews unsaved Live limits without configuring or starting the book", t => {
+  const service = fixture(t).create();
+  const mode = { environment: "live-trading", market: "futures" };
+  const draft = { orderLimit: 30, exposureLimit: 35, dailyLossLimit: 0.5, slippageBps: 15,
+    stopLossPct: 2, trailActivationPct: 4, trailDistancePct: 1, maxHoldMinutes: 135 };
+  const advice = service.dispatch({ type: "exchangeRiskAdvice", ...mode, config: draft });
+  assert.equal(advice.suggestedOrderLimit, 18.51);
+  assert.equal(advice.environment, mode.environment);
+  assert.equal(advice.market, mode.market);
+  assert.deepEqual(advice.signalRules, { minNetPct: 0.08, minValidationTrades: 5 });
+  const snapshot = service.dispatch({ type: "exchangeSnapshot", ...mode });
+  assert.equal(snapshot.config, null);
+  assert.equal(snapshot.running, false);
+  assert.equal(snapshot.pending, null);
+  assert.throws(() => service.dispatch({ type: "exchangeRiskAdvice", ...mode, config: { ...draft, dailyLossLimit: 0 } }),
+    { code: "VALIDATION_ERROR" });
+  assert.throws(() => service.dispatch({ type: "exchangeRiskAdvice", ...mode, environment: "paper-auto", config: draft }),
+    { code: "VALIDATION_ERROR" });
+});
+
 test("legacy scan changes cannot alter an active exchange model that inherits its filters", t => {
   const service = fixture(t).create();
   const live = { environment: "live-trading", market: "spot" };

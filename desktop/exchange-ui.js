@@ -48,6 +48,8 @@
   let active = false;
   let engineState = "starting";
   let rowsSignature = "";
+  let renderedAdvice;
+  let renderedAdviceLocale;
   const supported = ["exchangeSnapshot", "exchangeConnection", ...Object.values(operations).map(([method]) => method)]
     .every(method => typeof bridge?.[method] === "function");
   const ready = () => active && supported && engineState === "ready";
@@ -57,7 +59,7 @@
     if (!modes.has(key)) {
       modes.set(key, {
         environment, market, snapshot: null, draft: null, feedback: null, readError: "",
-        generation: 0, nextPoll: 0, reading: false, refreshing: false, stopping: false, mutation: null
+        generation: 0, nextPoll: 0, reading: false, refreshing: false, stopping: false, mutation: null, riskAdvice: null
       });
     }
     return modes.get(key);
@@ -164,6 +166,7 @@
     mode.snapshot = snapshot;
     mode.readError = "";
     if (savedConfig) mode.draft = null;
+    if (savedConfig || configChanged) mode.riskAdvice = null;
     if (current === mode && !mode.draft && (savedConfig || configChanged)) loadFields(mode);
   }
 
@@ -182,6 +185,76 @@
 
   function canConfigure(mode) {
     return canChange(mode) && !mode.snapshot.running && !mode.snapshot.closing;
+  }
+
+  function limitFields() {
+    const config = Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).valueAsNumber]));
+    $("exchange-exposure-limit").setCustomValidity(config.orderLimit > config.exposureLimit
+      ? t("Limit ekspozycji musi być równy limitowi zlecenia lub większy.") : "");
+    return $("exchange-config-form").reportValidity() ? config : null;
+  }
+
+  function canCheckRisk(mode) {
+    return typeof bridge?.exchangeRiskAdvice === "function" && canChange(mode) && !mode.riskAdvice?.pending
+      && (canConfigure(mode) || Boolean(mode.snapshot.config));
+  }
+
+  function hasSuggestedAmount(advice) {
+    return Number.isFinite(advice?.suggestedOrderLimit) && advice.suggestedOrderLimit < advice.orderLimit;
+  }
+
+  async function checkRisk(mode) {
+    if (!canCheckRisk(mode)) return;
+    const config = canConfigure(mode) ? limitFields() : mode.snapshot.config;
+    if (!config) return;
+    const state = mode.riskAdvice = { pending: true };
+    render();
+    try {
+      const result = await request("exchangeRiskAdvice", mode.environment, mode.market, config);
+      if (result?.environment !== mode.environment || result.market !== mode.market || !Array.isArray(result.scenarios)) {
+        throw new Error("Nie udało się przeliczyć limitów ryzyka.");
+      }
+      state.result = result;
+    } catch (error) {
+      state.error = error;
+    } finally {
+      state.pending = false;
+      if (current === mode && mode.riskAdvice === state) render();
+    }
+  }
+
+  function renderRiskAdvice(mode) {
+    const state = mode.riskAdvice;
+    const result = state?.result;
+    $("exchange-risk-check").disabled = !canCheckRisk(mode);
+    showMessage("exchange-risk-status", state?.pending ? t("Przeliczanie limitów ryzyka…")
+      : state?.error ? errorText(state.error) : "");
+    $("exchange-risk-advice").hidden = !result;
+    $("exchange-risk-apply").hidden = !hasSuggestedAmount(result);
+    $("exchange-risk-apply").disabled = !canConfigure(mode);
+    if (!result || (renderedAdvice === result && renderedAdviceLocale === i18n?.locale)) return;
+    renderedAdvice = result;
+    renderedAdviceLocale = i18n?.locale;
+    const amount = value => value === null ? t("Poniżej 0,01 USDT") : number(value, "USDT");
+    write("exchange-risk-limit", amount(result.suggestedOrderLimit));
+    write("exchange-risk-budget", number(result.dailyLossLimit, "USDT"));
+    write("exchange-risk-cost", percent(result.costPerSidePct));
+    const rows = result.scenarios.map(scenario => {
+      const row = document.createElement("tr");
+      const stop = document.createElement("th");
+      stop.scope = "row";
+      stop.textContent = percent(scenario.stopLossPct)
+        + (scenario.stopLossPct === result.stopLossPct ? " · " + t("W formularzu") : "");
+      const loss = document.createElement("td");
+      loss.textContent = number(Math.round(scenario.lossUsdt * 100) / 100, "USDT");
+      const limit = document.createElement("td");
+      limit.textContent = amount(scenario.orderLimit);
+      row.append(stop, loss, limit);
+      return row;
+    });
+    $("exchange-risk-table").tBodies[0].replaceChildren(...rows);
+    write("exchange-risk-model", t("Próg prognozy netto") + " " + percent(result.signalRules?.minNetPct)
+      + " · " + t("Minimum transakcji w walidacji") + " " + number(result.signalRules?.minValidationTrades));
   }
 
   function startBlocker(mode) {
@@ -461,6 +534,7 @@
     $("exchange-close").disabled = !canClose(mode);
     $("exchange-config-fields").disabled = !canConfigure(mode);
     $("exchange-config-save").disabled = $("exchange-config-fields").disabled || !mode.draft;
+    renderRiskAdvice(mode);
     const configLabel = mode.snapshot?.running || mode.snapshot?.closing ? "Zatrzymaj automat przed zmianą limitów."
       : mode.draft ? "Niezapisane zmiany" : mode.snapshot?.config ? "Zapisano" : mode.snapshot ? "Limity nieustawione" : "";
     write("exchange-config-state", t(configLabel));
@@ -508,15 +582,24 @@
       : Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).value]));
     $("exchange-exposure-limit").setCustomValidity("");
     current.feedback = null;
+    current.riskAdvice = null;
     render();
   });
   $("exchange-config-form").addEventListener("submit", event => {
     event.preventDefault();
     if (!canConfigure(current) || !current.draft) return;
-    const config = Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).valueAsNumber]));
-    $("exchange-exposure-limit").setCustomValidity(config.orderLimit > config.exposureLimit
-      ? t("Limit ekspozycji musi być równy limitowi zlecenia lub większy.") : "");
-    if ($("exchange-config-form").reportValidity()) void act(current, "configure", config);
+    const config = limitFields();
+    if (config) void act(current, "configure", config);
+  });
+  $("exchange-risk-check").addEventListener("click", () => void checkRisk(current));
+  $("exchange-risk-apply").addEventListener("click", () => {
+    const result = current.riskAdvice?.result;
+    if (!canConfigure(current) || !hasSuggestedAmount(result)) return;
+    const limit = $("exchange-order-limit");
+    limit.value = result.suggestedOrderLimit;
+    limit.dispatchEvent(new Event("input", { bubbles: true }));
+    current.feedback = { kind: "success", text: "Wpisano proponowaną kwotę. Kliknij Zapisz limity, aby ją zatwierdzić." };
+    render();
   });
   $("exchange-start").addEventListener("click", () => {
     if (!canStart(current)) return;

@@ -512,6 +512,25 @@
               <div class="actions save-actions"><button id="exchange-config-save" type="submit" class="primary" disabled>Zapisz limity</button></div>
             </fieldset>
           </form>
+          <div class="actions save-actions">
+            <button id="exchange-risk-check" type="button" disabled>Sprawdź limity ryzyka</button>
+          </div>
+          <p id="exchange-risk-status" class="action-status" role="status" hidden data-i18n-skip></p>
+          <section id="exchange-risk-advice" class="model-suggestions" aria-labelledby="exchange-risk-heading" hidden>
+            <h4 id="exchange-risk-heading">Sugestia limitu zlecenia</h4>
+            <dl class="data-pairs model-rules">
+              <div><dt>Proponowany limit zlecenia</dt><dd id="exchange-risk-limit" data-i18n-skip>—</dd></div>
+              <div><dt>Dzienny budżet straty</dt><dd id="exchange-risk-budget" data-i18n-skip>—</dd></div>
+              <div><dt>Rezerwa kosztów na stronę</dt><dd id="exchange-risk-cost" data-i18n-skip>—</dd></div>
+            </dl>
+            <p class="muted hint">Wyliczenie korzysta z wpisanych limitów i zakłada pełny dostępny budżet dzienny. Gorsza cena lub częściowe wykonanie mogą zwiększyć stratę.</p>
+            <div class="table-wrap"><table id="exchange-risk-table" aria-label="Porównanie wariantów stop loss">
+              <thead><tr><th>Stop loss</th><th>Szacowana strata przy wpisanej kwocie</th><th>Proponowany limit zlecenia</th></tr></thead>
+              <tbody data-i18n-skip></tbody>
+            </table></div>
+            <p id="exchange-risk-model" class="muted hint" data-i18n-skip></p>
+            <button id="exchange-risk-apply" type="button" hidden>Wstaw proponowaną kwotę</button>
+          </section>
           <p class="muted footnote">Limity zapisują się osobno dla każdego środowiska i rynku. Limit zlecenia może wynosić najwyżej tyle, co limit ekspozycji.</p>
           <p class="muted footnote">Dzienny limit straty uwzględnia wynik netto automatu w dniu UTC i szacowaną stratę otwartej pozycji. Zmiana ceny lub częściowe wykonanie mogą zwiększyć stratę ponad ustawiony próg.</p>
           <p class="muted footnote">Otwarta pozycja korzysta z procentów stopu zapisanych przy jej otwarciu.</p>
