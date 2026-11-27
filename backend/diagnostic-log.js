@@ -36,7 +36,7 @@ const REASONS = new Set([...Object.values(REASON_TEXT), "unknown", "stale-quote"
   "daily-goal-reached", "daily-goal-reset", "daily-goal-config", "risk-profile", "resume", "new-risk-session",
   "funding-unavailable", "funding-incomplete", "funding-payment", "liquidation", "liquidation-shortfall",
   "shutdown", "restart", "initialize", "daily-goal-migration", "valuation-peak", "buy", "sell", "risk-limit",
-  "daily-goal", "emergency-stop", "market-unavailable", "rate-limited"]);
+  "daily-goal", "emergency-stop", "market-unavailable", "rate-limited", "trailing-stop"]);
 const ERRORS = new Set(["UNEXPECTED_ERROR", "BYBIT_RATE_LIMITED", "BYBIT_INVALID_RESPONSE", "BYBIT_UNAVAILABLE",
   "MARKET_UNAVAILABLE", "VALIDATION_ERROR", "STORAGE_ERROR", "STORE_INVALID", "STORE_CONFLICT", "STORE_LOCKED",
   "ENVIRONMENT_BLOCKED", "HALTED", "QUOTE_REQUIRED", "QUOTE_WAIT", "ORDER_REJECTED", "ORDER_RULES",
@@ -52,11 +52,12 @@ const OPERATIONS = new Set(["autoStart", "autoStop", "autoConfigure", "autoFutur
   "updateSettings", "restart", "shutdown", "quote", "scan", "commit", "funding", "initialize", "tick",
   "futuresAutoStart", "futuresAutoStop", "futuresAutoConfigure", "run", "open", "close", "step", "kill", "arm",
   "saveAppSettings", "manageConnection", "demoOrderConnection", "demoPlaceOrder", "demoCancelOrder", "demoResolveUnknown",
-  "refreshAccount", "refreshDemo", "demoRefreshOrders"]);
+  "refreshAccount", "refreshDemo", "demoRefreshOrders", "exchangeConfigure", "exchangeStart", "exchangeStop",
+  "exchangeRefresh", "exchangeClose", "exchangeConnection", "exchangeSettle"]);
 const ENUMS = {
-  environment: new Set(["paper-auto", "paper-futures", "paper", "paper-market", "bybit-demo", "live"]),
+  environment: new Set(["paper-auto", "paper-futures", "paper", "paper-market", "bybit-demo", "live", "demo-trading", "live-trading"]),
   market: new Set(["spot", "futures"]), risk: new Set(["low", "medium", "high"]), side: new Set(["long", "short"]),
-  status: new Set(["stopped", "waiting", "running", "halted", "daily-goal", "starting", "ready", "error", "idle"]),
+  status: new Set(["stopped", "waiting", "running", "halted", "daily-goal", "day-limit", "checking", "starting", "ready", "error", "idle"]),
   previousStatus: new Set(["stopped", "waiting", "running", "halted", "daily-goal", "starting", "ready", "error", "idle"]),
   action: new Set(["pause", "observe"]), operation: OPERATIONS, reasonCode: REASONS, errorCode: ERRORS
 };
@@ -64,7 +65,7 @@ const TIMESTAMPS = new Set(["time", "lastQuoteAt", "lastScanAt", "startedAt", "e
 const COUNTS = new Set(["total", "filtered", "analyzed", "eligible", "positions", "trades", "count", "validationTrades",
   "revision", "rejected", "scanned", "symbols", "longs", "shorts", "settingsRevision", "heartbeatSeconds"]);
 const NONNEGATIVE = new Set(["elapsedMs", "quoteAgeMs", "scanAgeMs", "entry", "exit", "qty", "fees", "cash", "equity",
-  "openingEquity", "targetPct", "drawdownPct", "exposure", "liquidationShortfall", "leverage", "maintenanceMargin", "costPct"]);
+  "openingEquity", "targetPct", "drawdownPct", "exposure", "liquidationShortfall", "leverage", "maintenanceMargin", "costPct", "stopPrice"]);
 const SIGNED = new Set(["netPct", "validationNetPct", "pnl", "funding", "fundingAmount", "amount", "realized", "gain", "gainPct"]);
 const BOOLEANS = new Set(["running", "halted", "paused", "reached", "enabled", "eligible", "fundingComplete", "complete", "hasQuote", "hasScan"]);
 const plain = value => value !== null && typeof value === "object"

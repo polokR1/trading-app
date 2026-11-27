@@ -1,0 +1,521 @@
+"use strict";
+
+(() => {
+  const $ = id => document.getElementById(id);
+  const bridge = window.poloqp;
+  const i18n = window.poloqpI18n;
+  const t = text => i18n?.text(text) ?? text;
+  const demo = "demo-trading";
+  const live = "live-trading";
+  const environments = {
+    [demo]: "Bybit Demo · środki demonstracyjne",
+    [live]: "Bybit Live · prawdziwe pieniądze"
+  };
+  const markets = { spot: "Spot", futures: "Futures USDT" };
+  const fields = {
+    orderLimit: "exchange-order-limit", exposureLimit: "exchange-exposure-limit", dailyLossLimit: "exchange-daily-loss-limit",
+    slippageBps: "exchange-slippage", stopLossPct: "exchange-stop-loss",
+    trailActivationPct: "exchange-trail-activation", trailDistancePct: "exchange-trail-distance"
+  };
+  const fieldEntries = Object.entries(fields);
+  const statuses = {
+    stopped: "Automat zatrzymany", checking: "Sprawdzanie giełdy…", running: "Automat działa",
+    waiting: "Automat czeka na dane lub sygnał", error: "Automat zgłosił błąd", "day-limit": "Osiągnięto dzienny limit straty"
+  };
+  const orderStatuses = {
+    sending: "Wysyłanie", unknown: "Wynik nieznany", acknowledged: "Przyjęto żądanie", New: "Aktywne",
+    PartiallyFilled: "Częściowo wykonane", Filled: "Wykonane", Cancelled: "Anulowane", Rejected: "Odrzucone",
+    PartiallyFilledCanceled: "Częściowo wykonane i anulowane", Deactivated: "Nieaktywne"
+  };
+  const exitReasons = {
+    "stop-loss": "Stop loss", "trailing-stop": "Stop kroczący", "time-limit": "Limit czasu",
+    "daily-loss": "Dzienny limit straty", exposure: "Limit ekspozycji", funding: "Finansowanie kontraktu",
+    manual: "Zamknięcie ręczne"
+  };
+  const operations = {
+    configure: ["exchangeConfigure", "Zapisywanie limitów…", "Limity zapisano."],
+    start: ["exchangeStart", "Uruchamianie automatu…", "Zlecono uruchomienie automatu."],
+    stop: ["exchangeStop", "Zatrzymywanie automatu…", "Automat zatrzymany. Wcześniej wysłane zlecenia mogą się jeszcze wykonać."],
+    refresh: ["exchangeRefresh", "Odczytywanie stanu giełdy…", "Zlecono odczyt stanu giełdy."],
+    close: ["exchangeClose", "Zlecanie zamknięcia pozycji…", "Zlecono zamknięcie pozycji. Sprawdź status wykonania."]
+  };
+  const modes = new Map();
+  const connections = new Map();
+  let current = modeFor(demo, "spot");
+  let review = null;
+  let active = false;
+  let engineState = "starting";
+  let rowsSignature = "";
+  const supported = ["exchangeSnapshot", "exchangeConnection", ...Object.values(operations).map(([method]) => method)]
+    .every(method => typeof bridge?.[method] === "function");
+  const ready = () => active && supported && engineState === "ready";
+
+  function modeFor(environment, market) {
+    const key = environment + ":" + market;
+    if (!modes.has(key)) {
+      modes.set(key, {
+        environment, market, snapshot: null, draft: null, feedback: null, readError: "",
+        generation: 0, nextPoll: 0, reading: false, refreshing: false, stopping: false, mutation: null
+      });
+    }
+    return modes.get(key);
+  }
+
+  function connectionFor(environment) {
+    if (!connections.has(environment)) {
+      connections.set(environment, { configured: null, action: null, changedAt: 0, feedback: null });
+    }
+    return connections.get(environment);
+  }
+
+  function write(id, value) {
+    const element = $(id);
+    if (element.textContent !== value) element.textContent = value;
+  }
+
+  function showMessage(id, value) {
+    write(id, value);
+    $(id).hidden = !value;
+  }
+
+  function number(value, currency = "") {
+    if (typeof value === "string" && value.trim()) value = Number(value);
+    if (!Number.isFinite(value)) return "—";
+    const formatted = new Intl.NumberFormat(i18n?.locale ?? "pl-PL", { maximumFractionDigits: 10 }).format(value);
+    return formatted + (currency ? " " + currency : "");
+  }
+
+  function percent(value) {
+    return Number.isFinite(value) ? number(value) + "%" : "—";
+  }
+
+  function policyText(config) {
+    if (!Number.isFinite(config?.trailActivationPct) || !Number.isFinite(config?.trailDistancePct)) return "";
+    const parts = [t("Próg aktywacji") + " " + percent(config.trailActivationPct),
+      t("Odstęp") + " " + percent(config.trailDistancePct)];
+    if (Number.isFinite(config.stopLossPct)) parts.unshift("Stop loss " + percent(config.stopLossPct));
+    return parts.join(" · ");
+  }
+
+  function writeTime(id, value) {
+    if (typeof value === "string" && /^\d+$/u.test(value)) value = Number(value);
+    const date = typeof value === "number" || typeof value === "string" ? new Date(value) : new Date(NaN);
+    if (Number.isFinite(date.getTime())) {
+      $(id).dateTime = date.toISOString();
+      write(id, new Intl.DateTimeFormat(i18n?.locale ?? "pl-PL", { dateStyle: "medium", timeStyle: "medium" }).format(date));
+    } else {
+      $(id).removeAttribute("datetime");
+      write(id, "—");
+    }
+  }
+
+  function side(value, market) {
+    if (value === "Buy" || value === "long") return market === "futures" ? "Long" : t("Kupno");
+    if (value === "Sell" || value === "short") return market === "futures" ? "Short" : t("Sprzedaż");
+    return "—";
+  }
+
+  function exchangeSide(value) {
+    if (value === "Buy") return t("Kupno");
+    if (value === "Sell") return t("Sprzedaż");
+    return "—";
+  }
+
+  function orderKind(value) {
+    return value === "open" ? t("Otwarcie") : value === "close" ? t("Zamknięcie") : "—";
+  }
+
+  function orderStatus(value) {
+    return Object.hasOwn(orderStatuses, value) ? t(orderStatuses[value]) : typeof value === "string" && value ? value : "—";
+  }
+
+  function exitReason(value) {
+    return Object.hasOwn(exitReasons, value) ? t(exitReasons[value]) : "";
+  }
+
+  function errorText(error) {
+    return t(typeof error?.message === "string" && error.message ? error.message : "Nie udało się wykonać operacji automatu Bybit.");
+  }
+
+  async function request(method, ...args) {
+    let response;
+    try { response = await bridge[method](...args); }
+    catch { throw new Error("Nie udało się połączyć z silnikiem automatu Bybit."); }
+    if (response?.ok !== true) throw response?.error ?? new Error("Nie udało się wykonać operacji automatu Bybit.");
+    return response.snapshot;
+  }
+
+  function loadFields(mode) {
+    for (const [field, id] of fieldEntries) $(id).value = mode.draft?.[field] ?? mode.snapshot?.config?.[field] ?? "";
+    $("exchange-exposure-limit").setCustomValidity("");
+  }
+
+  function acceptSnapshot(mode, snapshot, savedConfig = false) {
+    if (snapshot?.environment !== mode.environment || snapshot.market !== mode.market || typeof snapshot.running !== "boolean") {
+      throw new Error("Silnik zwrócił nieprawidłowy stan automatu Bybit.");
+    }
+    const configChanged = fieldEntries.some(([field]) => mode.snapshot?.config?.[field] !== snapshot.config?.[field]);
+    mode.snapshot = snapshot;
+    mode.readError = "";
+    if (savedConfig) mode.draft = null;
+    if (current === mode && !mode.draft && (savedConfig || configChanged)) loadFields(mode);
+  }
+
+  function busy(mode) {
+    return Boolean(mode.mutation || mode.refreshing || mode.stopping);
+  }
+
+  function canChange(mode) {
+    return ready() && Boolean(mode.snapshot) && !mode.readError && !busy(mode);
+  }
+
+  function hasKey(mode) {
+    const connection = connectionFor(mode.environment);
+    return connection.configured === true && !connection.action;
+  }
+
+  function canConfigure(mode) {
+    return canChange(mode) && !mode.snapshot.running && !mode.snapshot.closing;
+  }
+
+  function canStart(mode) {
+    return canChange(mode) && Boolean(mode.snapshot.config) && !mode.draft && !mode.snapshot.running
+      && mode.snapshot.status !== "checking" && !mode.snapshot.closing && !mode.snapshot.pending
+      && hasKey(mode);
+  }
+
+  function canClose(mode) {
+    return canChange(mode) && Boolean(mode.snapshot.position) && !mode.snapshot.closing && !mode.snapshot.pending && hasKey(mode);
+  }
+
+  function canStop(mode) {
+    return ready() && !mode.stopping && (!mode.snapshot || Boolean(mode.readError) || mode.snapshot.running || mode.snapshot.closing
+      || mode.snapshot.status === "checking" || mode.mutation === "start" || mode.mutation === "close");
+  }
+
+  function canRefresh(mode) {
+    return ready() && !busy(mode) && mode.snapshot?.status !== "checking" && !mode.snapshot?.closing && hasKey(mode);
+  }
+
+  async function readSnapshot(mode) {
+    if (!ready() || mode.reading || busy(mode) || Date.now() < mode.nextPoll) return;
+    mode.reading = true;
+    mode.nextPoll = Date.now() + 1000;
+    const generation = mode.generation;
+    try {
+      const snapshot = await request("exchangeSnapshot", mode.environment, mode.market);
+      if (mode.generation === generation) acceptSnapshot(mode, snapshot);
+    } catch (error) {
+      if (mode.generation === generation) mode.readError = error;
+    } finally {
+      mode.reading = false;
+      if (active && current === mode) render();
+    }
+  }
+
+  async function act(mode, action, value) {
+    const [method, pending, completed] = operations[action];
+    const slot = action === "stop" ? "stopping" : action === "refresh" ? "refreshing" : "mutation";
+    const generation = ++mode.generation;
+    mode[slot] = action;
+    mode.feedback = { kind: "pending", text: pending };
+    render();
+    try {
+      const args = value === undefined ? [] : [value];
+      const snapshot = await request(method, mode.environment, mode.market, ...args);
+      if (mode.generation === generation) {
+        acceptSnapshot(mode, snapshot, action === "configure");
+        mode.feedback = { kind: "success", text: completed };
+      }
+    } catch (error) {
+      if (mode.generation === generation) mode.feedback = { kind: "error", error };
+    } finally {
+      mode[slot] = null;
+      mode.nextPoll = 0;
+      if (active && current === mode) render();
+    }
+  }
+
+  async function connect(environment, action) {
+    const connection = connectionFor(environment);
+    if (!ready() || connection.action) return;
+    connection.action = action;
+    if (action !== "status") connection.feedback = null;
+    render();
+    try {
+      const result = await request("exchangeConnection", environment, action);
+      if (typeof result?.configured !== "boolean") throw new Error("Nie udało się odczytać stanu klucza API automatu.");
+      connection.configured = result.configured;
+      if (result.saved === true || result.removed === true) connection.changedAt = Date.now();
+      if (action === "save") connection.feedback = result.saved === false ? "Anulowano zapis klucza API." : "Klucz API zapisano.";
+      if (action === "remove") connection.feedback = result.removed === false ? "Anulowano usunięcie klucza API." : "Klucz API usunięto.";
+    } catch (error) {
+      connection.feedback = { error };
+    } finally {
+      connection.action = null;
+      if (active && current.environment === environment) render();
+    }
+  }
+
+  function renderAccount(mode) {
+    const connection = connectionFor(mode.environment);
+    const loading = connection.action === "status";
+    const editing = connection.action === "save" || connection.action === "remove";
+    const status = connection.configured ? "Klucz API automatu jest zapisany w Windows."
+      : connection.configured === false ? "Dodaj klucz API automatu dla tego środowiska." : "Stan klucza API automatu jest nieznany.";
+    const keyStatus = editing ? t("Dokończ operację w oknie Windows…")
+      : loading ? t("Sprawdzanie konfiguracji…") : t(status);
+    const feedback = connection.feedback && !editing && !loading
+      ? " · " + (typeof connection.feedback === "string" ? t(connection.feedback) : errorText(connection.feedback.error)) : "";
+    write("exchange-key-status", keyStatus + feedback);
+    write("exchange-key-scope", t(mode.environment === demo ? "Ręczne zlecenia Demo korzystają z tego samego wpisu."
+      : "Podgląd konta Live korzysta z osobnego wpisu."));
+    $("exchange-key-status").dataset.status = connection.feedback?.error ? "unavailable"
+      : connection.action ? "loading" : connection.configured ? "ready" : "idle";
+    const inUse = mode.snapshot?.running || mode.snapshot?.closing;
+    $("exchange-key-save").disabled = !ready() || busy(mode) || Boolean(connection.action) || Boolean(inUse);
+    $("exchange-key-remove").disabled = $("exchange-key-save").disabled || connection.configured !== true
+      || Boolean(mode.snapshot?.pending || mode.snapshot?.position || mode.snapshot?.fundingPending);
+    const account = mode.snapshot?.account;
+    const accountCurrent = Boolean(account && connection.configured === true
+      && (!connection.changedAt || Number(account.checkedAt) >= connection.changedAt));
+    write("exchange-account-status", t(!accountCurrent ? "Brak odczytu konta" : account.connected ? "Odczyt konta gotowy" : "Dane konta niedostępne"));
+    writeTime("exchange-account-time", accountCurrent ? account.checkedAt : null);
+    write("exchange-net-today", number(mode.snapshot?.netToday));
+    write("exchange-day", (mode.snapshot?.day || "—") + (mode.snapshot?.dayLocked ? " · " + t("Nowe wejścia wstrzymane") : ""));
+    showMessage("exchange-funding-note", mode.snapshot?.fundingPending
+      ? t("Wynik netto jest wstępny do czasu potwierdzenia finansowania (funding).") : "");
+  }
+
+  function renderOrders(snapshot) {
+    const pending = snapshot?.pending;
+    const orders = Array.isArray(snapshot?.orders) ? snapshot.orders : [];
+    const orderIds = order => [order.linkId, order.orderId].filter(Boolean).join(" · ") || "—";
+    showMessage("exchange-pending", pending ? [
+      t("Zlecenie w toku"), orderKind(pending.kind), pending.symbol, exchangeSide(pending.side),
+      exitReason(pending.reason), number(pending.qty), number(pending.price, "USDT"), orderStatus(pending.status), orderIds(pending)
+    ].filter(Boolean).join(" · ") : "");
+    $("exchange-orders").hidden = orders.length === 0;
+    $("exchange-orders-region").hidden = orders.length === 0;
+    $("exchange-orders-empty").hidden = orders.length > 0;
+    write("exchange-orders-empty", t(snapshot ? "Brak zapisanych zleceń automatu." : "Oczekiwanie na zlecenia automatu…"));
+    const signature = JSON.stringify([i18n?.locale, orders]);
+    if (rowsSignature === signature) return;
+    rowsSignature = signature;
+    const body = $("exchange-orders").tBodies[0];
+    body.replaceChildren();
+    for (const order of orders) {
+      const row = body.insertRow();
+      const time = row.insertCell().appendChild(document.createElement("time"));
+      const timestamp = Number(order.time);
+      time.textContent = Number.isFinite(timestamp) && timestamp > 0 && timestamp <= 8.64e15
+        ? new Intl.DateTimeFormat(i18n?.locale ?? "pl-PL", { dateStyle: "medium", timeStyle: "medium" }).format(timestamp) : "—";
+      if (time.textContent !== "—") time.dateTime = new Date(timestamp).toISOString();
+      const status = orderStatus(order.status) + (Number.isInteger(order.exchangeCode) && order.exchangeCode !== 0
+        ? " · Bybit " + order.exchangeCode : "");
+      const direction = [orderKind(order.kind), exchangeSide(order.side), exitReason(order.reason)].filter(Boolean).join(" · ");
+      for (const value of [
+        order.symbol || "—", direction, status,
+        number(order.qty), number(order.price), number(order.filledQty), number(order.averagePrice),
+        number(order.feeUsdt), number(order.netPnl), orderIds(order)
+      ]) row.insertCell().textContent = value;
+    }
+  }
+
+  function renderPosition(mode) {
+    const position = mode.snapshot?.position;
+    $("exchange-position").hidden = !position;
+    $("exchange-position-empty").hidden = Boolean(position);
+    write("exchange-position-empty", t(mode.snapshot ? "Brak otwartej pozycji automatu." : "Oczekiwanie na stan pozycji…"));
+    write("exchange-position-symbol", position?.symbol || "—");
+    write("exchange-position-side", side(position?.side, mode.market));
+    write("exchange-position-qty", number(position?.qty));
+    write("exchange-position-price", number(position?.entryPrice));
+    write("exchange-position-pnl", number(position?.unrealizedPnl));
+    writeTime("exchange-position-time", position?.openedAt);
+    write("exchange-position-stop", number(position?.stopPrice));
+    write("exchange-position-goal", number(position?.goalPrice));
+    write("exchange-position-best", number(position?.bestPrice));
+    const canMonitor = ready() && !mode.readError && mode.snapshot?.status !== "error";
+    const running = canMonitor && mode.snapshot?.running;
+    const trailing = position?.trailActive;
+    let trailingLabel = "—";
+    if (typeof trailing === "boolean") {
+      if (!canMonitor) trailingLabel = "Stan nadzoru niepotwierdzony";
+      else if (running) trailingLabel = trailing ? "Aktywny" : "Czeka na próg";
+      else trailingLabel = trailing ? "Aktywowany · nadzór wstrzymany" : "Czeka na próg · nadzór wstrzymany";
+    }
+    write("exchange-position-trailing", t(trailingLabel));
+    $("exchange-position-trailing").classList.toggle("positive", Boolean(running && trailing));
+    const goalLabel = position?.goalProtected === true ? "Cel objęty stopem"
+      : trailing === true ? "Czeka na przesunięcie stopu" : "—";
+    write("exchange-position-goal-state", t(goalLabel));
+    write("exchange-position-policy", policyText(position) || "—");
+    const closingReason = exitReason(position?.exitReason);
+    showMessage("exchange-position-exit", closingReason ? t("Powód próby zamknięcia") + " · " + closingReason : "");
+  }
+
+  function renderMarket(mode) {
+    renderPosition(mode);
+    const scan = mode.snapshot?.lastScan;
+    const candidate = scan?.candidate;
+    writeTime("exchange-scan-time", scan?.time);
+    write("exchange-scan-count", number(scan?.checked));
+    write("exchange-scan-candidate", candidate ? candidate.symbol + " · " + side(candidate.side, mode.market) : "—");
+    write("exchange-scan-score", percent(candidate?.score));
+    write("exchange-scan-reason", t(scan?.reason || (scan
+      ? "Sygnał wejścia. Bieżący stan i wykonanie sprawdzisz w zleceniach."
+      : "Brak skanu dla wybranego rynku.")));
+    write("exchange-market-note", t(mode.market === "spot"
+      ? "Spot kupuje i sprzedaje posiadane kryptowaluty bez pożyczania środków."
+      : "Futures USDT obsługuje long i short w trybie jednokierunkowym, z depozytem izolowanym i dźwignią 1×."));
+    renderOrders(mode.snapshot);
+  }
+
+  function matchesReview() {
+    if (!review || review.mode !== current) return false;
+    if (review.kind === "start") {
+      return canStart(current) && fieldEntries.every(([field]) => current.snapshot.config[field] === review.config[field]);
+    }
+    const currentPosition = current.snapshot?.position;
+    return canClose(current) && ["symbol", "side", "qty", "openedAt"].every(field => currentPosition[field] === review.position[field]);
+  }
+
+  function renderReview() {
+    if (!review) return;
+    const { kind, mode, position, config } = review;
+    const starting = kind === "start";
+    const realFunds = mode.environment === live;
+    const valid = matchesReview();
+    write("exchange-confirm-heading", t(starting ? "Potwierdź start na Bybit Live" : "Potwierdź zamknięcie pozycji automatu"));
+    write("exchange-confirm-summary", t(environments[mode.environment]) + " · " + markets[mode.market]);
+    $("exchange-confirm-summary").classList.toggle("exchange-live-notice", realFunds);
+    $("exchange-confirm-limits").hidden = !starting;
+    if (starting) {
+      write("exchange-confirm-order", number(config.orderLimit, "USDT"));
+      write("exchange-confirm-exposure", number(config.exposureLimit, "USDT"));
+      write("exchange-confirm-daily-loss", number(config.dailyLossLimit, "USDT"));
+    }
+    showMessage("exchange-confirm-position", position ? [position.symbol, side(position.side, mode.market), number(position.qty)].join(" · ") : "");
+    const newPositionPolicy = starting && policyText(config);
+    showMessage("exchange-confirm-policy", newPositionPolicy ? t("Ustawienia nowych pozycji") + " · " + newPositionPolicy : "");
+    write("exchange-confirm-note", t(!valid ? "Stan zmienił się. Wróć i sprawdź aktualne dane przed potwierdzeniem."
+      : starting ? "Potwierdzenie umożliwi składanie automatycznych zleceń za rzeczywiste środki na wybranym rynku."
+        : "Potwierdzenie zatrzyma automat i zleci zamknięcie tej pozycji. Wykonanie potwierdza giełda."));
+    write("exchange-confirm-accept", t(starting ? "Uruchom za prawdziwe pieniądze" : "Zleć zamknięcie pozycji"));
+    $("exchange-confirm-accept").disabled = !valid;
+  }
+
+  function render() {
+    if (!active) return;
+    const mode = current;
+    const isLive = mode.environment === live;
+    $("exchange-live-notice").hidden = !isLive;
+    $("exchange-demo-notice").hidden = isLive;
+    write("exchange-start", t(isLive ? "Sprawdź start Live" : "Uruchom automat"));
+    const engineUnavailable = !supported || engineState === "failed" || engineState === "stopping";
+    const status = engineUnavailable || mode.readError ? "error"
+      : mode.snapshot && Object.hasOwn(statuses, mode.snapshot.status) ? mode.snapshot.status : "loading";
+    const label = engineUnavailable ? "Silnik niedostępny" : mode.readError ? "Nie udało się odczytać stanu automatu."
+      : statuses[status] ?? "Oczekiwanie na stan automatu";
+    $("exchange-status").dataset.status = status;
+    write("exchange-status", t(label));
+    const detail = mode.readError ? errorText(mode.readError) : t(mode.snapshot?.message || "");
+    showMessage("exchange-message", detail === t(label) ? "" : detail);
+    $("exchange-start").disabled = !canStart(mode);
+    $("exchange-stop").disabled = !canStop(mode);
+    $("exchange-refresh").disabled = !canRefresh(mode);
+    $("exchange-close").disabled = !canClose(mode);
+    $("exchange-config-fields").disabled = !canConfigure(mode);
+    $("exchange-config-save").disabled = $("exchange-config-fields").disabled || !mode.draft;
+    const configLabel = mode.snapshot?.running || mode.snapshot?.closing ? "Zatrzymaj automat przed zmianą limitów."
+      : mode.draft ? "Niezapisane zmiany" : mode.snapshot?.config ? "Zapisano" : mode.snapshot ? "Limity nieustawione" : "";
+    write("exchange-config-state", t(configLabel));
+    $("exchange-config-state").classList.toggle("unsaved", Boolean(mode.draft));
+    $("exchange-operation").dataset.kind = mode.feedback?.kind || "";
+    showMessage("exchange-operation", mode.feedback?.kind === "error" ? errorText(mode.feedback.error) : t(mode.feedback?.text || ""));
+    renderAccount(mode);
+    renderMarket(mode);
+    renderReview();
+  }
+
+  function cancelReview() {
+    review = null;
+    if ($("exchange-confirmation").open) $("exchange-confirmation").close();
+  }
+
+  function showReview(kind, mode) {
+    review = { kind, mode, config: mode.snapshot.config, position: kind === "close" ? mode.snapshot.position : null };
+    renderReview();
+    $("exchange-confirmation").showModal();
+  }
+
+  function selectMode() {
+    const environment = $("exchange-environment").value;
+    const market = $("exchange-market").value;
+    if (!Object.hasOwn(environments, environment) || !Object.hasOwn(markets, market)) return;
+    cancelReview();
+    const previous = current;
+    current = modeFor(environment, market);
+    loadFields(current);
+    render();
+    if (previous.environment !== environment) void connect(environment, "status");
+    void readSnapshot(current);
+  }
+
+  $("exchange-environment").addEventListener("change", selectMode);
+  $("exchange-market").addEventListener("change", selectMode);
+  for (const [, id] of fieldEntries) $(id).addEventListener("input", () => {
+    if (!canConfigure(current)) return;
+    const saved = current.snapshot.config;
+    current.draft = saved && fieldEntries.every(([field, id]) => $(id).valueAsNumber === saved[field]) ? null
+      : Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).value]));
+    $("exchange-exposure-limit").setCustomValidity("");
+    current.feedback = null;
+    render();
+  });
+  $("exchange-config-form").addEventListener("submit", event => {
+    event.preventDefault();
+    if (!canConfigure(current) || !current.draft) return;
+    const config = Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).valueAsNumber]));
+    $("exchange-exposure-limit").setCustomValidity(config.orderLimit > config.exposureLimit
+      ? t("Limit ekspozycji musi być równy limitowi zlecenia lub większy.") : "");
+    if ($("exchange-config-form").reportValidity()) void act(current, "configure", config);
+  });
+  $("exchange-start").addEventListener("click", () => {
+    if (!canStart(current)) return;
+    if (current.environment === live) showReview("start", current);
+    else void act(current, "start", true);
+  });
+  $("exchange-stop").addEventListener("click", () => { if (canStop(current)) void act(current, "stop"); });
+  $("exchange-refresh").addEventListener("click", () => { if (canRefresh(current)) void act(current, "refresh"); });
+  $("exchange-close").addEventListener("click", () => { if (canClose(current)) showReview("close", current); });
+  $("exchange-key-save").addEventListener("click", () => { if (!$("exchange-key-save").disabled) void connect(current.environment, "save"); });
+  $("exchange-key-remove").addEventListener("click", () => { if (!$("exchange-key-remove").disabled) void connect(current.environment, "remove"); });
+  $("exchange-confirm-back").addEventListener("click", cancelReview);
+  $("exchange-confirmation").addEventListener("close", () => { if (!$("exchange-confirmation").open) review = null; });
+  $("exchange-confirm-accept").addEventListener("click", () => {
+    if (!$("exchange-confirmation").open || !matchesReview()) return;
+    const { kind, mode } = review;
+    cancelReview();
+    void act(mode, kind, true);
+  });
+
+  window.poloqpExchange = Object.freeze({
+    selectEnvironment(environment) {
+      if (!Object.hasOwn(environments, environment)) return;
+      $("exchange-environment").value = environment;
+      selectMode();
+    },
+    update(visible, status) {
+      const entering = visible && (!active || engineState !== "ready");
+      active = visible;
+      engineState = status.state;
+      $("exchange-auto-panel").hidden = !visible;
+      if (!ready()) cancelReview();
+      render();
+      if (entering && ready()) void connect(current.environment, "status");
+      void readSnapshot(current);
+    }
+  });
+})();

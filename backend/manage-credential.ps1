@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('bybit-demo', 'live', 'demo-trading')][string]$Environment,
+    [Parameter(Mandatory = $true)][ValidateSet('bybit-demo', 'live', 'demo-trading', 'live-trading')][string]$Environment,
     [Parameter(Mandatory = $true)][ValidateSet('save', 'remove', 'status')][string]$Action,
     [ValidateSet('pl', 'en')][string]$Language = 'pl'
 )
@@ -122,7 +122,7 @@ public static class PoloqPCredentialSettings
         };
     }
 
-    private static string SaveDialog(string target, string name, bool english, bool demoTrading)
+    private static string SaveDialog(string target, string name, bool english, bool trading, bool isLive)
     {
         using (Form dialog = new Form())
         using (TextBox apiKey = new TextBox())
@@ -131,7 +131,7 @@ public static class PoloqPCredentialSettings
         using (Button save = new Button())
         using (Button cancel = new Button())
         {
-            dialog.Text = "PoloqP Trading AI - " + name + (demoTrading ? " Spot Trade API" : " API");
+            dialog.Text = "PoloqP Trading AI - " + name + (trading ? " Trading API" : " API");
             dialog.ClientSize = new Size(590, 406);
             dialog.Font = new Font("Segoe UI", 10F);
             dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -139,18 +139,20 @@ public static class PoloqPCredentialSettings
             dialog.MinimizeBox = false;
             dialog.StartPosition = FormStartPosition.CenterScreen;
             dialog.AutoScaleMode = AutoScaleMode.Dpi;
-            string instruction = demoTrading
+            string instruction = trading
                 ? Text(english,
-                    "W Bybit przelacz konto na Demo Trading, potem Profil > API. Utworz osobny klucz HMAC z uprawnieniem Spot Trade. Klucz Live nie dziala w Demo. Srodki Demo sa wirtualne.",
-                    "In Bybit, switch to Demo Trading, then Profile > API. Create a separate HMAC key with Spot Trade permission. A Live key cannot connect to Demo. Uses virtual Demo funds.")
+                    "W " + name + " utworz klucz HMAC do zapisu. Zaznacz Spot Trade dla Spot lub Contract Trade (Order i Position) dla Futures."
+                    + (isLive ? " Zlecenia Live obracaja rzeczywistymi srodkami." : " Tryb Demo uzywa wirtualnych srodkow."),
+                    "Create a trading-enabled HMAC key in " + name + ". Enable Spot Trade for Spot or Contract Trade (Order and Position) for Futures."
+                    + (isLive ? " Live orders use real funds." : " Demo uses virtual funds."))
                 : Text(english,
                     "Wklej klucz HMAC i sekret z " + name + ". Podglad obsluguje klucze tylko do odczytu i klucze z uprawnieniem handlu. Korzysta z odczytu danych.",
                     "Paste the HMAC key and secret from " + name + ". Account viewing supports read-only and trading-enabled keys. It uses data reads.");
             dialog.Controls.Add(MakeLabel(instruction, 18, 58));
-            string afterSave = demoTrading
+            string afterSave = trading
                 ? Text(english,
-                    "Dane sa zapisywane w Menedzerze poswiadczen Windows. Po zapisaniu kliknij Odswiez zlecenia w aplikacji, aby sprawdzic polaczenie Demo.",
-                    "Credentials are stored in Windows Credential Manager. After saving, click Refresh orders in the application to check the Demo connection.")
+                    "Dane sa zapisywane w Menedzerze poswiadczen Windows. Po zapisaniu sprawdz polaczenie w zakladce Automat Bybit.",
+                    "Credentials are stored in Windows Credential Manager. After saving, check the connection on the Bybit automation tab.")
                 : Text(english,
                     "Dane sa zapisywane w Menedzerze poswiadczen Windows dla tego uzytkownika. Po zapisaniu uzyj przycisku Sprawdz polaczenie w aplikacji.",
                     "Credentials are stored in Windows Credential Manager for this user. After saving, use Check connection in the application.");
@@ -213,21 +215,23 @@ public static class PoloqPCredentialSettings
     public static int Run(string environment, string action, string language)
     {
         bool english = language == "en";
-        bool demoTrading = environment == "demo-trading";
-        string name = environment == "live" ? "Bybit Global Live" : "Bybit Global Demo";
+        bool trading = environment == "demo-trading" || environment == "live-trading";
+        bool isLive = environment == "live" || environment == "live-trading";
+        string name = isLive ? "Bybit Global Live" : "Bybit Global Demo";
         string target;
         if (environment == "live") target = "PoloqP/BybitLive/ReadOnly";
-        else if (demoTrading) target = "PoloqP/BybitDemo/Trading";
+        else if (environment == "live-trading") target = "PoloqP/BybitLive/Trading";
+        else if (environment == "demo-trading") target = "PoloqP/BybitDemo/Trading";
         else if (environment == "bybit-demo") target = "PoloqP/BybitDemo/ReadOnly";
         else throw new InvalidOperationException();
         string result;
         if (action == "status") result = Exists(target) ? "present" : "missing";
-        else if (action == "save") result = SaveDialog(target, name, english, demoTrading);
+        else if (action == "save") result = SaveDialog(target, name, english, trading, isLive);
         else if (action == "remove")
         {
             DialogResult confirm = MessageBox.Show(Text(english,
-                "Usunac zapisany klucz API " + name + (demoTrading ? " Spot Trade" : "") + " z tego komputera?",
-                "Remove the saved " + name + (demoTrading ? " Spot Trade" : "") + " API key from this computer?"),
+                "Usunac zapisany klucz API " + name + (trading ? " Trading" : "") + " z tego komputera?",
+                "Remove the saved " + name + (trading ? " Trading" : "") + " API key from this computer?"),
                 "PoloqP Trading AI", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (confirm != DialogResult.Yes) result = "canceled";
             else

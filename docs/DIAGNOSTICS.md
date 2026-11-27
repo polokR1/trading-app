@@ -5,10 +5,11 @@ Na panelu **Co robi aplikacja** wybierz **Otwórz dziennik**. Windows otworzy fo
 | Wpis | Co sprawdzić |
 | --- | --- |
 | `session-start`, `session-end`, `worker-start`, `worker-stop` | Wersja i granice pracy procesu. Nagłe wyłączenie może pozostawić ostatni wpis bez znacznika zakończenia. |
-| `heartbeat` | Co minutę utrwalany jest stan obu automatów, liczba pozycji, wyniki skanu oraz znaczniki aktualnych danych, jeżeli są dostępne. Przerwa między wpisami pomaga wykryć uśpienie komputera lub zamknięcie procesu. |
+| `heartbeat` | Co minutę utrwalany jest stan automatów Paper i aktywnych automatów Bybit albo automatów z pozycją lub zleceniem do rozliczenia. Przerwa między wpisami pomaga wykryć uśpienie komputera lub zamknięcie procesu. |
 | `scan-complete` | `filtered` to liczba par spełniających filtry rynku, `scanned` od wersji 0.9.2 to liczba sprawdzonych w bieżącym cyklu, a `analyzed` to liczba ocenionych przez model w ostatnim skanie. `eligible` na poziomie wpisu to liczba dopuszczonych kandydatów, a `eligible` w kandydacie to jego decyzja. |
 | `quote-error`, `scan-error`, `operation-error` | Stałe kody błędów transmisji, skanowania i rozliczeń. |
 | `engine-start`, `engine-stop`, `trade-open`, `trade-close`, `funding`, `risk-stop`, `daily-goal` | Włączenie i zatrzymanie automatów, transakcje wirtualne, rozliczone kwoty fundingu i limity. |
+| `state-transition`, `operation-complete` | Przesunięcie stopu kroczącego zapisuje kod `trailing-stop` i poziom ceny. Uzgodnienie potwierdzonego zlecenia giełdowego zapisuje działanie `exchangeSettle`. Szczegóły wykonań widzisz w panelu. |
 
 Wyniki audytu nie cofają się do wcześniejszych sesji. Aplikacja zapisuje nowe pliki po zmianie daty UTC lub po osiągnięciu limitu 8 MiB. Zachowuje do 14 plików. Dane diagnostyczne pozostają lokalnie. Pola są ograniczone do znanych kodów, liczb, symboli i metadanych operacji. Dziennik nie zawiera kluczy, sekretów, nagłówków żądań, odpowiedzi prywatnego rachunku ani kwot rzeczywistego portfela.
 

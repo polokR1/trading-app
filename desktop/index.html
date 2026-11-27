@@ -11,6 +11,7 @@
   <script defer src="ui.js"></script>
   <script defer src="demo-orders-ui.js"></script>
   <script defer src="futures-ui.js"></script>
+  <script defer src="exchange-ui.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body>
@@ -25,7 +26,8 @@
       <button id="paper-auto-tab" data-environment="paper-auto" type="button" aria-controls="auto-panel" aria-pressed="false">Auto Paper</button>
       <button id="paper-futures-tab" type="button" aria-controls="futures-auto-panel" aria-pressed="false">Auto Futures Paper</button>
       <button id="bybit-demo-tab" type="button" aria-pressed="false">Bybit Demo</button>
-      <button id="live-tab" type="button" aria-pressed="false">Live</button>
+      <button id="live-tab" type="button" aria-pressed="false">Live · podgląd</button>
+      <button id="exchange-auto-tab" type="button" aria-controls="exchange-auto-panel" aria-pressed="false">Automat Bybit</button>
     </nav>
 
     <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
@@ -130,7 +132,7 @@
               </table>
             </div>
           </div>
-          <div class="actions"><button id="account-configure" type="button">Skonfiguruj API</button><button id="account-help" type="button">Jak połączyć konto?</button></div>
+          <div class="actions"><button id="account-configure" type="button">Skonfiguruj API</button><button id="account-help" type="button">Jak połączyć konto?</button><button id="open-exchange-auto" type="button" aria-controls="exchange-auto-panel">Otwórz automat Bybit</button></div>
           <p id="account-scope" class="muted footnote">Saldo i pozycje pochodzą z konta na giełdzie. Połączenie pozwala odczytywać dane konta.</p>
         </section>
         <section id="exchange-data" class="panel locked" hidden aria-labelledby="exchange-heading">
@@ -343,6 +345,133 @@
       </section>
     </section>
 
+    <section id="exchange-auto-panel" aria-labelledby="exchange-auto-heading" hidden>
+      <section class="panel exchange-card">
+        <div class="panel-head exchange-head">
+          <h2 id="exchange-auto-heading">Automat Bybit</h2>
+          <div class="exchange-selectors">
+            <label>Środowisko handlu
+              <select id="exchange-environment"><option value="demo-trading">Bybit Demo · środki demonstracyjne</option><option value="live-trading">Bybit Live · prawdziwe pieniądze</option></select>
+            </label>
+            <label>Rynek
+              <select id="exchange-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select>
+            </label>
+          </div>
+        </div>
+        <p id="exchange-demo-notice" class="environment-notice">Bybit Demo używa środków demonstracyjnych giełdy. Zacznij tutaj, aby sprawdzić działanie automatu.</p>
+        <p id="exchange-live-notice" class="environment-notice exchange-live-notice" hidden><strong>Live · prawdziwe pieniądze.</strong> Automat składa zlecenia na rzeczywistym rachunku i może spowodować straty.</p>
+        <div class="exchange-run-controls">
+          <div class="exchange-state" role="status" aria-live="polite" data-i18n-skip>
+            <p id="exchange-status" class="connection-state" data-status="loading">Oczekiwanie na stan automatu</p>
+            <p id="exchange-message" class="muted hint" hidden></p>
+          </div>
+          <div class="actions">
+            <button id="exchange-refresh" type="button" disabled>Odśwież stan giełdy</button>
+            <button id="exchange-start" type="button" class="primary" data-i18n-skip disabled>Uruchom automat</button>
+            <button id="exchange-stop" type="button" class="danger" disabled>Zatrzymaj</button>
+          </div>
+        </div>
+        <p id="exchange-operation" class="action-status" role="status" aria-live="polite" data-i18n-skip hidden></p>
+        <p class="muted hint">Odśwież stan giełdy, aby odczytać konto i uzgodnić stan już wysłanych zleceń.</p>
+        <p class="muted hint">Zatrzymaj wstrzymuje nowe zlecenia i obsługę otwartej pozycji dla wybranego rynku. Pozycja pozostaje na giełdzie, a wysłane wcześniej zlecenia mogą się wykonać.</p>
+        <details class="exchange-help">
+          <summary>Zasady działania i zatrzymania</summary>
+          <p id="exchange-market-note" class="muted hint" data-i18n-skip></p>
+          <p class="muted hint">Automat prowadzi jedną pozycję na rynek i środowisko. Przed aktywacją stopu kroczącego zamknięcie może wyzwolić stop loss lub upływ 60 minut od otwarcia. Limit straty, ekspozycja i finansowanie kontraktów mogą niezależnie wyzwolić próbę zamknięcia.</p>
+          <p class="muted hint">Próg aktywacji odnosi się do zmiany ceny względem średniej ceny wejścia przed prowizjami. Automat śledzi ofertę kupna dla long i ofertę sprzedaży dla short. Po dotknięciu progu przesuwa stop według zapisanego odstępu od najlepszej zaobserwowanej ceny, poniżej dla long i powyżej dla short. Stop przesuwa się tylko w korzystnym kierunku. Obejmuje poziom celu po dalszym ruchu ceny, gdy możliwe jest zachowanie odstępu.</p>
+          <p class="muted hint">Stop monitoruje uruchomiona aplikacja, także po zmianie rynku lub schowaniu okna do zasobnika. Luka cenowa, brak połączenia lub częściowe wykonanie mogą pozostawić pozycję otwartą albo zmienić cenę zamknięcia. Aby przerwać pracę, wybierz Zatrzymaj dla danego rynku albo Zakończ aplikację i silnik z menu ikony w zasobniku. Po ponownym otwarciu aplikacji uruchom automat ręcznie.</p>
+        </details>
+      </section>
+
+      <div class="exchange-grid">
+        <section class="panel exchange-card" aria-labelledby="exchange-config-heading">
+          <div class="panel-head">
+            <h3 id="exchange-config-heading">Limity automatu</h3>
+            <span id="exchange-config-state" class="config-state" role="status" data-i18n-skip></span>
+          </div>
+          <form id="exchange-config-form">
+            <fieldset id="exchange-config-fields" disabled>
+              <legend class="visually-hidden">Limity wybranego środowiska i rynku</legend>
+              <div class="fields">
+                <label>Limit zlecenia (USDT)<input id="exchange-order-limit" type="number" min="0.01" max="1000000" step="0.01" required></label>
+                <label>Limit ekspozycji (USDT)<input id="exchange-exposure-limit" type="number" min="0.01" max="1000000" step="0.01" required></label>
+                <label>Dzienny limit straty (USDT)<input id="exchange-daily-loss-limit" type="number" min="0.01" max="1000000" step="0.01" required></label>
+                <label>Maks. poślizg ceny (bps)<input id="exchange-slippage" type="number" min="0" max="100" step="1" required></label>
+                <label>Stop loss (%)<input id="exchange-stop-loss" type="number" min="0.10" max="20" step="0.01" required></label>
+                <label>Próg uruchomienia stopu kroczącego (%)<input id="exchange-trail-activation" type="number" min="0.10" max="50" step="0.01" required></label>
+                <label>Odstęp stopu kroczącego (%)<input id="exchange-trail-distance" type="number" min="0.10" max="20" step="0.01" required></label>
+              </div>
+              <div class="actions save-actions"><button id="exchange-config-save" type="submit" class="primary" disabled>Zapisz limity</button></div>
+            </fieldset>
+          </form>
+          <p class="muted footnote">Limity zapisują się osobno dla każdego środowiska i rynku. Limit zlecenia może wynosić najwyżej tyle, co limit ekspozycji. 1 bps to 0,01%.</p>
+          <p class="muted footnote">Dzienny limit straty uwzględnia wynik netto automatu w dniu UTC i szacowaną stratę otwartej pozycji. Zmiana ceny lub częściowe wykonanie mogą zwiększyć stratę ponad ustawiony próg.</p>
+          <p class="muted footnote">Otwarta pozycja korzysta z procentów stopu zapisanych przy jej otwarciu.</p>
+        </section>
+
+        <section class="panel exchange-card" aria-labelledby="exchange-account-heading">
+          <h3 id="exchange-account-heading">Konto automatu</h3>
+          <p id="exchange-key-status" class="connection-state exchange-key-status" role="status" data-i18n-skip></p>
+          <p class="muted hint">Dodaj klucz API z uprawnieniami handlu dla wybranego rynku w oknie Windows. Demo i Live używają osobnych wpisów w Menedżerze poświadczeń.</p>
+          <p id="exchange-key-scope" class="muted footnote" data-i18n-skip></p>
+          <div class="actions connection-actions"><button id="exchange-key-save" type="button" disabled>Dodaj lub zmień API</button><button id="exchange-key-remove" type="button" disabled>Usuń zapisane API</button></div>
+          <dl class="data-pairs">
+            <div><dt>Stan połączenia</dt><dd id="exchange-account-status" data-i18n-skip>—</dd></div>
+            <div><dt>Ostatni odczyt konta</dt><dd><time id="exchange-account-time" data-i18n-skip>—</time></dd></div>
+            <div><dt>Zrealizowany wynik netto (USDT)</dt><dd id="exchange-net-today" data-i18n-skip>—</dd></div>
+            <div><dt>Dzień rozliczenia (UTC)</dt><dd id="exchange-day" data-i18n-skip>—</dd></div>
+          </dl>
+          <p id="exchange-funding-note" class="muted footnote" role="status" data-i18n-skip hidden></p>
+        </section>
+      </div>
+
+      <div class="exchange-grid">
+        <section class="panel exchange-card" aria-labelledby="exchange-scan-heading">
+          <h3 id="exchange-scan-heading">Ostatni skan rynku</h3>
+          <dl class="data-pairs">
+            <div><dt>Czas skanowania</dt><dd><time id="exchange-scan-time" data-i18n-skip>—</time></dd></div>
+            <div><dt>Sprawdzone pary</dt><dd id="exchange-scan-count" data-i18n-skip>—</dd></div>
+            <div><dt>Kandydat i kierunek</dt><dd id="exchange-scan-candidate" data-i18n-skip>—</dd></div>
+            <div><dt>Prognoza netto modelu</dt><dd id="exchange-scan-score" data-i18n-skip>—</dd></div>
+          </dl>
+          <p id="exchange-scan-reason" class="muted hint" data-i18n-skip></p>
+        </section>
+
+        <section class="panel exchange-card" aria-labelledby="exchange-position-heading">
+          <h3 id="exchange-position-heading">Otwarta pozycja automatu</h3>
+          <p id="exchange-position-empty" class="muted hint" data-i18n-skip></p>
+          <dl id="exchange-position" class="data-pairs" hidden>
+            <div><dt>Para</dt><dd id="exchange-position-symbol" data-i18n-skip>—</dd></div>
+            <div><dt>Kierunek</dt><dd id="exchange-position-side" data-i18n-skip>—</dd></div>
+            <div><dt>Ilość</dt><dd id="exchange-position-qty" data-i18n-skip>—</dd></div>
+            <div><dt>Wejście (USDT)</dt><dd id="exchange-position-price" data-i18n-skip>—</dd></div>
+            <div><dt>Otwarcie</dt><dd><time id="exchange-position-time" data-i18n-skip>—</time></dd></div>
+            <div><dt>Niezrealizowany P&amp;L (USDT)</dt><dd id="exchange-position-pnl" data-i18n-skip>—</dd></div>
+            <div><dt>Bieżący stop (USDT)</dt><dd id="exchange-position-stop" data-i18n-skip>—</dd></div>
+            <div><dt>Cena aktywacji (USDT)</dt><dd id="exchange-position-goal" data-i18n-skip>—</dd></div>
+            <div><dt>Najlepsza zaobserwowana cena (USDT)</dt><dd id="exchange-position-best" data-i18n-skip>—</dd></div>
+            <div><dt>Stop kroczący</dt><dd id="exchange-position-trailing" data-i18n-skip>—</dd></div>
+            <div><dt>Ochrona celu</dt><dd id="exchange-position-goal-state" data-i18n-skip>—</dd></div>
+            <div><dt>Ustawienia przy otwarciu</dt><dd id="exchange-position-policy" data-i18n-skip>—</dd></div>
+          </dl>
+          <p id="exchange-position-exit" class="muted hint" data-i18n-skip hidden></p>
+          <button id="exchange-close" class="danger" type="button" disabled>Zamknij pozycję automatu</button>
+        </section>
+      </div>
+
+      <section class="panel exchange-card" aria-labelledby="exchange-orders-heading">
+        <h3 id="exchange-orders-heading">Zlecenia i wykonania automatu</h3>
+        <p id="exchange-pending" class="environment-notice exchange-pending" role="status" data-i18n-skip hidden></p>
+        <p id="exchange-orders-empty" class="muted hint" data-i18n-skip></p>
+        <div id="exchange-orders-region" class="table-wrap auto-history" tabindex="0" role="region" aria-labelledby="exchange-orders-heading" hidden>
+          <table id="exchange-orders" aria-labelledby="exchange-orders-heading" hidden>
+            <thead><tr><th scope="col">Czas zlecenia</th><th scope="col">Para</th><th scope="col">Kierunek</th><th scope="col">Status giełdy</th><th scope="col">Żądana ilość</th><th scope="col">Cena Limit (USDT)</th><th scope="col">Wykonana ilość</th><th scope="col">Śr. cena wykonania (USDT)</th><th scope="col">Prowizje (USDT)</th><th scope="col">Wynik netto (USDT)</th><th scope="col">Identyfikatory zlecenia</th></tr></thead>
+            <tbody data-i18n-skip></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
     <section class="panel activity-panel" aria-labelledby="activity-heading">
       <div class="panel-head"><h3 id="activity-heading">Co robi aplikacja</h3><div class="actions"><button id="open-logs" type="button">Otwórz dziennik</button><button id="activity-clear" type="button">Wyczyść</button></div></div>
       <p class="muted hint">Ostatnie działania i błędy z bieżącej sesji.</p>
@@ -402,6 +531,14 @@
       <ol><li>Przygotuj klucz API konta Bybit Global Unified dla wybranego środowiska. Podgląd obsługuje klucze tylko do odczytu oraz klucze z uprawnieniem handlu.</li><li>Otwórz Ustawienia, wybierz Demo albo Live i kliknij Dodaj lub zmień API.</li><li>Wpisz klucz i sekret w oknie Windows, a potem kliknij Sprawdź połączenie.</li><li>W zakładce konta wybierz Odśwież dane konta, aby zobaczyć jego aktualny stan.</li></ol>
       <h3>Zlecenia demonstracyjne na giełdzie</h3>
       <p>W Bybit przełącz konto na Demo Trading, otwórz profil → API i utwórz osobny klucz z uprawnieniem Spot Trade. W aplikacji wybierz Bybit Demo → Dodaj API do zleceń Demo. Po zapisaniu kliknij Odśwież zlecenia. Formularz odblokuje się po potwierdzeniu połączenia. Następnie sprawdź i potwierdź zlecenie Limit BTCUSDT. Wykonanie oraz anulowanie potwierdza giełda. Klucz Live nie działa w Demo.</p>
+      <h3>Automat Bybit</h3>
+      <ol>
+        <li>Otwórz Automat Bybit, wybierz Bybit Demo i rynek Spot lub Futures USDT.</li>
+        <li>W profilu Bybit wybranego środowiska utwórz systemowy klucz API z odczytem i zapisem. Włącz Spot Trade dla Spot, a dla Futures uprawnienia Kontrakty → Zlecenia i Pozycje. Pozostaw wypłaty wyłączone.</li>
+        <li>Dodaj API w oknie Windows, zapisz limity, odśwież stan giełdy i uruchom automat. Sprawdź status skanu oraz faktyczne wykonania zleceń.</li>
+        <li>Live używa rzeczywistych środków. Wybierz Live po sprawdzeniu działania w Demo. Ustaw osobne limity i przeczytaj podsumowanie przed potwierdzeniem startu.</li>
+      </ol>
+      <p>Dla Futures ustaw na Bybit depozyt izolowany, dźwignię 1× i tryb jednokierunkowy. Wyłącz automatyczne dodawanie depozytu. Progi wyjścia obserwuje uruchomiona aplikacja. Po zatrzymaniu automatu możesz ręcznie zamknąć jego pozycję lub sprawdzić ją na giełdzie.</p>
       <h3>Zatrzymanie i praca w tle</h3>
       <p>Zatrzymaj wstrzymuje zakupy, sprzedaż i odczyt cen Auto Paper. Pozycje pozostają zapisane. Zamknięcie okna chowa aplikację do zasobnika. Wybierz Zakończ w menu ikony, aby zamknąć program. Po restarcie automat wymaga ponownego uruchomienia.</p>
       <h3>Gdy wystąpi błąd</h3>
@@ -414,7 +551,20 @@
       <p id="demo-order-confirmation-note" class="muted">Potwierdzenie wyśle zlecenie Limit BTCUSDT na konto Bybit Demo.</p>
       <div class="actions"><button id="demo-order-confirm-back" type="button">Wróć</button><button id="demo-order-confirm-send" class="primary" type="button">Wyślij zlecenie Demo</button></div>
     </dialog>
-    <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomione symulacje mogą pracować dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji symulacje są wstrzymane.</p></footer>
+    <dialog id="exchange-confirmation" aria-labelledby="exchange-confirm-heading" aria-describedby="exchange-confirm-summary exchange-confirm-note">
+      <h2 id="exchange-confirm-heading" data-i18n-skip></h2>
+      <p id="exchange-confirm-summary" class="environment-notice" data-i18n-skip></p>
+      <dl id="exchange-confirm-limits" class="data-pairs" hidden>
+        <div><dt>Limit zlecenia (USDT)</dt><dd id="exchange-confirm-order" data-i18n-skip>—</dd></div>
+        <div><dt>Limit ekspozycji (USDT)</dt><dd id="exchange-confirm-exposure" data-i18n-skip>—</dd></div>
+        <div><dt>Dzienny limit straty (USDT)</dt><dd id="exchange-confirm-daily-loss" data-i18n-skip>—</dd></div>
+      </dl>
+      <p id="exchange-confirm-position" data-i18n-skip hidden></p>
+      <p id="exchange-confirm-policy" class="muted" data-i18n-skip hidden></p>
+      <p id="exchange-confirm-note" class="muted" data-i18n-skip></p>
+      <div class="actions"><button id="exchange-confirm-back" type="button" autofocus>Wróć</button><button id="exchange-confirm-accept" class="danger" type="button" data-i18n-skip></button></div>
+    </dialog>
+    <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomione automaty mogą działać dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ aplikację i silnik” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji automaty wymagają ręcznego startu.</p></footer>
   </main>
 </body>
 </html>

@@ -63,6 +63,53 @@ if (!process.versions.electron) {
     assert.equal(reply.ok, true, JSON.stringify(reply));
     return reply.snapshot;
   }
+  async function exchangeSnapshot(window, environment, market) {
+    const result = await page(window, `window.poloqp.exchangeSnapshot(${JSON.stringify(environment)}, ${JSON.stringify(market)})`);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    return result.snapshot;
+  }
+  async function exerciseExchangePanel(window) {
+    await page(window, "document.getElementById('exchange-auto-tab').click()");
+    await until(window, "!document.getElementById('exchange-config-fields').disabled", "Bybit settings ready");
+    assert.equal(await page(window, "document.getElementById('exchange-environment').value"), "demo-trading");
+    assert.equal((await exchangeSnapshot(window, "demo-trading", "spot")).running, false);
+    await page(window, `{
+      const environment = document.getElementById('exchange-environment');
+      environment.value = 'live-trading';
+      environment.dispatchEvent(new Event('change'));
+      const market = document.getElementById('exchange-market');
+      market.value = 'futures';
+      market.dispatchEvent(new Event('change'));
+    }`);
+    await until(window, "!document.getElementById('exchange-config-fields').disabled", "Live Futures settings ready");
+    assert.equal(await page(window, "document.getElementById('exchange-live-notice').hidden"), false);
+    const fields = { "order-limit": "30", "exposure-limit": "35", "daily-loss-limit": "2",
+      slippage: "15", "stop-loss": "2", "trail-activation": "4", "trail-distance": "1" };
+    await page(window, `{
+      for (const [key, value] of Object.entries(${JSON.stringify(fields)})) {
+        const field = document.getElementById('exchange-' + key);
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      document.getElementById('exchange-config-form').requestSubmit();
+    }`);
+    await until(window, "!document.getElementById('exchange-start').disabled", "saved Live limits enable review");
+    const live = await exchangeSnapshot(window, "live-trading", "futures");
+    assert.equal(live.config.orderLimit, 30);
+    assert.equal(live.config.dailyLossLimit, 2);
+    assert.equal(live.config.trailActivationPct, 4);
+    assert.equal(live.config.trailDistancePct, 1);
+    assert.equal((await exchangeSnapshot(window, "demo-trading", "futures")).config, null);
+    assert.equal((await exchangeSnapshot(window, "live-trading", "spot")).config, null);
+    await page(window, "document.getElementById('exchange-start').click()");
+    await until(window, "document.getElementById('exchange-confirmation').open", "Live confirmation shown");
+    assert.match(await page(window, "document.getElementById('exchange-confirm-order').textContent"), /30/);
+    await page(window, "document.getElementById('exchange-confirm-back').click()");
+    assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).running, false);
+    const blocked = await page(window, "window.poloqp.exchangeStart('live-trading', 'futures', false)");
+    assert.equal(blocked.error.code, "VALIDATION_ERROR");
+    await capture(window, "desktop-exchange-live-smoke.png");
+  }
   async function until(window, condition, label, timeout = 4000) {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
@@ -181,7 +228,8 @@ if (!process.versions.electron) {
     assert.equal(isolation.frozen, true);
     assert.deepEqual(isolation.methods, ["appSettings", "arm", "autoConfigure", "autoSnapshot", "autoStart", "autoStop",
       "close", "configure", "connectionStatus", "demoCancelOrder", "demoOrderConnection", "demoOrdersSnapshot",
-      "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "futuresAutoConfigure", "futuresAutoSnapshot",
+      "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "exchangeClose", "exchangeConfigure",
+      "exchangeConnection", "exchangeRefresh", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoSnapshot",
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "onStatus", "open", "openDiagnosticLogs",
       "refreshAccount", "refreshDemo", "run", "saveAppSettings", "snapshot", "status", "step"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
@@ -207,6 +255,8 @@ if (!process.versions.electron) {
     const untrusted = await page(otherWindow, `window.poloqp.run('paper','spot',true)`);
     assert.equal(untrusted.ok, false);
     assert.equal(untrusted.error.code, "ACCESS_DENIED");
+    const untrustedExchange = await page(otherWindow, `window.poloqp.exchangeStart('live-trading','spot',true)`);
+    assert.equal(untrustedExchange.error.code, "ACCESS_DENIED");
     otherWindow.destroy();
     for (const environment of ["bybit-demo", "live"]) {
       const exchange = await snapshot(window, environment);
@@ -217,6 +267,18 @@ if (!process.versions.electron) {
       assert.equal(blocked.error.code, "ENVIRONMENT_BLOCKED");
     }
     assert.equal((await snapshot(window, "bybit-demo")).demo.status, "idle");
+    const command = runtime.client.command;
+    runtime.client.command = function (request) {
+      if (request.type === "exchangeConnection") {
+        // The Windows credential vault is shared across profiles. Simulate presence in this test.
+        assert.equal(request.action, "status");
+        return Promise.resolve({ ok: true, snapshot: { configured: true } });
+      }
+      assert.ok(request.type !== "exchangeStart" || request.confirmed === false);
+      return command.call(this, request);
+    };
+    try { await exerciseExchangePanel(window); }
+    finally { runtime.client.command = command; }
     const liveRead = await page(window, `window.poloqp.refreshDemo('live')`);
     assert.equal(liveRead.error.code, "ENVIRONMENT_BLOCKED");
     const invalid = await page(window, `window.poloqp.configure('paper','spot',{size:NaN})`);
@@ -316,6 +378,9 @@ if (!process.versions.electron) {
     if (stopped.webContents.isLoading()) await once(stopped.webContents, "did-finish-load");
     await ready(runtime.client);
     assert.equal((await snapshot(stopped)).running.spot, false);
+    const exchangeAfterRestart = await exchangeSnapshot(stopped, "live-trading", "futures");
+    assert.equal(exchangeAfterRestart.config.orderLimit, 30);
+    assert.equal(exchangeAfterRestart.running, false);
     await page(stopped, "document.getElementById('paper-tab').click()");
     runtime.client.child.kill();
     await once(runtime.client.child, "exit");
@@ -323,7 +388,7 @@ if (!process.versions.electron) {
     assert.equal((await page(stopped, `window.poloqp.open('paper','spot','long')`)).ok, false);
     await until(stopped, `document.getElementById('engine-badge').textContent==='Silnik niedostępny' && document.getElementById('long').disabled && document.getElementById('run').disabled && document.getElementById('settings-fields').disabled`, "Engine crash visibly blocks UI");
     await runtime.quit();
-    const message = "PASS Electron: sender and renderer isolation, Paper and Auto controls, separate Demo, persisted data, emergency halt, tray, stopped restart and engine failure.";
+    const message = "PASS Electron: sender and renderer isolation, Paper, Bybit Demo/Live limit entry and confirmation, persisted data, emergency halt, tray, stopped restart and engine failure.";
     fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: true, message, marketEvidence, autoEvidence }, null, 2));
     if (marketEvidence) console.log(JSON.stringify(marketEvidence));
     if (autoEvidence) console.log(JSON.stringify(autoEvidence));

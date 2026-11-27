@@ -1,10 +1,10 @@
-# PoloqP Trading AI na Windows · 0.9.2
+# PoloqP Trading AI na Windows · 0.10.0
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.9.2.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. EXE tej wersji jest niepodpisany.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.10.0.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. Instalator ma status `NotSigned`.
 
-Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają z tego samego katalogu danych Paper opisanego niżej.
+Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają ze wspólnego katalogu danych aplikacji opisanego niżej.
 
 Odinstalowanie w ustawieniach Windows usuwa pliki programu i skróty oraz zostawia dane symulacji. Przed instalacją kolejnej wersji lub jej usunięciem zakończ aplikację z menu ikony w zasobniku.
 
@@ -18,6 +18,10 @@ npm run build:windows
 ```
 
 Instalator i gotowy folder programu znajdziesz w `dist`. Aby uruchomić aplikację bezpośrednio ze źródeł, użyj `npm start` po `npm ci`.
+
+## Automat Bybit
+
+Otwórz **Automat Bybit**, w **Bybit Demo** wybierz Spot lub Futures USDT, zapisz limity i dodaj klucz handlowy Demo. Po odświeżeniu połączenia sprawdź stan konta oraz przebieg skanu i wykonania. Live korzysta z własnego klucza, własnych limitów oraz potwierdzenia startu dla wybranego rynku. [Uruchomienie, limity i odtwarzanie zleceń](BYBIT-AUTOMATION.md)
 
 ## Paper z aktualnymi notowaniami
 

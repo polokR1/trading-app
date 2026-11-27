@@ -14,6 +14,7 @@ const adapters = require("./adapters");
 const { AppSettings } = require("./app-settings");
 const { AppOperations, APP_COMMANDS } = require("./app-operations");
 const { DemoOrders, DEMO_ORDER_COMMANDS } = require("./demo-orders");
+const { ExchangeTrading, EXCHANGE_COMMANDS } = require("./exchange-trading");
 
 const MARKET_PAPER = "paper-market";
 const DEMO = "bybit-demo";
@@ -113,8 +114,17 @@ class TradingService {
       this.futuresPaper = new FuturesPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
         scanSettings: () => this.appSettings.state.settings, log: this.log });
       this.appOperations = new AppOperations(this, { readAccountCredentials, manageCredentials });
+      const language = () => this.appSettings.state.language;
+      this.exchangeTrading = new ExchangeTrading(root, { bybit: () => this.getBybit(), now, monotonicNow,
+        scanSettings: () => this.appSettings.state.settings, readCredentials: readAccountCredentials, manageCredentials,
+        language, log: this.log });
       this.demoOrders = new DemoOrders(root, { bybit: () => this.getBybit(), now, monotonicNow,
-        readCredentials: readAccountCredentials, manageCredentials, language: () => this.appSettings.state.language });
+        readCredentials: readAccountCredentials, language, manageCredentials: (environment, action, options) => {
+          if (action === "status") return manageCredentials(environment, action, options);
+          return this.exchangeTrading.changeConnection(environment, action, signal => manageCredentials(environment, action, {
+            ...options, signal: AbortSignal.any([signal, options.signal].filter(Boolean))
+          }));
+        } });
     } catch (cause) {
       this.close();
       cause.fatal = true;
@@ -278,8 +288,19 @@ class TradingService {
       return this.diagnostics.status();
     }
     if (FUTURES_COMMANDS.includes(command?.type)) return this.dispatchFutures(command);
+    if (EXCHANGE_COMMANDS.includes(command?.type)) {
+      if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+      if (["exchangeStart", "exchangeClose"].includes(command.type) && command.environment === "demo-trading"
+          && command.market === "spot" && this.demoOrders.operation.busy) {
+        throw error("QUOTE_WAIT", "Zaczekaj na zakończenie obsługi ręcznych zleceń Demo.");
+      }
+      return this.exchangeTrading.dispatch(command);
+    }
     if (DEMO_ORDER_COMMANDS.includes(command?.type)) {
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+      if (command.type === "demoPlaceOrder" && this.exchangeTrading.managesSpotDemo()) {
+        throw error("QUOTE_WAIT", "Zatrzymaj automat Spot Demo i rozlicz jego pozycję przed ręcznym zleceniem.");
+      }
       return this.demoOrders.dispatch(command);
     }
     if (APP_COMMANDS.includes(command?.type)) return this.appOperations.dispatch(command);
@@ -376,6 +397,7 @@ class TradingService {
     if (this.fault || this.closed) return;
     this.autoPaper.tick();
     this.futuresPaper.tick();
+    this.exchangeTrading.tick();
     if (this.monotonicNow() >= this.nextHeartbeatAt) {
       this.nextHeartbeatAt = this.monotonicNow() + 60000;
       for (const [environment, book] of [["paper-auto", this.autoPaper], ["paper-futures", this.futuresPaper]]) {
@@ -388,6 +410,7 @@ class TradingService {
           scanned: snapshot.market?.scanned, analyzed: snapshot.market?.analyzed,
           fundingComplete: snapshot.fundingComplete, liquidationShortfall: snapshot.liquidationShortfall });
       }
+      this.exchangeTrading.heartbeat();
     }
     this.appOperations.tick();
     this.demoOrders.tick();
@@ -423,6 +446,7 @@ class TradingService {
     this.futuresPaper?.close();
     this.appOperations?.close();
     this.demoOrders?.close();
+    this.exchangeTrading?.close();
     this.appSettings?.close();
     for (const store of Object.values(this.stores)) store.close();
     this.diagnostics?.close();

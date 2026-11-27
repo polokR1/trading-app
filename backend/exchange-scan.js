@@ -1,0 +1,96 @@
+"use strict";
+
+const SOURCES = {
+  spot: { model: require("./auto-scan"), tickers: "spotTickers", instruments: "spotInstruments", candles: "spotCandles" },
+  futures: { model: require("./futures-scan"), tickers: "linearTickers", instruments: "linearInstruments", candles: "linearCandles" }
+};
+const QUOTE_MAX_AGE_MS = 15_000;
+
+class ExchangeScanner {
+  constructor({ market, bybit, now = Date.now, scanSettings }) {
+    if (!Object.hasOwn(SOURCES, market)) throw new RangeError("Nieprawidłowy rynek do skanowania.");
+    this.source = SOURCES[market];
+    this.bybit = bybit;
+    this.now = now;
+    this.scanSettings = scanSettings;
+    this.visitedSymbols = new Set();
+  }
+
+  async scan({ signal = new AbortController().signal } = {}) {
+    const { model, tickers, instruments, candles } = this.source;
+    const { recent, latestClosedBar, FEED_MAX_AGE_MS } = model;
+    let market = null;
+    let checked = 0;
+    const empty = reason => ({
+      time: !signal.aborted && recent(market?.time, this.now(), QUOTE_MAX_AGE_MS) ? market.time : null,
+      checked, candidates: [], reason
+    });
+
+    try {
+      signal.throwIfAborted();
+      const bybit = this.bybit();
+      const readMarket = async () => {
+        const quote = await bybit[tickers]({ signal });
+        signal.throwIfAborted();
+        return { time: quote.time, tickers: new Map(quote.tickers.map(ticker => [ticker.symbol, ticker])) };
+      };
+      market = await readMarket();
+      if (!recent(market.time, this.now(), QUOTE_MAX_AGE_MS)) return empty("Brak aktualnych notowań Bybit.");
+      const initialBar = latestClosedBar(market.time);
+      const visitedSymbols = this.visitedSymbols;
+      let candleReadIncomplete = false;
+      const feeds = {
+        spotNews: options => bybit.spotNews(options),
+        [instruments]: options => bybit[instruments](options),
+        [candles]: async (symbol, options) => {
+          try {
+            const history = await bybit[candles](symbol, options);
+            const last = history.candles.at(-1);
+            if (!recent(history.time, this.now(), FEED_MAX_AGE_MS) || latestClosedBar(history.time) !== initialBar
+              || (last && last.time !== initialBar)) candleReadIncomplete = true;
+            return history;
+          } catch (error) {
+            // The Paper scanners turn individual read failures into rejected candidates.
+            candleReadIncomplete = true;
+            throw error;
+          }
+        }
+      };
+      const analysis = await model.scan(feeds, market, signal, this.now, undefined, this.scanSettings?.(), visitedSymbols);
+      signal.throwIfAborted();
+      checked = new Set(analysis.candidates.map(candidate => candidate.symbol)).size;
+
+      let at = this.now();
+      if (!recent(market.time, at, QUOTE_MAX_AGE_MS) || initialBar < latestClosedBar(at)) {
+        market = null;
+        market = await readMarket();
+        at = this.now();
+      }
+      if (!recent(market.time, at, QUOTE_MAX_AGE_MS)) return empty("Brak aktualnych notowań Bybit.");
+      if (!recent(analysis.time, at, FEED_MAX_AGE_MS) || analysis.bar !== latestClosedBar(market.time)
+        || analysis.bar < latestClosedBar(at)) return empty("Oczekiwanie na aktualną analizę zamkniętych świec.");
+      if (!recent(analysis.newsTime, at, FEED_MAX_AGE_MS)) return empty("Brak aktualnego odczytu komunikatów Bybit.");
+
+      const ranked = model.rankCandidates(analysis, market, at);
+      const candidates = ranked.filter(candidate => candidate.eligible).map(candidate => {
+        const { bid, ask } = market.tickers.get(candidate.symbol);
+        return { symbol: candidate.symbol, side: candidate.side ?? "long", score: candidate.netPct,
+          costPct: candidate.costPct, bid, ask };
+      });
+      if (!candleReadIncomplete && this.visitedSymbols === visitedSymbols
+        && ranked.every(candidate => market.tickers.has(candidate.symbol))) {
+        this.visitedSymbols = analysis.nextVisitedSymbols;
+      }
+      return {
+        time: market.time, checked, candidates,
+        reason: candidates.length ? null : ranked[0]?.reason ?? "Brak par spełniających warunki obrotu i spreadu."
+      };
+    } catch (error) {
+      if (signal.aborted) return empty("Skanowanie rynku zostało przerwane.");
+      if (error?.code === "BYBIT_RATE_LIMITED") return empty("Bybit ograniczył liczbę zapytań. Skan zostanie ponowiony.");
+      return empty("Nie udało się pobrać danych do skanowania rynku Bybit.");
+    }
+  }
+}
+
+module.exports = { ExchangeScanner };

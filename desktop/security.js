@@ -11,6 +11,7 @@ const allowedResources = new Set([
   pathToFileURL(path.join(__dirname, "ui.js")).href,
   pathToFileURL(path.join(__dirname, "demo-orders-ui.js")).href,
   pathToFileURL(path.join(__dirname, "futures-ui.js")).href,
+  pathToFileURL(path.join(__dirname, "exchange-ui.js")).href,
   pathToFileURL(path.join(__dirname, "i18n.js")).href,
   pathToFileURL(path.join(__dirname, "desktop.css")).href,
   pathToFileURL(path.join(__dirname, "..", "style.css")).href

@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('bybit-demo', 'live', 'demo-trading')][string]$Environment = 'bybit-demo'
+    [ValidateSet('bybit-demo', 'live', 'demo-trading', 'live-trading')][string]$Environment = 'bybit-demo'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -48,6 +48,7 @@ public static class PoloqPDemoCredential
     {
         string target;
         if (environment == "live") target = "PoloqP/BybitLive/ReadOnly";
+        else if (environment == "live-trading") target = "PoloqP/BybitLive/Trading";
         else if (environment == "demo-trading") target = "PoloqP/BybitDemo/Trading";
         else if (environment == "bybit-demo") target = "PoloqP/BybitDemo/ReadOnly";
         else return Unavailable;

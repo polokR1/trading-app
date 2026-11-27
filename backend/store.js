@@ -47,6 +47,7 @@ const DEMO_ORDERS_SCHEMA = {
   ...SCHEMA,
   metadata: MARKET_PAPER_SCHEMA.metadata.replace("'paper-market'", "'demo-orders'")
 };
+const EXCHANGE_BOOKS = ["exchange-demo-spot", "exchange-demo-futures", "exchange-live-spot", "exchange-live-futures"];
 
 function invalid(message = "Local trading data is invalid or unavailable.") {
   return Object.assign(new Error(message), { code: "STORE_INVALID" });
@@ -58,12 +59,16 @@ function isObject(value) {
 
 class Store {
   constructor(rootDir, environment) {
-    if ((!ENVIRONMENTS.includes(environment) && !["paper-auto", "paper-futures", "app-settings", "demo-orders"].includes(environment))
+    if ((!ENVIRONMENTS.includes(environment)
+          && !["paper-auto", "paper-futures", "app-settings", "demo-orders", ...EXCHANGE_BOOKS].includes(environment))
         || typeof rootDir !== "string" || !rootDir) throw invalid();
     this.environment = environment;
     this.schema = environment === "paper-futures" ? FUTURES_PAPER_SCHEMA : environment === "demo-orders" ? DEMO_ORDERS_SCHEMA
       : environment === "app-settings" ? SETTINGS_SCHEMA : environment === "paper-auto" ? AUTO_PAPER_SCHEMA
       : environment === "paper-market" ? MARKET_PAPER_SCHEMA : SCHEMA;
+    if (EXCHANGE_BOOKS.includes(environment)) {
+      this.schema = { ...SCHEMA, metadata: MARKET_PAPER_SCHEMA.metadata.replace("paper-market", environment) };
+    }
     this.db = null;
     try {
       const directory = path.join(path.resolve(rootDir), environment);

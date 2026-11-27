@@ -37,7 +37,7 @@ dialog #application-settings-form > fieldset > select { display: block; min-widt
 #chart-point { font-variant-numeric: tabular-nums; min-height: 1.5em; }
 #app-version { color: #98adc6; }
 main { padding-top: 18px; }
-.mode-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.mode-tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .futures-controls h2 { margin-top: 0; }
 .futures-controls { flex-wrap: wrap; gap: 12px; }
 #futures-status[data-status="halted"], #logs-status[data-status="error"] { color: #ffbebe; }
@@ -108,8 +108,33 @@ fieldset:disabled { opacity: .65; }
 .auto-history:focus-visible { outline: 2px solid #8fdcfa; outline-offset: 3px; }
 .auto-news { list-style: none; margin: 8px 0 0; padding: 0; }
 .auto-news li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid #283548; overflow-wrap: anywhere; }
+.exchange-card { min-width: 0; margin-bottom: 12px; }
+.exchange-card h3 { margin: 0; font-size: 1.08rem; }
+#exchange-config-fields .fields > label { grid-template-rows: 1fr auto; }
+.exchange-head, .exchange-run-controls { flex-wrap: wrap; }
+.exchange-selectors, .exchange-run-controls { display: flex; align-items: center; gap: 12px; }
+.exchange-selectors { flex-wrap: wrap; }
+.exchange-selectors label { color: #c3d0df; }
+.exchange-run-controls { justify-content: space-between; }
+.exchange-state { min-width: 0; max-width: 48ch; overflow-wrap: anywhere; }
+.exchange-live-notice { background: #35212a; border-color: #a25364; color: #ffd4d4; }
+.exchange-help { border-top: 1px solid #344760; margin-top: 14px; padding-top: 12px; }
+.exchange-help summary { width: fit-content; cursor: pointer; color: #c5def0; }
+.exchange-help summary:focus-visible { outline: 2px solid #8fdcfa; outline-offset: 3px; }
+.exchange-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 12px; }
+.exchange-key-status { margin-top: 10px; overflow-wrap: anywhere; }
+#exchange-close { margin-top: 12px; }
+#exchange-status[data-status="running"] { color: #75ebbb; }
+#exchange-status[data-status="checking"], #exchange-status[data-status="waiting"] { color: #f0d58f; }
+#exchange-status[data-status="error"], #exchange-status[data-status="day-limit"], #exchange-operation[data-kind="error"] { color: #ffbebe; }
+#exchange-operation[data-kind="pending"] { color: #f0d58f; }
+.exchange-pending { overflow-wrap: anywhere; }
+#exchange-orders { font-variant-numeric: tabular-nums; }
+#exchange-orders td:last-child { min-width: 20ch; max-width: 30ch; white-space: normal; overflow-wrap: anywhere; }
+#exchange-confirmation { width: min(580px, calc(100vw - 36px)); }
 footer p { margin-bottom: 0; }
 @media (max-width: 960px) {
+  .mode-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .toolbar { align-items: flex-start; flex-wrap: wrap; }
   .market-controls { justify-content: flex-start; }
   .safety-panel { align-items: flex-start; flex-wrap: wrap; }
@@ -120,6 +145,7 @@ footer p { margin-bottom: 0; }
   .settings-panel { grid-row: 2; }
   .mode-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .auto-pairs, .auto-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .exchange-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 @media (max-width: 640px) {
   .mode-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
