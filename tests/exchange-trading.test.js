@@ -456,7 +456,7 @@ test("failed quote reads are excluded from exchange scan completion logs", async
 
 test("Stop pauses Futures entries but keeps protective reduce-only exits active until flat", async t => {
   const f = setup(t, { market: "futures", environment: "demo-trading" });
-  f.book.configure({ ...config, dailyLossLimit: 10 });
+  f.book.configure({ ...config, dailyLossLimit: 10, slippageBps: 0 });
   f.book.start(true);
   await f.book.tick();
   f.fill({ qty: 4, fee: 0.05 });
@@ -487,7 +487,7 @@ test("Stop pauses Futures entries but keeps protective reduce-only exits active 
 
 test("Stop with a pending Spot entry reconciles its fill and protects it from price loss", async t => {
   const f = setup(t, { environment: "demo-trading" });
-  f.book.configure(config);
+  f.book.configure({ ...config, slippageBps: 0 });
   f.book.start(true);
   await f.book.tick();
   assert.equal(f.book.snapshot().pending.kind, "open");
@@ -513,7 +513,7 @@ test("Stop with a pending Spot entry reconciles its fill and protects it from pr
 
 test("An application restart never auto-enables new entries or hidden local protection", async t => {
   const f = setup(t, { market: "futures", environment: "demo-trading" });
-  f.book.configure(config);
+  f.book.configure({ ...config, slippageBps: 0 });
   f.book.start(true);
   await f.book.tick();
   f.fill({ qty: 4, fee: 0.05 });
