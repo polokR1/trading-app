@@ -576,6 +576,20 @@
         </section>
       </div>
 
+      <section class="panel exchange-card" aria-labelledby="exchange-scanner-heading">
+        <div class="panel-head">
+          <div><h3 id="exchange-scanner-heading">Skaner rynku · analizowane pary</h3><p class="muted hint">Oddzielny podgląd ocen strategii dla wybranego środowiska Demo / Live i rynku Spot / Futures.</p></div>
+          <span id="exchange-scanner-summary" class="muted" data-i18n-skip>Oczekiwanie na skan…</span>
+        </div>
+        <p id="exchange-scanner-note" class="muted hint" role="status" data-i18n-skip>Automat skanuje pary podczas pracy. Podgląd nie uruchamia zleceń.</p>
+        <div class="table-wrap exchange-scan-history" tabindex="0" role="region" aria-labelledby="exchange-scanner-heading">
+          <table id="exchange-scanner-table" aria-labelledby="exchange-scanner-heading" hidden>
+            <thead><tr><th>Para</th><th>Kierunek</th><th>Prognoza netto (%)</th><th>Koszt (%)</th><th>Ocena</th><th>Powód / wynik</th></tr></thead><tbody data-i18n-skip></tbody>
+          </table>
+        </div>
+        <p id="exchange-scanner-empty" class="muted hint" data-i18n-skip>Brak przeanalizowanych par w tym środowisku i na tym rynku.</p>
+        <p class="muted footnote">Tabela pokazuje tylko pary przeanalizowane w ostatnim przebiegu skanera (maks. 48 wierszy), również te odrzucone. Nie oznacza całego katalogu instrumentów giełdy ani listy zleceń. Wynik prognozy nie gwarantuje zysku.</p>
+      </section>
       <div class="exchange-grid">
         <section class="panel exchange-card" aria-labelledby="exchange-scan-heading">
           <h3 id="exchange-scan-heading">Ostatni skan rynku</h3>
