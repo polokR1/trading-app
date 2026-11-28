@@ -389,6 +389,31 @@
       ? t("Wynik netto jest wstępny do czasu potwierdzenia finansowania (funding).") : "");
   }
 
+  function renderPerformance(mode) {
+    const result = mode.snapshot?.performance;
+    for (const [id, value] of Object.entries({
+      realized: result?.realizedPnl, unrealized: result?.unrealizedPnl,
+      total: result?.estimatedNetPnl, fees: result?.fees, funding: result?.funding
+    })) {
+      write("exchange-performance-" + id, number(value, "USDT"));
+      if (["realized", "unrealized", "total"].includes(id)) {
+        const element = $("exchange-performance-" + id);
+        element.classList.toggle("positive", Number.isFinite(value) && value > 0);
+        element.classList.toggle("negative", Number.isFinite(value) && value < 0);
+      }
+    }
+    write("exchange-performance-trades", number(result?.closedTrades));
+    const notes = [];
+    if (result?.limitedHistory) notes.push("Starsze zlecenia są poza limitem lokalnej historii. Wynik nie jest sumą od początku konta.");
+    if (result?.fundingPending) notes.push("Rozliczenie funding oczekuje na weryfikację. Wynik netto może się zmienić.");
+    if (result?.pending) notes.push("Zlecenie jest w toku; wynik może się zmienić po uzgodnieniu z giełdą.");
+    if (mode.snapshot?.position && result?.unrealizedPnl === null) {
+      notes.push("Brak aktualnego notowania do wyceny otwartej pozycji.");
+    }
+    if (!result) notes.push("Oczekiwanie na wyniki lokalnego dziennika automatu.");
+    write("exchange-performance-note", t(notes.join(" ")));
+  }
+
   function renderOrders(snapshot) {
     const pending = snapshot?.pending;
     const orders = Array.isArray(snapshot?.orders) ? snapshot.orders : [];
@@ -553,6 +578,7 @@
     $("exchange-operation").dataset.kind = mode.feedback?.kind || "";
     showMessage("exchange-operation", mode.feedback?.kind === "error" ? errorText(mode.feedback.error) : t(mode.feedback?.text || ""));
     renderAccount(mode);
+    renderPerformance(mode);
     renderMarket(mode);
     renderReview();
     window.poloqpModelSettings?.update("exchange-model",
