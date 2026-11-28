@@ -451,3 +451,82 @@ test("failed quote reads are excluded from exchange scan completion logs", async
   assert.equal(complete[0].eligible, 0);
   assert.equal(complete[0].complete, true);
 });
+
+
+
+test("Stop pauses Futures entries but keeps protective reduce-only exits active until flat", async t => {
+  const f = setup(t, { market: "futures", environment: "demo-trading" });
+  f.book.configure({ ...config, dailyLossLimit: 10 });
+  f.book.start(true);
+  await f.book.tick();
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({ futures: { qty: 4, side: "short" } });
+  await f.step();
+  assert.ok(f.book.snapshot().position);
+  const paused = f.book.stop();
+  assert.equal(paused.running, false);
+  assert.equal(paused.protecting, true);
+  assert.equal(paused.status, "protecting");
+  assert.throws(() => f.book.configure(config), { code: "VALIDATION_ERROR" });
+  f.setPrice(25.5); // Initial 2% stop for a short opened at 25 USDT
+  const exit = await f.step();
+  assert.equal(exit.pending.kind, "close");
+  assert.equal(exit.pending.reason, "stop-loss");
+  assert.equal(f.sent.length, 2);
+  assert.equal(f.sent[1].side, "Buy");
+  assert.equal(f.sent[1].reduceOnly, true);
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({});
+  const flat = await f.step();
+  assert.equal(flat.position, null);
+  assert.equal(flat.protecting, false);
+  assert.equal(flat.running, false);
+  await f.step();
+  assert.equal(f.sent.length, 2, "pausing did not rearm entries after exit");
+});
+
+test("Stop with a pending Spot entry reconciles its fill and protects it from price loss", async t => {
+  const f = setup(t, { environment: "demo-trading" });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  assert.equal(f.book.snapshot().pending.kind, "open");
+  assert.equal(f.book.stop().protecting, true);
+  f.fill({ qty: 4, fee: 0.004, feeCurrency: "EXAMPLE" });
+  f.setFunds({ spot: 3.996 });
+  const opened = await f.step();
+  assert.equal(opened.position.qty, 3.996);
+  assert.equal(opened.protecting, true);
+  f.setPrice(24.49);
+  const exiting = await f.step();
+  assert.equal(exiting.pending.kind, "close");
+  assert.equal(exiting.pending.reason, "stop-loss");
+  assert.equal(f.sent[1].side, "Sell");
+  assert.equal(f.sent[1].qty, "3.996");
+  f.fill({ qty: 3.996, fee: 0.07 });
+  f.setFunds({});
+  const flat = await f.step();
+  assert.equal(flat.position, null);
+  assert.equal(flat.protecting, false);
+  assert.equal(flat.running, false);
+});
+
+test("An application restart never auto-enables new entries or hidden local protection", async t => {
+  const f = setup(t, { market: "futures", environment: "demo-trading" });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({ futures: { qty: 4, side: "short" } });
+  await f.step();
+  f.book.stop();
+  f.book.close();
+  const reopened = f.create();
+  assert.equal(reopened.snapshot().running, false);
+  assert.equal(reopened.snapshot().protecting, false);
+  assert.ok(reopened.snapshot().position);
+  f.setPrice(26);
+  await f.step();
+  assert.equal(f.sent.length, 1, "an unarmed restart must not place an order");
+  assert.equal(reopened.snapshot().position.qty, 4);
+});
