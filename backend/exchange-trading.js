@@ -330,7 +330,8 @@ class ExchangeBook {
     if (!this.running) return;
     if (scan.errorCode === "BYBIT_RATE_LIMITED") throw issue(scan.errorCode);
     const choices = scan.candidates.slice(0, MAX_CANDIDATE_CHECKS);
-    this.lastScan = { time: scan.time, checked: scan.checked, candidate: null, reason: scan.reason };
+    this.lastScan = { time: scan.time, checked: scan.checked, candidate: null, reason: scan.reason,
+      errorCode: scan.errorCode ?? null, reviewed: Array.isArray(scan.reviewed) ? scan.reviewed.slice(0, 48) : [] };
     if (scan.errorCode) this.emit("scan-error", { errorCode: scan.errorCode, reasonCode: "scan-unavailable" });
     else this.emit("scan-complete", { time: scan.time, analyzed: scan.checked, eligible: scan.candidates.length, complete: true });
     if (!choices.length) return this.transition("waiting", "no-signal");
@@ -338,8 +339,14 @@ class ExchangeBook {
       this.lastScan.candidate = { symbol: candidate.symbol, side: candidate.side, score: candidate.score };
       const reason = await this.checkEntry(client, auth, signal, candidate, scan.time);
       signal.throwIfAborted();
-      if (!reason) return;
+      if (!reason) {
+        const row = this.lastScan.reviewed.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
+        if (row) row.reason = this.state.pending ? "Zlecenie wysłano do sprawdzenia przez Bybit." : "Sygnał przeszedł ocenę, sprawdź historię zleceń.";
+        return;
+      }
       this.lastScan.reason = STATUS_TEXT[reason];
+      const row = this.lastScan.reviewed.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
+      if (row) { row.eligible = false; row.reason = reasonText(reason, reason); }
       this.transition("waiting", reason);
       if (reason === "futures-hedge-mode" || reason === "futures-mode") {
         this.emit("state-transition", { status: "waiting", reasonCode: reason, symbol: candidate.symbol });
