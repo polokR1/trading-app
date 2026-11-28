@@ -111,6 +111,15 @@
           </div>
           <p id="demo-status" class="connection-state" role="status" data-status="idle">Brak odczytu konta</p>
           <p id="demo-message" class="muted hint"></p>
+          <div class="metrics exchange-performance-metrics" aria-label="Saldo konta i wyniki automatu">
+            <div><small>Wartość rachunku (USD) · Bybit</small><strong id="account-summary-equity">—</strong></div>
+            <div><small>USDT w portfelu · Bybit</small><strong id="account-summary-usdt">—</strong></div>
+            <div><small>Niezrealizowany Futures P&amp;L · Bybit</small><strong id="account-summary-unrealized">—</strong></div>
+            <div><small>Zrealizowany netto · nasz automat</small><strong id="account-summary-realized">—</strong></div>
+            <div><small>Prowizje · nasz automat</small><strong id="account-summary-fees">—</strong></div>
+            <div><small>Funding · nasz automat</small><strong id="account-summary-funding">—</strong></div>
+          </div>
+          <p id="account-summary-note" class="muted footnote" data-i18n-skip>Saldo i otwarty P&amp;L pochodzą z odczytu Bybit. Wyniki, prowizje i funding dotyczą jedynie historii lokalnego automatu, nie całego rachunku.</p>
           <div id="demo-account" hidden>
             <dl class="data-pairs">
               <div><dt>Łączna wartość konta</dt><dd id="demo-equity">—</dd></div>
