@@ -10,6 +10,7 @@ const { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, ORDER_ID, BAR_MS, FUND
 const { TERMINAL, OUTSTANDING, initialState, validateState, expectedSide, dayAt, dayKey, addDay, settleOrder, retainSpotDust,
   settleFunding } = require("./exchange-state");
 const { advanceProtection, stopTriggered, protectionView } = require("./exchange-protection");
+const { exchangePerformance } = require("./exchange-performance");
 const { DEFAULT_HOLD_MINUTES, holdMinutes, holdDeadline } = require("./hold-duration");
 
 const POLL_MS = 5_000;
@@ -161,15 +162,17 @@ class ExchangeBook {
     const { config, pending, orders, position, fundingReview } = this.state;
     const { net, locked } = this.daily();
     const mark = this.mark;
+    const openPnl = position && liveQuote(mark, position.symbol, this.now())
+      ? unrealized(position, mark, this.market) : null;
+    const performance = exchangePerformance(this.state, this.market, openPnl);
     const viewPosition = position ? { symbol: position.symbol, side: position.side, qty: position.qty,
       ...protectionView(position),
       maxHoldMinutes: holdMinutes(position), holdDeadline: holdDeadline(position),
-      entryPrice: position.entryPrice, openedAt: position.openedAt, unrealizedPnl: liveQuote(mark, position.symbol, this.now())
-        ? unrealized(position, mark, this.market) : null } : null;
+      entryPrice: position.entryPrice, openedAt: position.openedAt, unrealizedPnl: openPnl } : null;
     return structuredClone({ environment: this.environment, market: this.market,
       config: config ? { maxHoldMinutes: DEFAULT_HOLD_MINUTES, ...config } : null,
       running: this.running, protecting: this.protecting, closing: this.closeRequested, status: this.status, reasonCode: this.reasonCode, message: STATUS_TEXT[this.reasonCode],
-      account: this.account, position: viewPosition, pending: orderView(pending), orders: orders.slice(0, 100).map(orderView),
+      account: this.account, performance, position: viewPosition, pending: orderView(pending), orders: orders.slice(0, 100).map(orderView),
       netToday: net, day: new Date(dayAt(this.now())).toISOString().slice(0, 10), dayLocked: locked,
       fundingPending: Boolean(fundingReview), lastScan: this.lastScan });
   }
