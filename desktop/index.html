@@ -451,13 +451,13 @@
         </div>
         <p id="exchange-operation" class="action-status" role="status" aria-live="polite" data-i18n-skip hidden></p>
         <p class="muted hint">Odśwież stan giełdy, aby odczytać konto i uzgodnić stan już wysłanych zleceń.</p>
-        <p class="muted hint">Zatrzymaj wstrzymuje nowe zlecenia i obsługę otwartej pozycji dla wybranego rynku. Pozycja pozostaje na giełdzie, a wysłane wcześniej zlecenia mogą się wykonać.</p>
+        <p class="muted hint">Wstrzymaj nowe wejścia nie wyłącza monitorowania otwartej pozycji w tej samej sesji aplikacji. Pozycja pozostaje na giełdzie; przerwa internetu, uśpienie lub zamknięcie całego programu przerywają lokalną ochronę. Wcześniej wysłane zlecenia mogą się jeszcze wykonać.</p>
         <details class="exchange-help">
           <summary>Zasady działania i zatrzymania</summary>
           <p id="exchange-market-note" class="muted hint" data-i18n-skip></p>
           <p class="muted hint">Automat prowadzi jedną pozycję na rynek i środowisko. Przed aktywacją stopu kroczącego próbę zamknięcia może wyzwolić stop loss lub upływ limitu czasu zapisanego przy otwarciu. Dzienny limit straty, ekspozycja i finansowanie kontraktów mogą niezależnie wyzwolić próbę zamknięcia.</p>
           <p class="muted hint">Próg aktywacji odnosi się do zmiany ceny względem średniej ceny wejścia przed prowizjami. Automat śledzi ofertę kupna dla long i ofertę sprzedaży dla short. Po dotknięciu progu przesuwa stop według zapisanego odstępu od najlepszej zaobserwowanej ceny, poniżej dla long i powyżej dla short. Stop przesuwa się tylko w korzystnym kierunku. Obejmuje poziom celu po dalszym ruchu ceny, gdy możliwe jest zachowanie odstępu.</p>
-          <p class="muted hint">Stop monitoruje uruchomiona aplikacja, także po zmianie rynku lub schowaniu okna do zasobnika. Luka cenowa, brak połączenia lub częściowe wykonanie mogą pozostawić pozycję otwartą albo zmienić cenę zamknięcia. Aby przerwać pracę, wybierz Zatrzymaj dla danego rynku albo Zakończ aplikację i silnik z menu ikony w zasobniku. Po ponownym otwarciu aplikacji uruchom automat ręcznie.</p>
+          <p class="muted hint">Stop monitoruje uruchomiona aplikacja, także po zatrzymaniu nowych wejść i schowaniu okna do zasobnika. Luka cenowa, brak połączenia lub częściowe wykonanie mogą pozostawić pozycję otwartą. Aby zakończyć monitorowanie, zamknij pozycję albo zakończ aplikację; przed zamknięciem programu upewnij się, że pozycja jest zabezpieczona na giełdzie. Po restarcie lokalna ochrona nie wznawia się automatycznie.</p>
         </details>
       </section>
 
@@ -488,6 +488,20 @@
         <dl class="data-pairs model-rules">
           <div><dt>Horyzont prognozy</dt><dd id="exchange-model-forecast" data-i18n-skip>—</dd><small>Okres, dla którego model ocenia ruch ceny.</small></div>
         </dl>
+      </section>
+
+      <section class="panel exchange-card" aria-labelledby="exchange-performance-heading">
+        <div class="panel-head"><h3 id="exchange-performance-heading">Wyniki automatu · Demo / Live</h3><span class="muted">Wybrany rynek</span></div>
+        <div class="metrics exchange-performance-metrics" aria-label="Wyniki wykonanych transakcji automatu">
+          <div><small>Wynik zrealizowany netto</small><strong id="exchange-performance-realized" data-i18n-skip>—</strong></div>
+          <div><small>Wynik otwartej pozycji*</small><strong id="exchange-performance-unrealized" data-i18n-skip>—</strong></div>
+          <div><small>Wynik łączny szacunkowy*</small><strong id="exchange-performance-total" data-i18n-skip>—</strong></div>
+          <div><small>Prowizje potwierdzone</small><strong id="exchange-performance-fees" data-i18n-skip>—</strong></div>
+          <div><small>Funding rozliczony</small><strong id="exchange-performance-funding" data-i18n-skip>—</strong></div>
+          <div><small>Zamknięcia w historii</small><strong id="exchange-performance-trades" data-i18n-skip>—</strong></div>
+        </div>
+        <p id="exchange-performance-note" class="muted footnote" data-i18n-skip></p>
+        <p class="muted footnote">Są to wyniki wyłącznie zleceń tego automatu z zachowanego dziennika (maksymalnie 300 zleceń), a nie całego rachunku Bybit. Saldo rachunku, środki USDT i wszystkie otwarte pozycje zobaczysz w zakładce Bybit Demo lub Live · podgląd. Brak aktualnej ceny oznaczamy „—”, a nie 0.</p>
       </section>
 
       <div class="exchange-grid">
