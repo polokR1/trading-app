@@ -22,6 +22,7 @@
   const fieldEntries = Object.entries(fields);
   const statuses = {
     stopped: "Automat zatrzymany", checking: "Sprawdzanie giełdy…", running: "Automat działa",
+    protecting: "Nowe wejścia wstrzymane · ochrona pozycji aktywna",
     waiting: "Automat czeka na dane lub sygnał", error: "Automat zgłosił błąd", "day-limit": "Osiągnięto dzienny limit straty"
   };
   const orderStatuses = {
@@ -184,7 +185,7 @@
   }
 
   function canConfigure(mode) {
-    return canChange(mode) && !mode.snapshot.running && !mode.snapshot.closing;
+    return canChange(mode) && !mode.snapshot.running && !mode.snapshot.protecting && !mode.snapshot.closing;
   }
 
   function limitFields() {
@@ -324,7 +325,9 @@
       const snapshot = await request(method, mode.environment, mode.market, ...args);
       if (mode.generation === generation) {
         acceptSnapshot(mode, snapshot, action === "configure");
-        mode.feedback = { kind: "success", text: completed };
+        mode.feedback = { kind: "success", text: action === "stop" && snapshot.protecting
+          ? "Nowe wejścia wstrzymane. Ochronne zamykanie pozycji nadal działa, gdy aplikacja i internet działają."
+          : completed };
       }
     } catch (error) {
       if (mode.generation === generation) mode.feedback = { kind: "error", error };
@@ -371,7 +374,7 @@
       : "Zakładka Live · podgląd służy do odczytu. Automat Live korzysta z osobnego wpisu handlowego."));
     $("exchange-key-status").dataset.status = connection.feedback?.error ? "unavailable"
       : connection.action ? "loading" : connection.configured ? "ready" : "idle";
-    const inUse = mode.snapshot?.running || mode.snapshot?.closing;
+    const inUse = mode.snapshot?.running || mode.snapshot?.protecting || mode.snapshot?.closing;
     $("exchange-key-save").disabled = !ready() || busy(mode) || Boolean(connection.action) || Boolean(inUse);
     $("exchange-key-remove").disabled = $("exchange-key-save").disabled || connection.configured !== true
       || Boolean(mode.snapshot?.pending || mode.snapshot?.position || mode.snapshot?.fundingPending);
@@ -438,7 +441,7 @@
     write("exchange-position-goal", number(position?.goalPrice));
     write("exchange-position-best", number(position?.bestPrice));
     const canMonitor = ready() && !mode.readError && mode.snapshot?.status !== "error";
-    const running = canMonitor && mode.snapshot?.running;
+    const running = canMonitor && (mode.snapshot?.running || mode.snapshot?.protecting);
     const trailing = position?.trailActive;
     showMessage("exchange-position-hold-state", trailing === true && Number.isFinite(position?.holdDeadline)
       ? " · " + t("Stop kroczący zastąpił limit czasu") : "");
@@ -517,6 +520,7 @@
     $("exchange-live-notice").hidden = !isLive;
     $("exchange-demo-notice").hidden = isLive;
     write("exchange-start", t(isLive ? "Sprawdź start Live" : "Uruchom automat"));
+    write("exchange-stop", t(mode.snapshot?.position ? "Wstrzymaj nowe wejścia" : "Zatrzymaj automat"));
     const engineUnavailable = !supported || engineState === "failed" || engineState === "stopping";
     const status = engineUnavailable || mode.readError ? "error"
       : mode.snapshot && Object.hasOwn(statuses, mode.snapshot.status) ? mode.snapshot.status : "loading";
@@ -525,7 +529,14 @@
     $("exchange-status").dataset.status = status;
     write("exchange-status", t(label));
     const detail = mode.readError ? errorText(mode.readError) : t(mode.snapshot?.message || "");
-    showMessage("exchange-message", detail === t(label) ? "" : detail);
+    const unprotectedPosition = mode.snapshot?.position && !mode.snapshot.running
+      && !mode.snapshot.protecting && !mode.snapshot.closing;
+    const protectionMessage = unprotectedPosition
+      ? "UWAGA: pozycja na giełdzie jest otwarta, ale silnik nie wykonuje stop-loss. Uruchom automat lub zamknij pozycję po sprawdzeniu stanu rachunku."
+      : mode.snapshot?.protecting
+        ? "Nowe transakcje wstrzymane. Bieżąca pozycja jest nadal monitorowana; zamknięcie programu, uśpienie Windows lub brak internetu przerywa ochronę."
+        : detail === t(label) ? "" : detail;
+    showMessage("exchange-message", t(protectionMessage));
     const blocker = startBlocker(mode);
     $("exchange-start").disabled = Boolean(blocker);
     showMessage("exchange-start-note", t(blocker));
@@ -535,7 +546,7 @@
     $("exchange-config-fields").disabled = !canConfigure(mode);
     $("exchange-config-save").disabled = $("exchange-config-fields").disabled || !mode.draft;
     renderRiskAdvice(mode);
-    const configLabel = mode.snapshot?.running || mode.snapshot?.closing ? "Zatrzymaj automat przed zmianą limitów."
+    const configLabel = mode.snapshot?.running || mode.snapshot?.protecting || mode.snapshot?.closing ? "Zakończ ochronę pozycji przed zmianą limitów."
       : mode.draft ? "Niezapisane zmiany" : mode.snapshot?.config ? "Zapisano" : mode.snapshot ? "Limity nieustawione" : "";
     write("exchange-config-state", t(configLabel));
     $("exchange-config-state").classList.toggle("unsaved", Boolean(mode.draft));
@@ -546,7 +557,7 @@
     renderReview();
     window.poloqpModelSettings?.update("exchange-model",
       { environment: mode.environment, market: mode.market, ready: ready(),
-        running: mode.snapshot && (mode.snapshot.running || mode.snapshot.closing === true) });
+        running: mode.snapshot && (mode.snapshot.running || mode.snapshot.protecting || mode.snapshot.closing === true) });
   }
 
   function cancelReview() {
