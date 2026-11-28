@@ -45,6 +45,14 @@ Startując z ceny 100 USDT, przy celu 4% i odstępie 1% cena 104 uruchamia stop 
 
 Progi stopu i odstęp są ustalane dla pozycji przy jej otwarciu. Stop działa w uruchomionym silniku PoloqP. Cenę oraz ostateczny wynik netto potwierdza wykonanie giełdy. Limity ekspozycji i dziennej straty oraz wyjście przed fundingiem mają pierwszeństwo również po aktywacji.
 
+## Panele wyników i skanowanych par
+
+W **Automat Bybit** po wybraniu środowiska **Demo** albo **Live**, a następnie **Spot** albo **Futures**, widoczny jest panel **Wyniki automatu**. Pokazuje sumę rozliczonych wyników zamknięć netto, prowizje rzeczywiście potwierdzonych wykonań (zarówno wejścia, jak i wyjścia), rozliczony funding Futures oraz szacunkowy wynik obecnie otwartej pozycji. **Prowizje są już uwzględnione w P&L netto — nie należy ich odejmować drugi raz.** Brak aktualnej ceny daje znak „—” zamiast fikcyjnego zera. Jeśli funding jest w toku, wynik pozostaje wstępny.
+
+W zakładkach **Bybit Demo** oraz **Live · podgląd** osobne karty pokazują wartość portfela USD i saldo USDT z ostatniego odczytu giełdy, a także P&L odczytanych pozycji Futures. Karty „nasz automat” sumują **lokalne wykonania automatu Spot i Futures** w wybranym środowisku. Odczyt salda i automat mogą używać różnych wpisów API albo subkont — użytkownik musi sprawdzić zgodność kont przed porównaniem danych. Nie są to historyczne zyski, opłaty ani wszystkie transakcje całego konta Bybit; także ręczne zlecenia Demo nie są w tych sumach automatu. Lokalna historia zachowuje najwyżej 300 zleceń na rynek i środowisko, więc może nie obejmować początku handlu.
+
+Panel **Skaner rynku · analizowane pary** pokazuje do 48 ocen w **ostatnim zakończonym skanie** wybranego rynku i środowiska. W tabeli znajdują się para, kierunek long/short, prognoza modelu netto, szacunek kosztów oraz status i powód odrzucenia lub dopuszczenia. Skaner pobiera publiczne dane Bybit, ale wyniki i konfiguracja automatu Demo oraz Live pozostają rozdzielone. Nie pokazuje całej listy instrumentów giełdy, tylko te faktycznie rozpatrzone w danym przebiegu. Tabela służy wyłącznie do obserwacji i nie składa zleceń.
+
 ## Stan połączenia i rozliczenia
 
 Historia pokazuje zleconą i wykonaną ilość, średnią cenę, prowizję oraz wynik zamknięcia. Dla Spot prowizja w zakupionym aktywie pomniejsza ilość dostępną do sprzedaży. Rozliczenie Futures po terminie funding może oczekiwać na wpis z giełdy. Jeśli pozostałość Spot jest mniejsza od kroku ilości lub minimum zlecenia, środki zostają na rachunku, a ich koszt jest ujmowany w bilansie automatu. Historia pokazuje tę ilość. Wynik dotyczy działań automatu, a otwarta pozycja ma wycenę szacunkową. [Historia wykonań](https://bybit-exchange.github.io/docs/v5/order/execution) · [Rozliczenia konta](https://bybit-exchange.github.io/docs/v5/account/transaction-log)
