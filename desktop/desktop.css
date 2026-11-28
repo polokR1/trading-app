@@ -121,6 +121,14 @@ fieldset:disabled { opacity: .65; }
 .auto-news { list-style: none; margin: 8px 0 0; padding: 0; }
 .auto-news li { display: grid; gap: 4px; padding: 10px 0; border-top: 1px solid #283548; overflow-wrap: anywhere; }
 .exchange-card { min-width: 0; margin-bottom: 12px; }
+.exchange-performance-metrics { margin-top: 12px; margin-bottom: 12px; }
+.exchange-performance-metrics > div { min-width: 0; overflow-wrap: anywhere; }
+.exchange-scan-history { overflow-x: auto; max-height: 360px; }
+#exchange-scanner-table { width: 100%; min-width: 690px; font-variant-numeric: tabular-nums; }
+#exchange-scanner-table th { position: sticky; top: 0; background: #151e2a; }
+#exchange-scanner-table td:last-child { white-space: normal; min-width: 22ch; }
+#exchange-scanner-summary { text-align: right; }
+#exchange-status[data-status="protecting"] { color: #f0d58f; }
 .exchange-card h3 { margin: 0; font-size: 1.08rem; }
 .exchange-head, .exchange-run-controls { flex-wrap: wrap; }
 .exchange-selectors, .exchange-run-controls { display: flex; align-items: center; gap: 12px; }
