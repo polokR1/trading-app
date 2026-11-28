@@ -4,6 +4,8 @@ Wersja 0.10.4 poprawia odczyt ustawień rachunku Futures w Bybit Demo i Live. Gd
 
 Każdy automat ma własny panel ustawień z objaśnieniami pól. Spot Paper, Futures Paper i każdy rynek Bybit Demo lub Live mają osobne filtry skanowania. Automat Bybit porównuje szacowaną stratę dla różnych wartości stop loss i proponuje kwotę zlecenia na podstawie ustawionych limitów. Propozycję można przejrzeć i wstawić do formularza. Zapis wymaga osobnej akcji. [Instrukcja Windows](docs/WINDOWS.md)
 
+**Uwaga dotycząca bezpieczeństwa:** po zatrzymaniu nowych wejść automat nadal próbuje chronić już otwartą pozycję tak długo, jak działa proces i połączenie z giełdą. Nie jest to natywny stop-loss na Bybit. Po restarcie aplikacji należy świadomie wznowić ochronę lub sprawdzić i zamknąć pozycję. Szczegóły: [Instrukcja automatu Bybit](docs/BYBIT-AUTOMATION.md).
+
 **Automat Bybit** obsługuje Spot i bezterminowe Futures USDT na rachunkach Bybit Global Demo i Live. Każdy rynek ma osobny start, konfigurację kwot, dzienny limit straty i historię wykonań. Zrealizowanie celu ceny uruchamia stop kroczący, którego poziom jest zapisywany i może zmieniać się tylko w stronę lepszej ochrony. Demo składa zlecenia za środki demonstracyjne giełdy. Live wymaga oddzielnego klucza handlowego i potwierdzenia startu w aplikacji. Po aktualizacji oba automaty są zatrzymane. [Instrukcja automatu Bybit](docs/BYBIT-AUTOMATION.md)
 
 Wybierz **Auto Paper**, ustaw ryzyko i kliknij **Uruchom automat**. Aplikacja skanuje aktywne pary Spot rozliczane w USDT z Bybit Global. Na najpłynniejszych parach ocenia przewagę po kosztach przy użyciu lokalnego modelu uczonego na świecach. Symulacja używa prawdziwych publicznych notowań i osobnego salda wirtualnego. [Zasady Auto Paper](docs/AUTO-PAPER.md)
