@@ -49,6 +49,7 @@
   let active = false;
   let engineState = "starting";
   let rowsSignature = "";
+  let scannerSignature = "";
   let renderedAdvice;
   let renderedAdviceLocale;
   const supported = ["exchangeSnapshot", "exchangeConnection", ...Object.values(operations).map(([method]) => method)]
@@ -426,7 +427,7 @@
     $("exchange-orders-region").hidden = orders.length === 0;
     $("exchange-orders-empty").hidden = orders.length > 0;
     write("exchange-orders-empty", t(snapshot ? "Brak zapisanych zleceń automatu." : "Oczekiwanie na zlecenia automatu…"));
-    const signature = JSON.stringify([i18n?.locale, orders]);
+    const signature = JSON.stringify([current.environment, current.market, i18n?.locale, orders]);
     if (rowsSignature === signature) return;
     rowsSignature = signature;
     const body = $("exchange-orders").tBodies[0];
@@ -505,8 +506,8 @@
     $("exchange-scanner-table").hidden = !reviewed.length;
     $("exchange-scanner-empty").hidden = Boolean(reviewed.length);
     const signature = JSON.stringify([mode.environment, mode.market, i18n?.locale, reviewed]);
-    if (mode.scannerSignature === signature) return;
-    mode.scannerSignature = signature;
+    if (scannerSignature === signature) return;
+    scannerSignature = signature;
     const body = $("exchange-scanner-table").tBodies[0];
     body.replaceChildren();
     for (const item of reviewed) {
