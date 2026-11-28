@@ -530,3 +530,25 @@ test("An application restart never auto-enables new entries or hidden local prot
   assert.equal(f.sent.length, 1, "an unarmed restart must not place an order");
   assert.equal(reopened.snapshot().position.qty, 4);
 });
+
+
+test("lost Live API identity disables claimed protection without sending exits", async t => {
+  const f = setup(t, { market: "futures", environment: "live-trading" });
+  f.book.configure({ ...config, slippageBps: 0 });
+  f.book.start(true);
+  await f.book.tick();
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({ futures: { qty: 4, side: "short" } });
+  const settled = await f.step();
+  assert.ok(settled.position);
+  assert.equal(f.book.stop().protecting, true);
+  f.bybit.tradingIdentity = async () => {
+    throw Object.assign(new Error("Unauthorized"), { code: "LIVE_AUTH" });
+  };
+  const errored = await f.step();
+  assert.equal(errored.running, false);
+  assert.equal(errored.protecting, false);
+  assert.equal(errored.status, "error");
+  assert.equal(errored.reasonCode, "key-error");
+  assert.equal(f.sent.length, 1);
+});
