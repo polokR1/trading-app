@@ -270,6 +270,9 @@ class ExchangeBook {
     else if (/CREDENTIALS_/.test(code)) reason = "credentials-error";
     if (blocked.has(reason)) {
       this.stop();
+      // A missing/wrong key means the position cannot be reliably monitored.
+      // Never advertise active protection after an authentication failure.
+      this.protecting = false;
       this.account = { connected: false, checkedAt: this.now() };
     }
     if (reason !== "quote-stale") this.nextAt = this.monotonicNow() + RETRY_MS;
