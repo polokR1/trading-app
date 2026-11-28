@@ -586,13 +586,19 @@
     $("exchange-status").dataset.status = status;
     write("exchange-status", t(label));
     const detail = mode.readError ? errorText(mode.readError) : t(mode.snapshot?.message || "");
+    const monitoring = mode.snapshot?.protecting && status === "protecting";
+    const uncertain = mode.snapshot?.position && (engineUnavailable || mode.readError
+      || status === "waiting" || status === "error");
     const unprotectedPosition = mode.snapshot?.position && !mode.snapshot.running
       && !mode.snapshot.protecting && !mode.snapshot.closing;
-    const protectionMessage = unprotectedPosition
-      ? "UWAGA: pozycja na giełdzie jest otwarta, ale silnik nie wykonuje stop-loss. Uruchom automat lub zamknij pozycję po sprawdzeniu stanu rachunku."
-      : mode.snapshot?.protecting
-        ? "Nowe transakcje wstrzymane. Bieżąca pozycja jest nadal monitorowana; zamknięcie programu, uśpienie Windows lub brak internetu przerywa ochronę."
-        : detail === t(label) ? "" : detail;
+    const protectionMessage = uncertain
+      ? "UWAGA: ochrona tej pozycji nie jest potwierdzona. " + detail
+        + " Sprawdź aktualną pozycję i zlecenia bezpośrednio w Bybit."
+      : unprotectedPosition
+        ? "UWAGA: pozycja na giełdzie jest otwarta, ale silnik nie wykonuje stop-loss. Uruchom automat lub zamknij pozycję po sprawdzeniu stanu rachunku."
+        : monitoring
+          ? "Nowe transakcje wstrzymane. Ochrona lokalna działa podczas pracy aplikacji i dostępności internetu."
+          : detail === t(label) ? "" : detail;
     showMessage("exchange-message", t(protectionMessage));
     const blocker = startBlocker(mode);
     $("exchange-start").disabled = Boolean(blocker);
