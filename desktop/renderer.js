@@ -29,6 +29,10 @@
   const historyPages = new Map();
   const historyPageSize = 50;
   const pendingSnapshots = new Map();
+  const accountRequests = {
+    "bybit-demo": { pending: false, error: "" },
+    live: { pending: false, error: "" }
+  };
   const fields = {
     strategy: "strategy", risk: "risk", size: "size", leverage: "leverage",
     sessionLossPct: "session-limit", drawdownPct: "drawdown-limit",
@@ -68,8 +72,6 @@
   let quoteExpiryTimer = null;
   let unsubscribe = null;
   let displayedConfig = null;
-  let demoRefreshPending = false;
-  let demoRefreshError = "";
   let autoSnapshotError = "";
 
   const key = (environment, market) => environment + ":" + market;
@@ -98,6 +100,17 @@
     return error && typeof error.message === "string" && error.message
       ? error.message : "Nie udało się wykonać operacji. Sprawdź stan silnika.";
   }
+
+  function privateAccountView(environment) {
+    const snapshot = snapshots.get(environment);
+    const view = snapshot?.accountRead ?? snapshot?.demo ?? { status: "idle" };
+    const request = accountRequests[environment];
+    if (request.pending) return { ...view, status: "refreshing", message: "Pobieranie salda…" };
+    if (request.error) return { ...view, status: "unavailable", message: request.error };
+    return view;
+  }
+
+  const accountPreview = Object.freeze({ view: privateAccountView, refresh: refreshPrivateAccount });
 
   function recordMessage(environment, market, text, error = false) {
     messages.set(key(environment, market), { text, error });
@@ -204,7 +217,12 @@
     const environment = activeEnvironment;
     try {
       acceptStatus(await bridge.status());
-      if (ready() && environment !== exchangeBook && !(environment === autoBook && busy)
+      if (ready() && environment === exchangeBook) {
+        const accountEnvironment = window.poloqpExchange?.accountEnvironment;
+        if (accountEnvironment) await refreshSnapshot(accountEnvironment).catch(error => {
+          accountRequests[accountEnvironment].error = errorMessage(error);
+        });
+      } else if (ready() && !(environment === autoBook && busy)
           && !(environment === futuresBook && window.poloqpFutures?.busy)) {
         if (environment === autoBook) {
           await refreshSnapshot(environment).catch(error => { autoSnapshotError = errorMessage(error); });
@@ -275,24 +293,23 @@
     }
   }
 
-  async function refreshDemo() {
-    if ($("demo-refresh").disabled || !["bybit-demo", "live"].includes(activeEnvironment)) return;
-    const environment = activeEnvironment;
-    demoRefreshPending = true;
-    demoRefreshError = "";
-    renderDemo(activeSnapshot());
-    renderControls();
+  async function refreshPrivateAccount(environment) {
+    if (!ready() || !Object.hasOwn(accountRequests, environment) || privateAccountView(environment).status === "refreshing") return;
+    const request = accountRequests[environment];
+    request.pending = true;
+    request.error = "";
+    render();
     ui?.record("Odczytywanie sald i pozycji Bybit…", "pending");
     try {
       const response = await bridge.refreshAccount(environment);
       if (!response || !response.ok) throw new Error(errorMessage(response && response.error));
       acceptSnapshot(response.snapshot, environment);
     } catch (error) {
-      demoRefreshError = errorMessage(error);
-      ui?.record(demoRefreshError, "error");
+      request.error = errorMessage(error);
+      ui?.record(request.error, "error");
     } finally {
-      demoRefreshPending = false;
-      if (!closed && activeEnvironment === environment) render();
+      request.pending = false;
+      if (!closed) render();
     }
   }
 
@@ -369,8 +386,8 @@
     $("history-prev").disabled = busy || !paper || page === 0;
     $("history-next").disabled = busy || !paper || (page + 1) * historyPageSize >= tradeCount;
     const accountRead = snapshot?.accountRead ?? snapshot?.demo;
-    $("demo-refresh").disabled = !available || !["bybit-demo", "live"].includes(activeEnvironment)
-      || !accountRead || demoRefreshPending || accountRead.status === "refreshing";
+    $("demo-refresh").disabled = !available || !Object.hasOwn(accountRequests, activeEnvironment)
+      || !accountRead || privateAccountView(activeEnvironment).status === "refreshing";
     const message = messages.get(key(activeEnvironment, activeMarket));
     $("action-status").textContent = message ? message.text : "";
     $("action-status").className = "action-status muted" + (message && message.error ? " error" : "");
@@ -425,18 +442,15 @@
     }
   }
 
-  function renderDemo(snapshot) {
-    const demo = snapshot?.accountRead ?? snapshot?.demo;
-    const status = demoRefreshPending ? "refreshing" : demoRefreshError ? "unavailable" : demo?.status || "idle";
-    const detail = demoRefreshPending ? "" : demoRefreshError || demo?.message || "";
-    renderConnectionStatus("demo", status, demoLabels[status], detail);
-    const account = demo?.account;
+  function renderDemo() {
+    const view = privateAccountView(activeEnvironment);
+    renderConnectionStatus("demo", view.status, demoLabels[view.status], view.message || "");
+    const account = view.account;
     $("demo-panel").dataset.environment = activeEnvironment;
     $("demo-heading").textContent = activeEnvironment === "live" ? "Rzeczywiste konto Bybit Live" : "Konto Bybit Demo";
     $("account-configure").textContent = activeEnvironment === "live" ? "Skonfiguruj API Live" : "API do podglądu konta";
     $("demo-positions-heading").textContent = activeEnvironment === "live"
       ? "Otwarte pozycje kontraktów USDT" : "Otwarte pozycje BTCUSDT Futures";
-    $("demo-positions-heading").textContent = activeEnvironment === "live" ? "Otwarte pozycje kontraktów USDT" : "Otwarte pozycje BTCUSDT Futures";
     $("demo-account").hidden = !account;
     const toAmount = value => value === null || value === undefined || value === ""
       || !Number.isFinite(Number(value)) ? null : Number(value);
@@ -667,7 +681,7 @@
     $("standard-dashboard").hidden = auto || activeEnvironment === futuresBook || exchange;
     $("auto-panel").hidden = !auto;
     window.poloqpFutures?.update(activeEnvironment, snapshot, engineStatus);
-    window.poloqpExchange?.update(exchange, engineStatus);
+    window.poloqpExchange?.update(exchange, engineStatus, accountPreview);
     window.poloqpModelSettings?.update("paper-spot-model", auto
       ? { environment: autoBook, market: "spot", ready: ready(), running: snapshot?.running } : null);
     window.poloqpModelSettings?.update("paper-futures-model", activeEnvironment === futuresBook
@@ -699,7 +713,7 @@
     $("auto-label").textContent = marketPaper ? "Automatyczne wejścia po odczycie notowania"
       : paper ? "Automatyczne wejścia przy krokach symulacji" : "Automatyczne wejścia · tylko zapis ustawienia";
     if (paper) renderPaper(snapshot, marketPaper);
-    if (demo || activeEnvironment === "live") renderDemo(snapshot);
+    if (demo || activeEnvironment === "live") renderDemo();
     if (activeEnvironment === "live") $("exchange-reason").textContent = snapshot?.capabilities.reason || "Wczytywanie ustawień środowiska…";
     loadFields();
     renderControls();
@@ -738,7 +752,6 @@
     activeEnvironment = environment;
     activeMarket = market;
     displayedConfig = null;
-    demoRefreshError = "";
     marketSelections[environment] = market;
     render();
     if (ready() && environment !== exchangeBook) refreshSnapshot(environment).catch(error => {
@@ -792,7 +805,9 @@
     snapshots.delete(autoBook);
   }));
   $("arm").addEventListener("click", () => command("arm", [], "Odblokowano wybrany rachunek Paper. Rynki pozostają wstrzymane."));
-  $("demo-refresh").addEventListener("click", refreshDemo);
+  $("demo-refresh").addEventListener("click", () => {
+    if (!$("demo-refresh").disabled) void refreshPrivateAccount(activeEnvironment);
+  });
   $("auto-risk").addEventListener("change", () => autoCommand("autoConfigure", $("auto-risk").value));
   $("auto-start").addEventListener("click", () => autoCommand("autoStart"));
   $("auto-stop").addEventListener("click", () => autoCommand("autoStop"));
@@ -809,7 +824,7 @@
   window.addEventListener("poloqp-account", event => {
     const { environment, snapshot } = event.detail;
     acceptSnapshot(snapshot, environment);
-    if (activeEnvironment === environment) render();
+    if (activeEnvironment === environment || activeEnvironment === exchangeBook) render();
   });
   window.addEventListener("poloqp-futures-snapshot", event => {
     acceptSnapshot(event.detail, futuresBook);

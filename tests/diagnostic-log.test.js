@@ -37,6 +37,15 @@ test("writes a readable session and the actual diagnostic event to local JSONL",
   assert.deepEqual(log.status(), { available: true, directory: path.resolve(directory), lastWriteAt: first, errorCode: null });
 });
 
+test("retains the bounded protection status and flag for exchange heartbeats", t => {
+  const { log, directory } = fixture(t);
+  log.record("heartbeat", { environment: "demo-trading", market: "futures",
+    status: "protecting", protecting: true, running: false });
+  assert.deepEqual(entries(directory).at(-1).details, {
+    environment: "demo-trading", market: "futures", status: "protecting", protecting: true, running: false
+  });
+});
+
 test("drops arbitrary fields, raw errors, strings and nested payloads rather than logging secrets", t => {
   const { log, directory } = fixture(t);
   const secret = "SECRET-api-key-signature-header-body";

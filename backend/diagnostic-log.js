@@ -57,7 +57,7 @@ const OPERATIONS = new Set(["autoStart", "autoStop", "autoConfigure", "autoFutur
 const ENUMS = {
   environment: new Set(["paper-auto", "paper-futures", "paper", "paper-market", "bybit-demo", "live", "demo-trading", "live-trading"]),
   market: new Set(["spot", "futures"]), risk: new Set(["low", "medium", "high"]), side: new Set(["long", "short"]),
-  status: new Set(["stopped", "waiting", "running", "halted", "daily-goal", "day-limit", "checking", "starting", "ready", "error", "idle"]),
+  status: new Set(["stopped", "waiting", "running", "protecting", "halted", "daily-goal", "day-limit", "checking", "starting", "ready", "error", "idle"]),
   previousStatus: new Set(["stopped", "waiting", "running", "halted", "daily-goal", "starting", "ready", "error", "idle"]),
   action: new Set(["pause", "observe"]), operation: OPERATIONS, reasonCode: REASONS, errorCode: ERRORS
 };
@@ -67,7 +67,7 @@ const COUNTS = new Set(["total", "filtered", "analyzed", "eligible", "positions"
 const NONNEGATIVE = new Set(["elapsedMs", "quoteAgeMs", "scanAgeMs", "entry", "exit", "qty", "fees", "cash", "equity",
   "openingEquity", "targetPct", "drawdownPct", "exposure", "liquidationShortfall", "leverage", "maintenanceMargin", "costPct", "stopPrice"]);
 const SIGNED = new Set(["netPct", "validationNetPct", "pnl", "funding", "fundingAmount", "amount", "realized", "gain", "gainPct"]);
-const BOOLEANS = new Set(["running", "halted", "paused", "reached", "enabled", "eligible", "fundingComplete", "complete", "hasQuote", "hasScan"]);
+const BOOLEANS = new Set(["running", "protecting", "halted", "paused", "reached", "enabled", "eligible", "fundingComplete", "complete", "hasQuote", "hasScan"]);
 const plain = value => value !== null && typeof value === "object"
   && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 const boundedNumber = value => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e14;

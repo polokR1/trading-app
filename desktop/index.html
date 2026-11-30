@@ -459,7 +459,7 @@
           </div>
         </div>
         <p id="exchange-operation" class="action-status" role="status" aria-live="polite" data-i18n-skip hidden></p>
-        <p class="muted hint">Odśwież stan giełdy, aby odczytać konto i uzgodnić stan już wysłanych zleceń.</p>
+        <p class="muted hint">Odśwież stan giełdy, aby sprawdzić klucz handlowy i uzgodnić stan już wysłanych zleceń.</p>
         <p class="muted hint">Wstrzymaj nowe wejścia nie wyłącza monitorowania otwartej pozycji w tej samej sesji aplikacji. Pozycja pozostaje na giełdzie; przerwa internetu, uśpienie lub zamknięcie całego programu przerywają lokalną ochronę. Wcześniej wysłane zlecenia mogą się jeszcze wykonać.</p>
         <details class="exchange-help">
           <summary>Zasady działania i zatrzymania</summary>
@@ -468,6 +468,20 @@
           <p class="muted hint">Próg aktywacji odnosi się do zmiany ceny względem średniej ceny wejścia przed prowizjami. Automat śledzi ofertę kupna dla long i ofertę sprzedaży dla short. Po dotknięciu progu przesuwa stop według zapisanego odstępu od najlepszej zaobserwowanej ceny, poniżej dla long i powyżej dla short. Stop przesuwa się tylko w korzystnym kierunku. Obejmuje poziom celu po dalszym ruchu ceny, gdy możliwe jest zachowanie odstępu.</p>
           <p class="muted hint">Stop monitoruje uruchomiona aplikacja, także po zatrzymaniu nowych wejść i schowaniu okna do zasobnika. Luka cenowa, brak połączenia lub częściowe wykonanie mogą pozostawić pozycję otwartą. Aby zakończyć monitorowanie, zamknij pozycję albo zakończ aplikację; przed zamknięciem programu upewnij się, że pozycja jest zabezpieczona na giełdzie. Po restarcie lokalna ochrona nie wznawia się automatycznie.</p>
         </details>
+      </section>
+
+      <section class="panel exchange-card" aria-labelledby="exchange-wallet-heading">
+        <div class="panel-head">
+          <h3 id="exchange-wallet-heading" data-i18n-skip>Podgląd portfela Bybit Demo</h3>
+          <button id="exchange-wallet-refresh" type="button" disabled>Odśwież saldo</button>
+        </div>
+        <dl class="data-pairs">
+          <div><dt>Saldo portfela (USDT)</dt><dd id="exchange-wallet-usdt" data-i18n-skip>—</dd></div>
+          <div><dt>Łączna wartość konta</dt><dd id="exchange-wallet-equity" data-i18n-skip>—</dd></div>
+          <div><dt>Ostatni odczyt salda</dt><dd><time id="exchange-wallet-time" data-i18n-skip>—</time></dd></div>
+        </dl>
+        <p id="exchange-wallet-status" class="muted hint" role="status" data-i18n-skip hidden></p>
+        <button id="exchange-wallet-configure" type="button" disabled>API do podglądu konta</button>
       </section>
 
       <section id="exchange-model-settings" class="panel exchange-card model-settings" aria-labelledby="exchange-model-heading">
@@ -568,7 +582,7 @@
           <div class="actions connection-actions"><button id="exchange-key-save" type="button" disabled>Dodaj lub zmień API do handlu</button><button id="exchange-key-remove" type="button" disabled>Usuń zapisane API</button></div>
           <dl class="data-pairs">
             <div><dt>Stan połączenia</dt><dd id="exchange-account-status" data-i18n-skip>—</dd></div>
-            <div><dt>Ostatni odczyt konta</dt><dd><time id="exchange-account-time" data-i18n-skip>—</time></dd></div>
+            <div><dt>Ostatnia weryfikacja klucza handlowego</dt><dd><time id="exchange-account-time" data-i18n-skip>—</time></dd></div>
             <div><dt>Zrealizowany wynik netto (USDT)</dt><dd id="exchange-net-today" data-i18n-skip>—</dd></div>
             <div><dt>Dzień rozliczenia (UTC)</dt><dd id="exchange-day" data-i18n-skip>—</dd></div>
           </dl>

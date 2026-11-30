@@ -17,11 +17,12 @@ function exchangePerformance(state, market, unrealizedPnl = null) {
     }
     completedOrders++;
     fees += order.feeUsdt;
-    if (order.kind === "close" && Number.isFinite(order.netPnl)) {
-      closedTrades++;
-      realizedPnl += order.netPnl; // already net of opening/closing fees and booked funding
-      funding += order.funding;
-    }
+    // A sub-minimum Spot position can book its costs on its opening order.
+    if (!Number.isFinite(order.netPnl)) continue;
+    realizedPnl += order.netPnl; // already net of fees and booked funding
+    if (order.kind !== "close") continue;
+    closedTrades++;
+    funding += order.funding;
   }
   const positionOpen = Boolean(state.position);
   if (unrealizedPnl !== null && !Number.isFinite(unrealizedPnl)) {

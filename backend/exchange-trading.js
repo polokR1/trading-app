@@ -49,6 +49,7 @@ const STATUS_TEXT = Object.freeze({
   "account-mismatch": "Zapisana pozycja lub zlecenie należy do innego konta. Przywróć klucz właściwego konta.",
   "key-error": "Sprawdź środowisko klucza, uprawnienia handlowe i zegar Windows.",
   "credentials-error": "Nie udało się odczytać klucza handlowego z Menedżera poświadczeń Windows.",
+  "storage-error": "Ochrona zatrzymana z powodu błędu zapisu. Sprawdź zapis i stan rachunku przed ponownym uruchomieniem.",
   "rate-limit": "Bybit ograniczył liczbę połączeń. Kolejna próba nastąpi za chwilę.",
   "exchange-error": "Bybit nie zwrócił danych wymaganych do bezpiecznej obsługi zleceń. Automat ponowi odczyt.",
   "close-requested": "Sprawdzanie i zamykanie pozycji automatu.",
@@ -111,7 +112,7 @@ class ExchangeBook {
     if (!EXCHANGE_PROFILES.includes(environment) || !EXCHANGE_MARKETS.includes(market)) throw commandError("Nieprawidłowy automat Bybit.");
     Object.assign(this, { environment, market, bybit, now, monotonicNow, readCredentials, log });
     this.scanner = scanner ?? new ExchangeScanner({ market, bybit, now, scanSettings: () => scanSettings?.(environment, market) });
-    this.running = this.protecting = this.closed = this.closeRequested = this.readRequested = false;
+    this.running = this.protecting = this.closed = this.closeRequested = this.readRequested = this.submitting = false;
     this.auth = this.account = this.job = this.controller = this.lastScan = this.mark = this.runUid = this.fatal = null;
     this.nextAt = this.nextScanAt = 0;
     this.transition("stopped", "stopped");
@@ -137,14 +138,17 @@ class ExchangeBook {
   }
 
   commit(state, type) {
+    if (this.fatal) throw this.fatal;
     try {
       validateState(state, this.key, this.market);
       this.revision = this.store.save(state, this.revision, { type, market: this.market });
       this.state = state;
     } catch {
-      this.stop();
-      throw Object.assign(new Error("Nie zapisano stanu automatu Bybit. Sprawdź zapis i konto przed restartem."),
+      this.fatal = Object.assign(new Error("Nie zapisano stanu automatu Bybit. Sprawdź zapis i konto przed restartem."),
         { code: "STORAGE_ERROR", fatal: true });
+      this.stopActivity();
+      this.transition("error", "storage-error");
+      throw this.fatal;
     }
   }
 
@@ -162,7 +166,7 @@ class ExchangeBook {
     const { config, pending, orders, position, fundingReview } = this.state;
     const { net, locked } = this.daily();
     const mark = this.mark;
-    const openPnl = position && liveQuote(mark, position.symbol, this.now())
+    const openPnl = position && liveQuote(mark, position.symbol, this.now()) && mark.time >= position.openedAt
       ? unrealized(position, mark, this.market) : null;
     const performance = exchangePerformance(this.state, this.market, openPnl);
     const viewPosition = position ? { symbol: position.symbol, side: position.side, qty: position.qty,
@@ -187,6 +191,7 @@ class ExchangeBook {
   }
 
   start(confirmed) {
+    if (this.fatal) throw this.fatal;
     if (confirmed !== true || !this.state.config) throw commandError("Zapisz limity i potwierdź uruchomienie automatu.");
     if (this.closeRequested) throw commandError("Zaczekaj na zakończenie zamykania pozycji.");
     if (!this.running) {
@@ -201,22 +206,29 @@ class ExchangeBook {
   }
 
   stop() {
-    const wasRunning = this.running || this.closeRequested;
-    // Pausing new entries must not silently disable protection of an owned position.
-    // An entry already submitted to the venue may also fill after Stop.
-    // Protection is deliberately not auto-armed across a full application restart.
-    const protecting = !this.closed && Boolean(this.state?.position || this.state?.pending?.kind === "open");
-    this.running = this.closeRequested = this.readRequested = false;
-    this.protecting = protecting;
-    this.auth = this.runUid = null;
-    this.controller?.abort();
-    this.nextAt = 0;
-    this.transition(protecting ? "protecting" : "stopped", protecting ? "protection-active" : "stopped");
-    if (wasRunning) this.emit("engine-stop", { running: false, protecting });
+    if (this.closed || this.fatal) return this.snapshot();
+    const protecting = (this.running || this.protecting)
+      && Boolean(this.state.position || this.state.pending?.kind === "open");
+    this.stopActivity({ protecting, finishSubmission: true });
     return this.snapshot();
   }
 
+  stopActivity({ protecting = false, finishSubmission = false } = {}) {
+    const wasActive = this.running || this.closeRequested || (this.protecting && !protecting);
+    this.running = this.closeRequested = this.readRequested = false;
+    this.protecting = protecting;
+    this.auth = this.runUid = null;
+    if (!protecting) this.mark = null;
+    // Keep the response to a journaled POST when pausing. The book serializes jobs,
+    // and the POST has its own request timeout and is reconciled by its original ID.
+    if (!finishSubmission || !this.submitting) this.controller?.abort();
+    this.nextAt = 0;
+    this.transition(protecting ? "protecting" : "stopped", protecting ? "protection-active" : "stopped");
+    if (wasActive) this.emit("engine-stop", { running: false, protecting });
+  }
+
   refresh() {
+    if (this.fatal) throw this.fatal;
     this.readRequested = true;
     this.nextAt = 0;
     if (!this.job) this.transition("checking", "checking");
@@ -224,11 +236,11 @@ class ExchangeBook {
   }
 
   requestClose(confirmed) {
+    if (this.fatal) throw this.fatal;
     if (confirmed !== true || !this.state.position || this.state.pending) {
       throw commandError("Potwierdź zamknięcie rozliczonej, otwartej pozycji automatu.");
     }
-    this.stop();
-    this.protecting = false;
+    this.stopActivity({ protecting: this.running || this.protecting });
     this.closeRequested = true;
     this.transition("checking", "close-requested");
     return this.snapshot();
@@ -236,8 +248,7 @@ class ExchangeBook {
 
   close() {
     if (this.closed) return;
-    this.stop();
-    this.protecting = false;
+    this.stopActivity();
     this.closed = true;
     this.store.close();
   }
@@ -269,10 +280,7 @@ class ExchangeBook {
     else if (/^(?:LIVE|DEMO)_(?:AUTH|KEY_ENVIRONMENT)$/.test(code) || /TRADE_PERMISSION_REQUIRED/.test(code)) reason = "key-error";
     else if (/CREDENTIALS_/.test(code)) reason = "credentials-error";
     if (blocked.has(reason)) {
-      this.stop();
-      // A missing/wrong key means the position cannot be reliably monitored.
-      // Never advertise active protection after an authentication failure.
-      this.protecting = false;
+      this.stopActivity();
       this.account = { connected: false, checkedAt: this.now() };
     }
     if (reason !== "quote-stale") this.nextAt = this.monotonicNow() + RETRY_MS;
@@ -410,10 +418,11 @@ class ExchangeBook {
     ]);
     signal.throwIfAborted();
     if (!liveQuote(quote, symbol, this.now()) || quote.time < position.protection.updatedAt) throw issue("quote-stale");
-    this.mark = quote;
     if (!hasMatchingPosition(this.market, account, position)) {
+      this.mark = null;
       return this.transition("waiting", "position-mismatch");
     }
+    this.mark = quote;
     if (!this.running && !this.closeRequested && !this.protecting) return this.transition("stopped", "connected");
     const openReason = position.protection.trailActive ? "trailing-active" : "position-open";
     if (refresh) return this.transition(this.running ? "running" : this.protecting ? "protecting" : "checking", this.closeRequested ? "close-requested" : openReason);
@@ -474,6 +483,7 @@ class ExchangeBook {
       config: kind === "open" ? this.state.config : null };
     this.commit({ ...this.state, pending, attempts: attempts ?? this.state.attempts }, "exchange-send-intent");
     this.transition("waiting", "order-pending");
+    this.submitting = true;
     try {
       const result = await client.tradingSubmit(this.environment, this.market, auth.credentials,
         { symbol, side: pending.side, qty: pending.qty, price: pending.price, linkId, reduceOnly: this.market === "futures" && kind === "close" },
@@ -487,12 +497,16 @@ class ExchangeBook {
         const summary = { ...pending, status: "Rejected", filledQty: 0, feeUsdt: 0, netPnl: null, funding: 0, dustQty: 0,
           averagePrice: null, exchangeCode: error.exchangeCode, settledAt: this.now() };
         this.commit({ ...this.state, pending: null, orders: [summary, ...this.state.orders].slice(0, 300) }, "exchange-rejected");
-        this.transition("waiting", "order-rejected");
+        if (!this.state.position) this.protecting = false;
+        const active = this.running || this.protecting || this.closeRequested;
+        this.transition(active ? "waiting" : "stopped", "order-rejected");
         return;
       }
       this.commit({ ...this.state, pending: { ...pending, status: "unknown" } }, "exchange-unknown");
       this.transition("waiting", "order-unknown");
       if (error.code === "BYBIT_RATE_LIMITED") this.nextAt = this.monotonicNow() + RETRY_MS;
+    } finally {
+      this.submitting = false;
     }
   }
 
@@ -513,6 +527,7 @@ class ExchangeBook {
     const next = settleOrder(this.state, result, this.now());
     if (!next) return this.transition("waiting", "order-pending");
     this.commit(next, "exchange-settled");
+    this.mark = null;
     if (!next.position) this.protecting = false;
     const summary = next.orders[0];
     this.emit("operation-complete", { operation: "exchangeSettle", status: "ready", symbol: order.symbol });
