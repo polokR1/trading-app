@@ -2,6 +2,10 @@
 
 Panel **Automat Bybit** rozdziela środki demonstracyjne **Bybit Demo** i rzeczywiste **Bybit Live**. Oba tryby skanują publiczny rynek Bybit Global. Spot kupuje krypto za USDT i sprzedaje część nabytą przez automat. Futures zarządza pozycjami long lub short na bezterminowych kontraktach rozliczanych w USDT. Każde środowisko i rynek może mieć jedną zarządzaną pozycję w tym samym czasie.
 
+## Podgląd portfela
+
+Wybierz środowisko **Demo** lub **Live** i kliknij **Odśwież saldo** nad ustawieniami automatu. Kartę zasila klucz z sekcji **API do podglądu konta**. Zobaczysz saldo portfela w USDT, godzinę odczytu oraz łączną wartość rachunku w USD, jeśli Bybit ją zwraca. Zakładka Live lub Bybit Demo pokazuje również salda w innych walutach i pozycje na rachunku podglądu.
+
 ## Próba w Demo
 
 1. W Bybit Global przełącz się na **Demo Trading** i w ustawieniach API utwórz klucz HMAC do handlu. Uprawnienia to **Spot Trade** dla Spot i **Contract Trade** z dostępem **Order** oraz **Position** dla Futures. Jeden klucz handlowy danego środowiska może mieć oba zestawy uprawnień.

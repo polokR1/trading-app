@@ -151,6 +151,25 @@ if (!process.versions.electron) {
     assert.equal(blocked.error.code, "VALIDATION_ERROR");
     await capture(window, "desktop-exchange-live-smoke.png");
   }
+  async function exerciseExchangeWallet(window, reads) {
+    await until(window, "document.getElementById('exchange-wallet-refresh')?.matches(':enabled')", "Live wallet preview ready");
+    await page(window, "document.getElementById('exchange-wallet-refresh').click()");
+    await until(window, "document.getElementById('exchange-wallet-usdt')?.textContent === '12,34 USDT'", "Live USDT balance");
+    assert.equal(await page(window, "document.getElementById('exchange-wallet-equity').textContent"), "56,78 USD");
+    assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).running, false);
+    await page(window, `{
+      const environment = document.getElementById('exchange-environment');
+      environment.value = 'demo-trading';
+      environment.dispatchEvent(new Event('change'));
+    }`);
+    assert.equal(await page(window, "document.getElementById('exchange-wallet-usdt').textContent"), "—");
+    await page(window, "document.getElementById('exchange-wallet-refresh').click()");
+    await until(window, "document.getElementById('exchange-wallet-usdt')?.textContent === '987,65 USDT'", "Demo USDT balance");
+    assert.equal(await page(window, "document.getElementById('exchange-wallet-equity').textContent"), "—");
+    assert.deepEqual(reads, ["live", "bybit-demo"]);
+    await page(window, "document.getElementById('live-tab').click()");
+    await until(window, "document.getElementById('demo-usdt')?.textContent === '12,34 USDT'", "USDT balance on main Live tab");
+  }
   async function exerciseModelSettings(window) {
     const log = new DiagnosticLog(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "logs"));
     log.record("scan-error", { environment: "paper-auto", errorCode: "BYBIT_RATE_LIMITED" });
@@ -356,16 +375,39 @@ if (!process.versions.electron) {
     assert.equal((await snapshot(window, "bybit-demo")).demo.status, "idle");
     const command = runtime.client.command;
     let hasLiveTradingKey = false;
-    runtime.client.command = function (request) {
+    const walletReads = [];
+    const walletViews = new Map();
+    runtime.client.command = async function (request) {
       if (request.type === "exchangeConnection") {
         // The Windows credential vault is shared across profiles. Simulate key status here.
         assert.equal(request.action, "status");
         return Promise.resolve({ ok: true, snapshot: { configured: request.environment !== "live-trading" || hasLiveTradingKey } });
       }
+      if (["snapshot", "refreshAccount"].includes(request.type) && ["live", "bybit-demo"].includes(request.environment)) {
+        const { environment } = request;
+        const response = await command.call(this, { type: "snapshot", environment });
+        if (request.type === "refreshAccount") {
+          walletReads.push(environment);
+          const balance = environment === "live" ? "12.34" : "987.65";
+          walletViews.set(environment, { status: "ready", account: {
+            time: Date.now(), equityUsd: environment === "live" ? "56.78" : null,
+            coins: [{ coin: "USDT", walletBalance: balance, equity: balance }], positions: []
+          } });
+        }
+        if (response.ok && walletViews.has(environment)) {
+          const field = environment === "live" ? "accountRead" : "demo";
+          response.snapshot[field] = request.type === "refreshAccount"
+            ? { status: "refreshing", account: null } : walletViews.get(environment);
+        }
+        return response;
+      }
       assert.ok(request.type !== "exchangeStart" || request.confirmed === false);
       return command.call(this, request);
     };
-    try { await exerciseExchangePanel(window, () => { hasLiveTradingKey = true; }); }
+    try {
+      await exerciseExchangePanel(window, () => { hasLiveTradingKey = true; });
+      await exerciseExchangeWallet(window, walletReads);
+    }
     finally { runtime.client.command = command; }
     await exerciseModelSettings(window);
     const liveRead = await page(window, `window.poloqp.refreshDemo('live')`);

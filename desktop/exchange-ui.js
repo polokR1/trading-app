@@ -47,12 +47,14 @@
   let review = null;
   let active = false;
   let engineState = "starting";
+  let accountPreview;
   let rowsSignature = "";
   let renderedAdvice;
   let renderedAdviceLocale;
   const supported = ["exchangeSnapshot", "exchangeConnection", ...Object.values(operations).map(([method]) => method)]
     .every(method => typeof bridge?.[method] === "function");
   const ready = () => active && supported && engineState === "ready";
+  const accountEnvironment = () => current.environment === live ? "live" : "bybit-demo";
 
   function modeFor(environment, market) {
     const key = environment + ":" + market;
@@ -378,12 +380,27 @@
     const account = mode.snapshot?.account;
     const accountCurrent = Boolean(account && connection.configured === true
       && (!connection.changedAt || Number(account.checkedAt) >= connection.changedAt));
-    write("exchange-account-status", t(!accountCurrent ? "Brak odczytu konta" : account.connected ? "Odczyt konta gotowy" : "Dane konta niedostępne"));
+    write("exchange-account-status", t(!accountCurrent ? "Brak weryfikacji klucza handlowego"
+      : account.connected ? "Klucz handlowy zweryfikowany" : "Dane konta niedostępne"));
     writeTime("exchange-account-time", accountCurrent ? account.checkedAt : null);
     write("exchange-net-today", number(mode.snapshot?.netToday));
     write("exchange-day", (mode.snapshot?.day || "—") + (mode.snapshot?.dayLocked ? " · " + t("Nowe wejścia wstrzymane") : ""));
     showMessage("exchange-funding-note", mode.snapshot?.fundingPending
       ? t("Wynik netto jest wstępny do czasu potwierdzenia finansowania (funding).") : "");
+  }
+
+  function renderWallet() {
+    const environment = accountEnvironment();
+    const view = accountPreview?.view(environment);
+    const account = view?.account;
+    const balance = account?.coins.find(coin => coin.coin === "USDT")?.walletBalance;
+    write("exchange-wallet-heading", t(environment === "live" ? "Podgląd portfela Bybit Live" : "Podgląd portfela Bybit Demo"));
+    write("exchange-wallet-usdt", number(balance, "USDT"));
+    write("exchange-wallet-equity", number(account?.equityUsd, "USD"));
+    writeTime("exchange-wallet-time", account?.time);
+    showMessage("exchange-wallet-status", view?.status === "ready" ? "" : t(view?.message || "Brak odczytu salda."));
+    $("exchange-wallet-refresh").disabled = !ready() || !accountPreview || view?.status === "refreshing";
+    $("exchange-wallet-configure").disabled = !ready();
   }
 
   function renderOrders(snapshot) {
@@ -542,6 +559,7 @@
     $("exchange-operation").dataset.kind = mode.feedback?.kind || "";
     showMessage("exchange-operation", mode.feedback?.kind === "error" ? errorText(mode.feedback.error) : t(mode.feedback?.text || ""));
     renderAccount(mode);
+    renderWallet();
     renderMarket(mode);
     renderReview();
     window.poloqpModelSettings?.update("exchange-model",
@@ -608,6 +626,10 @@
   });
   $("exchange-stop").addEventListener("click", () => { if (canStop(current)) void act(current, "stop"); });
   $("exchange-refresh").addEventListener("click", () => { if (canRefresh(current)) void act(current, "refresh"); });
+  $("exchange-wallet-refresh").addEventListener("click", () => {
+    if (!$("exchange-wallet-refresh").disabled) void accountPreview.refresh(accountEnvironment());
+  });
+  $("exchange-wallet-configure").addEventListener("click", () => window.poloqpUi?.openSettings(accountEnvironment()));
   $("exchange-close").addEventListener("click", () => { if (canClose(current)) showReview("close", current); });
   $("exchange-key-save").addEventListener("click", () => { if (!$("exchange-key-save").disabled) void connect(current.environment, "save"); });
   $("exchange-key-remove").addEventListener("click", () => { if (!$("exchange-key-remove").disabled) void connect(current.environment, "remove"); });
@@ -621,15 +643,17 @@
   });
 
   window.poloqpExchange = Object.freeze({
+    get accountEnvironment() { return accountEnvironment(); },
     selectEnvironment(environment) {
       if (!Object.hasOwn(environments, environment)) return;
       $("exchange-environment").value = environment;
       selectMode();
     },
-    update(visible, status) {
+    update(visible, status, preview) {
       const entering = visible && (!active || engineState !== "ready");
       active = visible;
       engineState = status.state;
+      accountPreview = preview;
       $("exchange-auto-panel").hidden = !visible;
       if (!visible) window.poloqpModelSettings?.update("exchange-model", null);
       if (!ready()) cancelReview();
