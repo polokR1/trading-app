@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+android {
+    namespace 'com.poloqp.tradingai.paper'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.poloqp.tradingai.paper'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0-paper'
+        ndk {
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main.assets.srcDir layout.buildDirectory.dir('generated/paperAssets')
+    }
+}
+
+def tradingProject = layout.projectDirectory.dir('..')
+def bundlePaperEngine = tasks.register('bundlePaperEngine', Sync) {
+    into layout.buildDirectory.dir('generated/paperAssets/engine')
+    from tradingProject.file('engine.js')
+    from tradingProject.file('package.json')
+    from layout.projectDirectory.dir('src/main/js')
+    from(tradingProject.dir('backend')) {
+        include '*.js'
+        exclude 'windows-credentials.js'
+        into 'backend'
+    }
+}
+tasks.named('preBuild').configure { dependsOn bundlePaperEngine }
+
+dependencies {
+    implementation 'com.caoccao.javet:javet-node-android-i18n:6.0.4'
+}

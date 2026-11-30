@@ -1,0 +1,24 @@
+# PoloqP Trading AI na Androidzie
+
+Wersja testowa uruchamia automaty papierowe Spot i Futures na urządzeniu. Każdy rynek można włączyć i zatrzymać oddzielnie. Powiadomienie zawiera przycisk zatrzymujący oba automaty. Po uruchomieniu silnika ekran pokazuje ostatnie notowanie, symulowany kapitał, dostępne saldo, zrealizowany wynik oraz liczbę pozycji i transakcji.
+
+Android uruchamia wspólny silnik `TradingService` i pobiera publiczne notowania, świece, dane o kontraktach i komunikaty Bybit przez HTTPS. Aplikacja zapisuje stan modeli w prywatnym katalogu SQLite. Po zamknięciu procesu lub restarcie urządzenia można ręcznie wznowić automat z zapisanym stanem. APK zawiera środowisko Node dla `arm64-v8a` i `x86_64`, w wariancie Javet z obsługą Unicode. [Javet dla Androida](https://www.caoccao.com/Javet/tutorial/basic/installation.html#dependencies-android).
+
+## Budowanie lokalne
+
+Użyj JDK 17 i Android SDK z platformą API 36. Ustaw `ANDROID_HOME` lub otwórz folder `android` w Android Studio i wskaż lokalizację SDK.
+
+```powershell
+Set-Location android
+.\gradlew.bat assembleDebug lintDebug
+Set-Location ..
+node --test android/tests/paper-runtime.test.cjs
+```
+
+Wynik kompilacji to `android/build/outputs/apk/debug/PoloqP-Trading-AI-Paper-debug.apk`. APK jest podpisany kluczem debugowania.
+
+Informacje licencyjne Javet, Node.js i V8 w `src/main/assets/notices/javet` pochodzą z archiwum Javet Android Node i18n w wersji 6.0.4.
+
+## Praca przy wygaszonym ekranie
+
+Automat uruchamia usługę Androida z powiadomieniem i utrzymuje procesor aktywny podczas wybranej sesji. Głębokie uśpienie Doze, ograniczenia producenta, utrata sieci lub zatrzymanie aplikacji przez Androida mogą przerwać dostęp do danych albo pracę silnika. [Ograniczenia Doze i App Standby](https://developer.android.com/training/monitoring-device-state/doze-standby), [usługi pierwszoplanowe](https://developer.android.com/develop/background-work/services/fgs/service-types).
