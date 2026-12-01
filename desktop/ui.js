@@ -15,10 +15,6 @@
     localize();
   }
   const i18n = window.poloqpI18n;
-  const settingsFields = {
-    minTurnover: "setting-turnover", maxSpreadPct: "setting-spread", analysisSize: "setting-pairs",
-    stopPct: "setting-stop", takePct: "setting-take", maxHoldMinutes: "setting-hold"
-  };
   const history = [];
   const charts = new Map();
   let appState = null;
@@ -34,12 +30,7 @@
   let displayedChart = null;
   let lastOperation = null;
   let pendingAccountEnvironment = null;
-  let autoRunning = null;
   let lastAutoSnapshot = null;
-  let dailyGoalDirty = false;
-  let dailyGoalTargetDraft = 10;
-  let dailyGoalCheck = null;
-  let dailyGoalReadFailed = false;
   const accountResults = new Map();
 
   const locale = () => i18n?.locale ?? "pl-PL";
@@ -49,18 +40,6 @@
   const formattedDate = time => new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(time);
   const formattedPrice = value => new Intl.NumberFormat(locale(), { maximumSignificantDigits: 8 }).format(value);
   const symbol = () => $("chart-symbol").value || "BTCUSDT";
-
-  function updateDailyGoalControls() {
-    const editable = engineReady && !settingsBusy && autoRunning === false;
-    $("daily-goal-settings").disabled = !editable;
-    $("setting-daily-target").disabled = !editable || !$("setting-daily-goal-enabled").checked;
-    $("setting-daily-action").disabled = !editable || !$("setting-daily-goal-enabled").checked;
-    $("daily-goal-settings-note").textContent = translated(dailyGoalReadFailed
-      ? "Nie udało się potwierdzić stanu Auto Paper. Ponownie otwórz ustawienia."
-      : autoRunning === null ? "Odczytywanie stanu Auto Paper…"
-      : autoRunning ? "Wstrzymaj Auto Paper, aby zmienić dzienny cel."
-      : "Zmiana celu lub działania rozpocznie nowy okres 24 h po aktualnej wycenie. Ponowne uruchomienie bez zmian zachowuje okres.");
-  }
 
   function renderDailyGoal() {
     const goal = lastAutoSnapshot?.dailyGoal;
@@ -101,32 +80,9 @@
 
   function acceptAutoSnapshot(snapshot) {
     if (!snapshot || typeof snapshot.running !== "boolean") return;
-    autoRunning = snapshot.running;
     lastAutoSnapshot = snapshot;
-    dailyGoalReadFailed = false;
-    updateDailyGoalControls();
     renderDailyGoal();
     localize();
-  }
-
-  async function checkDailyGoalState() {
-    if (!engineReady || dailyGoalCheck || typeof bridge?.autoSnapshot !== "function") return;
-    autoRunning = null;
-    dailyGoalReadFailed = false;
-    updateDailyGoalControls();
-    dailyGoalCheck = (async () => {
-      try {
-        const response = await bridge.autoSnapshot();
-        if (!response?.ok || typeof response.snapshot?.running !== "boolean") throw response?.error;
-        acceptAutoSnapshot(response.snapshot);
-      } catch {
-        dailyGoalReadFailed = true;
-        updateDailyGoalControls();
-        localize();
-      }
-    })();
-    try { await dailyGoalCheck; }
-    finally { dailyGoalCheck = null; }
   }
 
   function record(message, kind = "success", detail = "") {
@@ -160,22 +116,12 @@
     localize();
   }
 
-  function fillSettings(snapshot, resetGoal = false) {
+  function fillSettings(snapshot) {
     appState = snapshot;
     $("app-version").textContent = snapshot.version ? "v" + snapshot.version : "";
     $("app-language").value = snapshot.language;
-    for (const [field, id] of Object.entries(settingsFields)) $(id).value = snapshot.settings[field];
-    if (!dailyGoalDirty || resetGoal) {
-      const target = snapshot.settings.dailyProfitTargetPct;
-      if (Number.isFinite(target) && target > 0) dailyGoalTargetDraft = target;
-      $("setting-daily-goal-enabled").checked = Number.isFinite(target) && target > 0;
-      $("setting-daily-target").value = dailyGoalTargetDraft;
-      $("setting-daily-action").value = snapshot.settings.dailyGoalAction === "observe" ? "observe" : "pause";
-      dailyGoalDirty = false;
-    }
     i18n?.setLanguage(snapshot.language);
     $("application-settings-fields").disabled = !engineReady;
-    updateDailyGoalControls();
     renderDailyGoal();
     $("settings-feedback").textContent = "Ustawienia odczytane.";
     window.dispatchEvent(new CustomEvent("poloqp-language", { detail: snapshot.language }));
@@ -196,29 +142,14 @@
   async function saveSettings(event) {
     event.preventDefault();
     if (settingsBusy || !engineReady || !$("application-settings-form").reportValidity()) return;
-    const savingGoal = autoRunning === false;
-    const goalTarget = savingGoal
-      ? $("setting-daily-goal-enabled").checked ? $("setting-daily-target").valueAsNumber : 0
-      : appState?.settings.dailyProfitTargetPct ?? 0;
-    const goalAction = savingGoal ? $("setting-daily-action").value : appState?.settings.dailyGoalAction ?? "pause";
     settingsBusy = true;
-    updateDailyGoalControls();
     $("save-application-settings").disabled = true;
     $("settings-feedback").textContent = "Zapisywanie ustawień…";
     record("Zapisywanie ustawień…", "pending");
     try {
-      const response = await bridge.saveAppSettings({
-        language: $("app-language").value,
-        settings: {
-          minTurnover: $("setting-turnover").valueAsNumber,
-          maxSpreadPct: $("setting-spread").valueAsNumber,
-          analysisSize: $("setting-pairs").valueAsNumber,
-          dailyProfitTargetPct: goalTarget,
-          dailyGoalAction: goalAction
-        }
-      });
+      const response = await bridge.saveAppSettings({ language: $("app-language").value });
       if (!response?.ok) throw response?.error;
-      fillSettings(response.snapshot, savingGoal);
+      fillSettings(response.snapshot);
       $("settings-feedback").textContent = "Ustawienia aplikacji zapisano.";
       record("Ustawienia aplikacji zapisano.");
     } catch (error) {
@@ -227,7 +158,6 @@
     } finally {
       settingsBusy = false;
       $("save-application-settings").disabled = !engineReady;
-      updateDailyGoalControls();
       localize();
     }
   }
@@ -281,7 +211,6 @@
     if (environment === "live" || environment === "bybit-demo") $("connection-environment").value = environment;
     if (!$("application-settings").open) $("application-settings").showModal();
     if (appState && !settingsBusy) fillSettings(appState);
-    checkDailyGoalState();
     connectionStatus();
     localize();
   }
@@ -456,7 +385,6 @@
     }
     engineReady = status.state === "ready";
     $("application-settings-fields").disabled = !engineReady || settingsBusy;
-    updateDailyGoalControls();
     if (!initialized && engineReady && typeof bridge?.appSettings === "function") {
       initialized = true;
       loadSettings();
@@ -492,18 +420,8 @@
     renderActivity();
     renderChartStatus();
     drawChart();
-    updateDailyGoalControls();
     renderDailyGoal();
   });
-  $("setting-daily-goal-enabled").addEventListener("change", () => {
-    dailyGoalDirty = true;
-    updateDailyGoalControls();
-  });
-  $("setting-daily-target").addEventListener("input", () => {
-    dailyGoalDirty = true;
-    dailyGoalTargetDraft = $("setting-daily-target").value;
-  });
-  $("setting-daily-action").addEventListener("change", () => { dailyGoalDirty = true; });
   window.addEventListener("poloqp-auto", event => acceptAutoSnapshot(event.detail));
   $("connection-environment").addEventListener("change", connectionStatus);
   $("connection-save").addEventListener("click", () => manageConnection("save"));

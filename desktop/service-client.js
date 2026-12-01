@@ -34,7 +34,7 @@ class ServiceClient extends EventEmitter {
     if (!message || typeof message !== "object") return this.fail("Nieprawidłowa odpowiedź silnika.");
     if (message.kind === "ready" && this.status.state === "starting") {
       clearTimeout(this.startupTimer);
-      this.setStatus("ready", "Silnik działa. Zlecenia giełdowe są dostępne w Bybit Demo. Live działa w trybie odczytu.");
+      this.setStatus("ready", "Silnik działa. Stan handlu sprawdzisz w zakładce Automat Bybit.");
       return;
     }
     if (message.kind === "fatal") return this.fail("Błąd silnika lub zapisu. Handel jest zablokowany; uruchom aplikację ponownie po sprawdzeniu danych.");
@@ -55,7 +55,12 @@ class ServiceClient extends EventEmitter {
     if (this.status.state !== "ready") return Promise.resolve(unavailable());
     const id = this.nextId++;
     return new Promise(resolve => {
-      const timeout = command.type === "marketHistory" ? Math.max(15000, this.timeoutMs) : this.timeoutMs;
+      let timeout = this.timeoutMs;
+      if (command.type === "marketHistory" || (command.type === "exchangeConnection" && command.action === "status")) {
+        timeout = Math.max(15_000, timeout);
+      } else if (command.type === "exchangeConnection") {
+        timeout = Math.max(315_000, timeout);
+      }
       const timer = setTimeout(() => this.fail("Przekroczono czas odpowiedzi silnika. Handel jest zablokowany; zlecenie nie będzie ponawiane."), timeout);
       this.pending.set(id, { resolve, timer });
       try { this.child.postMessage({ kind: "command", id, command }); }

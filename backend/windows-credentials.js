@@ -41,7 +41,7 @@ function createDemoCredentialReader({
     const systemDirectory = path.join(systemRoot, "System32");
     const executable = path.join(systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
     const args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", helper];
-    if (credentialEnvironment === "live" || credentialEnvironment === "demo-trading") {
+    if (["live", "demo-trading", "live-trading"].includes(credentialEnvironment)) {
       args.push("-Environment", credentialEnvironment);
     }
 
@@ -89,7 +89,13 @@ function createAccountCredentialReader(options = {}) {
   const readers = {
     "bybit-demo": createDemoCredentialReader(options),
     live: createDemoCredentialReader({ ...options, credentialEnvironment: "live" }),
-    "demo-trading": createDemoCredentialReader({ ...options, credentialEnvironment: "demo-trading" })
+    "demo-trading": createDemoCredentialReader({ ...options, credentialEnvironment: "demo-trading" }),
+    "live-trading": createDemoCredentialReader({ ...options, credentialEnvironment: "live-trading" })
+  };
+  const profiles = {
+    live: { label: "Bybit Live", prefix: "LIVE_" },
+    "demo-trading": { label: "handlu Bybit Global Demo", prefix: "DEMO_TRADING_" },
+    "live-trading": { label: "handlu Bybit Global Live", prefix: "LIVE_TRADING_" }
   };
   return async function readAccountCredentials(environment, settings = {}) {
     if (typeof environment !== "string" || !Object.hasOwn(readers, environment)) throw managementError("VALIDATION_ERROR");
@@ -98,18 +104,14 @@ function createAccountCredentialReader(options = {}) {
     } catch (error) {
       if (environment === "bybit-demo") throw error;
       const suffix = error.code?.replace("DEMO_", "");
-      const text = environment === "live" ? {
-        CREDENTIALS_UNAVAILABLE: "Nie można odczytać wpisu Bybit Live z Menedżera poświadczeń Windows.",
-        CREDENTIALS_INVALID: "Wpis Bybit Live ma nieprawidłowy klucz lub sekret.",
-        CREDENTIALS_CANCELED: "Anulowano odczyt poświadczeń Bybit Live."
-      } : {
-        CREDENTIALS_UNAVAILABLE: "Nie można odczytać klucza handlu Bybit Global Demo z Menedżera poświadczeń Windows.",
-        CREDENTIALS_INVALID: "Klucz lub sekret handlu Bybit Global Demo ma nieprawidłowy format.",
-        CREDENTIALS_CANCELED: "Anulowano odczyt klucza handlu Bybit Global Demo."
+      const { label, prefix } = profiles[environment];
+      const text = {
+        CREDENTIALS_UNAVAILABLE: `Nie można odczytać klucza ${label} z Menedżera poświadczeń Windows.`,
+        CREDENTIALS_INVALID: `Klucz lub sekret ${label} ma nieprawidłowy format.`,
+        CREDENTIALS_CANCELED: `Anulowano odczyt klucza ${label}.`
       };
       throw Object.assign(new Error(text[suffix] ?? text.CREDENTIALS_UNAVAILABLE), {
-        code: (environment === "live" ? "LIVE_" : "DEMO_TRADING_")
-          + (Object.hasOwn(text, suffix) ? suffix : "CREDENTIALS_UNAVAILABLE")
+        code: prefix + (Object.hasOwn(text, suffix) ? suffix : "CREDENTIALS_UNAVAILABLE")
       });
     }
   };
@@ -121,7 +123,7 @@ function createCredentialManager({
 } = {}) {
   return async function manageCredentials(environment, action, options = {}) {
     const { signal, language = "pl" } = options;
-    if (!["bybit-demo", "live", "demo-trading"].includes(environment) || !["save", "remove", "status"].includes(action)
+    if (!["bybit-demo", "live", "demo-trading", "live-trading"].includes(environment) || !["save", "remove", "status"].includes(action)
         || !["pl", "en"].includes(language) || Reflect.ownKeys(options).some(key => key !== "signal" && key !== "language")) {
       throw managementError("VALIDATION_ERROR");
     }

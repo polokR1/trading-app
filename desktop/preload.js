@@ -26,6 +26,9 @@ if (process.isMainFrame) {
     openDiagnosticLogs: () => invoke("openDiagnosticLogs"),
     appSettings: () => invoke("appSettings"),
     saveAppSettings: patch => invoke("saveAppSettings", patch),
+    modelSettings: (environment, market) => invoke("modelSettings", environment, market),
+    saveModelSettings: (environment, market, settings) => invoke("saveModelSettings", environment, market, settings),
+    suggestModelSettings: (environment, market) => invoke("suggestModelSettings", environment, market),
     connectionStatus: environment => invoke("connectionStatus", environment),
     manageConnection: (environment, action) => invoke("manageConnection", environment, action),
     refreshAccount: environment => invoke("refreshAccount", environment),
@@ -36,6 +39,13 @@ if (process.isMainFrame) {
     demoCancelOrder: linkId => invoke("demoCancelOrder", linkId),
     demoResolveUnknown: linkId => invoke("demoResolveUnknown", linkId),
     demoRefreshOrders: () => invoke("demoRefreshOrders"),
+    exchangeSnapshot: (environment, market) => invoke("exchangeSnapshot", environment, market),
+    exchangeConfigure: (environment, market, config) => invoke("exchangeConfigure", environment, market, config),
+    exchangeStart: (environment, market, confirmed) => invoke("exchangeStart", environment, market, confirmed),
+    exchangeStop: (environment, market) => invoke("exchangeStop", environment, market),
+    exchangeRefresh: (environment, market) => invoke("exchangeRefresh", environment, market),
+    exchangeClose: (environment, market, confirmed) => invoke("exchangeClose", environment, market, confirmed),
+    exchangeConnection: (environment, action) => invoke("exchangeConnection", environment, action),
     status: () => invoke("status"),
     onStatus: callback => {
       if (typeof callback !== "function") throw new TypeError("Wymagana funkcja.");

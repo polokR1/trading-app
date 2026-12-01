@@ -43,6 +43,18 @@ if (!process.versions.electron) {
   async function page(window, expression) {
     return window.webContents.executeJavaScript(expression);
   }
+  async function editModel(window, prefix, fields) {
+    await page(window, `{
+      for (const [id, value] of Object.entries(${JSON.stringify(fields)})) {
+        const field = document.getElementById(id);
+        if (field.type === 'checkbox') field.checked = value;
+        else field.value = String(value);
+        const event = field.type === 'checkbox' || field.tagName === 'SELECT' ? 'change' : 'input';
+        field.dispatchEvent(new Event(event, { bubbles: true }));
+      }
+      document.getElementById('${prefix}-form').requestSubmit();
+    }`);
+  }
   async function until(window, expression, label, timeout = 12000) {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
@@ -119,9 +131,7 @@ if (!process.versions.electron) {
     assert.ok(await page(window, "document.getElementById('application-help').textContent.includes('Podłączenie konta')"));
     await page(window, "document.getElementById('close-help').click(); document.getElementById('open-settings').click()");
     assert.equal(await page(window, "document.getElementById('application-settings').open"), true);
-    assert.equal(await page(window, "document.getElementById('setting-stop').disabled"), true);
-    await until(window, "!document.getElementById('setting-daily-goal-enabled').disabled", "daily settings know Auto Paper is paused");
-    assert.equal(await page(window, "document.getElementById('setting-daily-goal-enabled').checked"), false);
+    assert.equal(await page(window, "document.getElementById('application-settings').contains(document.getElementById('daily-goal-settings'))"), false);
     for (const environment of ["bybit-demo", "live"]) {
       await until(window, "window.poloqp.connectionStatus(" + JSON.stringify(environment) + ").then(response => response.ok && !response.snapshot.reading && typeof response.snapshot.configured === 'boolean')", "connection metadata resolved");
       const response = await page(window, "window.poloqp.connectionStatus(" + JSON.stringify(environment) + ")");
@@ -141,21 +151,27 @@ if (!process.versions.electron) {
       evidence.missingKeyError = await page(window, "document.getElementById('connection-feedback').textContent");
       assert.ok(evidence.missingKeyError.length > 0);
     }
-    await page(window, "document.getElementById('setting-daily-goal-enabled').checked=true; document.getElementById('setting-daily-goal-enabled').dispatchEvent(new Event('change')); document.getElementById('setting-daily-target').value='10'; document.getElementById('setting-daily-target').dispatchEvent(new Event('input')); document.getElementById('setting-daily-action').value='observe'; document.getElementById('setting-daily-action').dispatchEvent(new Event('change')); document.getElementById('app-language').value='en'; document.getElementById('app-language').dispatchEvent(new Event('change')); document.getElementById('setting-turnover').value='2000000'; document.getElementById('setting-spread').value='0.15'; document.getElementById('setting-pairs').value='4'; document.getElementById('save-application-settings').click()");
+    await page(window, "document.getElementById('app-language').value='en'; document.getElementById('app-language').dispatchEvent(new Event('change')); document.getElementById('save-application-settings').click()");
     await until(window, "document.documentElement.lang === 'en' && document.getElementById('settings-feedback').textContent.includes('saved')", "English settings saved");
-    const settings = await page(window, "window.poloqp.appSettings()");
+    assert.equal(await page(window, "document.getElementById('application-settings-heading').textContent"), "Application settings");
+    await capture(window, "product-settings.png");
+    await page(window, "document.getElementById('close-settings').click()");
+    await until(window, "document.getElementById('setting-daily-goal-enabled')?.matches(':enabled')", "daily settings on the Auto Paper page");
+    assert.equal(await page(window, "document.getElementById('setting-daily-goal-enabled').checked"), false);
+    await editModel(window, "paper-spot-model", { "setting-daily-goal-enabled": true, "setting-daily-target": 10,
+      "setting-daily-action": "observe", "paper-spot-model-turnover": 2000000, "paper-spot-model-spread": 0.15,
+      "paper-spot-model-batch": 4 });
+    await until(window, "window.poloqp.modelSettings('paper-auto','spot').then(r => r.snapshot?.settings.analysisSize === 4)",
+      "Spot model settings saved");
+    const settings = await page(window, "window.poloqp.modelSettings('paper-auto','spot')");
     assert.equal(settings.ok, true);
-    assert.equal(settings.snapshot.language, "en");
     assert.equal(settings.snapshot.settings.minTurnover, 2000000);
     assert.equal(settings.snapshot.settings.maxSpreadPct, 0.15);
     assert.equal(settings.snapshot.settings.analysisSize, 4);
     assert.equal(settings.snapshot.settings.dailyProfitTargetPct, 10);
     assert.equal(settings.snapshot.settings.dailyGoalAction, "observe");
-    assert.equal(await page(window, "document.getElementById('auto-daily-goal').hidden"), false);
+    await until(window, "!document.getElementById('auto-daily-goal').hidden", "saved goal visible");
     evidence.dailyGoalSettings = { targetPct: 10, action: "observe" };
-    assert.equal(await page(window, "document.getElementById('application-settings-heading').textContent"), "Application settings");
-    await capture(window, "product-settings.png");
-    await page(window, "document.getElementById('close-settings').click()");
     const pending = await page(window, "document.getElementById('auto-start').click(); document.getElementById('operation-feedback').dataset.kind");
     assert.equal(pending, "pending");
     await until(window, "!document.getElementById('auto-stop').disabled", "Auto started with feedback");
@@ -173,6 +189,10 @@ if (!process.versions.electron) {
     assert.equal(futures.snapshot.leverage, 1);
     assert.equal(futures.snapshot.cash, 10000);
     assert.equal(futures.snapshot.running, false);
+    await until(window, "document.getElementById('paper-futures-model-batch')?.matches(':enabled')", "Futures model settings ready");
+    await editModel(window, "paper-futures-model", { "paper-futures-model-batch": 4 });
+    await until(window, "window.poloqp.modelSettings('paper-futures','futures').then(r => r.snapshot?.settings.analysisSize === 4)",
+      "Futures model settings saved separately");
     await page(window, "document.getElementById('futures-risk').value='medium'; document.getElementById('futures-risk').dispatchEvent(new Event('change'))");
     await until(window, "window.poloqp.futuresAutoSnapshot().then(r => r.ok && r.snapshot.risk === 'medium')", "Futures risk saved");
     await until(window, "!document.getElementById('futures-start').disabled", "Futures start available");
@@ -206,7 +226,7 @@ if (!process.versions.electron) {
     await runtime.quit();
     const restored = await start();
     await until(restored, "document.documentElement.lang === 'en'", "saved language restored");
-    const persisted = await page(restored, "window.poloqp.appSettings()");
+    const persisted = await page(restored, "window.poloqp.modelSettings('paper-auto','spot')");
     assert.equal(persisted.snapshot.settings.analysisSize, 4);
     assert.equal(persisted.snapshot.settings.dailyProfitTargetPct, 10);
     assert.equal(persisted.snapshot.settings.dailyGoalAction, "observe");

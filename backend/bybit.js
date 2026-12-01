@@ -26,15 +26,31 @@ const RATE_LIMIT_CODES = new Set([429, 10006, 10018]);
 const AUTH_CODES = new Set([-2015, -1, 10002, 10004, 10005, 10007, 10010, 33004]);
 const ORDER_LINK_ID = /^[A-Za-z0-9_-]{1,36}$/;
 const ORDER_ID = /^[A-Za-z0-9-]{1,64}$/;
+const TRADE_RECORD_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const COIN_NAME = /^[A-Z0-9][A-Z0-9_-]{0,31}$/;
 const ORDER_STATUSES = new Set(["New", "PartiallyFilled", "Untriggered", "Rejected", "PartiallyFilledCanceled", "Filled", "Cancelled", "Triggered", "Deactivated"]);
+const TERMINAL_STATUSES = new Set(["Rejected", "PartiallyFilledCanceled", "Filled", "Cancelled", "Deactivated"]);
+const MARGIN_MODES = new Set(["ISOLATED_MARGIN", "REGULAR_MARGIN", "PORTFOLIO_MARGIN"]);
+const TRADING_PAGE_LIMIT = 50;
+const EXECUTIONS_PAGE_LIMIT = 100;
+const TRADING_MAX_PAGES = 10;
+const IOC_CLOCK_TOLERANCE_MS = 30_000;
+const IOC_HISTORY_AFTER_MS = 300_000;
 const CREATE_REJECTION_CODES = new Set([
   170121, 170124, 170130, 170131, 170132, 170133, 170134, 170136, 170137, 170140,
-  170192, 170193, 170194, 170210, 170371, 170372, 170381, 170382
+  170151, 170157, 170192, 170193, 170194, 170209, 170210, 170371, 170372, 170381, 170382
+]);
+const FUTURES_CREATE_REJECTION_CODES = new Set([
+  110003, 110004, 110006, 110007, 110012, 110017, 110020, 110021, 110023, 110032, 110040,
+  110042, 110044, 110045, 110066, 110074, 110086, 110089, 110090, 110094, 110120, 110121,
+  110123, 110124, 110125, 110131, 110132, 110134
 ]);
 const ERROR_MESSAGES = {
   BYBIT_UNAVAILABLE: "Nie udało się połączyć z Bybit lub pobrać danych.",
   BYBIT_INVALID_RESPONSE: "Bybit zwrócił nieprawidłowe lub niepełne dane.",
   BYBIT_RATE_LIMITED: "Bybit ograniczył liczbę zapytań.",
+  BYBIT_TRADE_PERMISSION_REQUIRED: "Handel automatyczny wymaga klucza z prawem zapisu na wybranym rynku.",
+  BYBIT_ORDER_REJECTED: "Bybit odrzucił zlecenie. Sprawdź środki i warunki handlu.",
   DEMO_AUTH: "Bybit Demo nie mógł uwierzytelnić odczytu. Sprawdź klucz i czas systemowy.",
   DEMO_KEY_ENVIRONMENT: "Klucz nie pasuje do Bybit Demo. Utwórz osobny klucz w Bybit → Demo Trading → API. Klucz Live nie działa w Demo.",
   DEMO_READ_ONLY_REQUIRED: "Odczyt konta wymaga klucza Bybit Demo z uprawnieniami tylko do odczytu.",
@@ -78,6 +94,12 @@ function positiveDecimal(value) {
 
 function validLinkId(value) {
   return typeof value === "string" && ORDER_LINK_ID.test(value);
+}
+
+function accountUid(value) {
+  const uid = Number.isSafeInteger(value) ? String(value) : value;
+  requireResponse(typeof uid === "string" && /^[1-9]\d{0,31}$/.test(uid));
+  return uid;
 }
 
 function orderAcknowledgement(result, linkId) {
@@ -142,6 +164,221 @@ function strictNumber(value, signed = false) {
 
 function stringTimestamp(value) {
   return typeof value === "string" && /^\d{1,16}$/.test(value) && validTimestamp(Number(value)) ? Number(value) : NaN;
+}
+
+function tradingCategory(market) {
+  if (market === "spot") return "spot";
+  if (market === "futures") return "linear";
+  throw new BybitError("VALIDATION_ERROR");
+}
+
+function tradingBase(symbol) {
+  if (typeof symbol !== "string" || !USDT_SYMBOL.test(symbol) || symbol === "USDTUSDT") {
+    throw new BybitError("VALIDATION_ERROR");
+  }
+  return symbol.slice(0, -4);
+}
+
+function tradingConnection(environment, credentials) {
+  if (environment !== "demo-trading" && environment !== "live-trading") throw new BybitError("VALIDATION_ERROR");
+  const { key, secret } = credentials ?? {};
+  const demo = environment === "demo-trading";
+  if (!validCredential(key) || !validCredential(secret)) throw new BybitError(demo ? "DEMO_AUTH" : "LIVE_AUTH");
+  return { origin: demo ? DEMO_ORIGIN : PUBLIC_ORIGIN, key, secret };
+}
+
+function responseList(result, category, maxRows) {
+  requireResponse((category === undefined || result.category === category)
+    && Array.isArray(result.list) && result.list.length <= maxRows);
+  return result.list;
+}
+
+function pageCursor(cursor) {
+  requireResponse(typeof cursor === "string" && cursor.length <= 1024 && !/[\u0000-\u001f\u007f]/.test(cursor));
+  return cursor;
+}
+
+function exactDecimal(value) {
+  requireResponse(positiveDecimal(value));
+  const [whole, fraction = ""] = value.split(".");
+  const integer = whole.replace(/^0+(?=\d)/, "");
+  const remainder = fraction.replace(/0+$/, "");
+  return remainder ? integer + "." + remainder : integer;
+}
+
+function decimalUnits(value) {
+  // Exchange decimals are bounded to 64 characters. A common scale keeps size comparisons exact.
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole + fraction.padEnd(64, "0"));
+}
+
+function tradingRules(result, category, symbol, base) {
+  const [item] = responseList(result, category, 1);
+  requireResponse((result.nextPageCursor === undefined || result.nextPageCursor === "") && item?.symbol === symbol
+    && item.baseCoin === base && item.quoteCoin === "USDT" && item.status === "Trading");
+  const { lotSizeFilter: lot = {}, priceFilter: price = {} } = item;
+  const tickSize = exactDecimal(price?.tickSize);
+  if (category === "spot") {
+    requireResponse(SPOT_CRYPTO_TYPES.has(item.symbolType));
+    // Spot now enforces minOrderAmt and maxLimitOrderQty. Its old min quantity and max notional are deprecated.
+    const qtyStep = exactDecimal(lot?.basePrecision);
+    const maxQty = exactDecimal(lot?.maxLimitOrderQty);
+    requireResponse(decimalUnits(maxQty) >= decimalUnits(qtyStep));
+    return { base, tickSize, qtyStep, minQty: qtyStep, maxQty, minNotional: exactDecimal(lot.minOrderAmt),
+      maxNotional: null, minPrice: null, maxPrice: null };
+  }
+  requireResponse(LINEAR_CRYPTO_TYPES.has(item.symbolType) && item.contractType === "LinearPerpetual"
+    && item.settleCoin === "USDT" && (item.isPreListing === undefined || item.isPreListing === false));
+  const qtyStep = exactDecimal(lot?.qtyStep);
+  const minQty = exactDecimal(lot?.minOrderQty);
+  const maxQty = exactDecimal(lot?.maxOrderQty);
+  const minPrice = exactDecimal(price?.minPrice);
+  const maxPrice = exactDecimal(price?.maxPrice);
+  requireResponse(decimalUnits(qtyStep) <= decimalUnits(minQty) && decimalUnits(minQty) <= decimalUnits(maxQty)
+    && decimalUnits(minPrice) <= decimalUnits(maxPrice));
+  return { base, tickSize, qtyStep, minQty, maxQty, minNotional: exactDecimal(lot.minNotionalValue),
+    maxNotional: null, minPrice, maxPrice };
+}
+
+function coinBalances(asset) {
+  const cash = strictNumber(asset.walletBalance, true);
+  const pnl = strictNumber(asset.unrealisedPnl, true);
+  const locked = strictNumber(asset.locked);
+  const bonus = strictNumber(asset.bonus);
+  const interest = strictNumber(asset.accruedInterest);
+  const borrow = strictNumber(asset.borrowAmount);
+  const spotBorrow = asset.spotBorrow === undefined ? 0 : strictNumber(asset.spotBorrow);
+  const hedged = asset.spotHedgingQty === undefined ? 0 : strictNumber(asset.spotHedgingQty);
+  requireResponse([cash, pnl, locked, bonus, interest, borrow, spotBorrow, hedged].every(Number.isFinite));
+  const debt = Math.max(borrow, spotBorrow) + interest;
+  const held = Math.max(0, cash);
+  const borrowed = cash < 0 || debt > 0;
+  // Portfolio margin omits per-coin initial margins. A balance alone cannot prove free cash there.
+  const margins = [asset.totalOrderIM, asset.totalPositionIM];
+  const reserve = margins.map(value => value === "" ? 0 : strictNumber(value));
+  requireResponse(reserve.every(Number.isFinite));
+  const available = margins.includes("") ? 0 : Math.max(0,
+    cash - locked - bonus - debt - hedged - reserve[0] - reserve[1] + Math.min(0, pnl));
+  return { available, held, borrowed };
+}
+
+function tradingWallet(result, base) {
+  requireResponse(Array.isArray(result.list) && result.list.length === 1);
+  const wallet = result.list[0];
+  requireResponse(wallet?.accountType === "UNIFIED" && Array.isArray(wallet.coin) && wallet.coin.length <= 2);
+  const coins = new Map();
+  for (const asset of wallet.coin) {
+    requireResponse((asset?.coin === base || asset?.coin === "USDT") && !coins.has(asset.coin));
+    coins.set(asset.coin, coinBalances(asset));
+  }
+  const empty = { available: 0, held: 0, borrowed: false };
+  const quote = coins.get("USDT") ?? empty;
+  const holding = coins.get(base) ?? empty;
+  return { availableQuote: quote.available, baseBalance: holding.available, baseHeld: holding.held, baseBorrowed: holding.borrowed };
+}
+
+function tradingOpenOrders(result, category, symbol) {
+  const list = responseList(result, category, 1);
+  const cursor = pageCursor(result.nextPageCursor);
+  if (list.length === 0) {
+    requireResponse(cursor === "");
+    return false;
+  }
+  const [item] = list;
+  requireResponse(item?.symbol === symbol && typeof item.orderId === "string" && ORDER_ID.test(item.orderId)
+    && ORDER_STATUSES.has(item.orderStatus) && !TERMINAL_STATUSES.has(item.orderStatus));
+  return true;
+}
+
+function tradingSequence(value) {
+  if (value == null) return null;
+  const seq = Number.isSafeInteger(value) ? String(value) : value;
+  requireResponse(typeof seq === "string" && /^(?:0|[1-9]\d{0,18})$/.test(seq) && BigInt(seq) <= 9_223_372_036_854_775_807n);
+  return seq;
+}
+
+function tradingPosition(result, symbol, marginMode) {
+  const [item] = responseList(result, "linear", 1);
+  requireResponse(result.nextPageCursor === "" && item?.symbol === symbol && [0, 1, 2].includes(item.positionIdx)
+    && [0, 1].includes(item.autoAddMargin));
+  const qty = strictNumber(item.size);
+  requireResponse(Number.isFinite(qty) && (qty === 0 ? item.side === "" : ["Buy", "Sell"].includes(item.side)));
+  const side = qty === 0 ? null : item.side === "Buy" ? "long" : "short";
+  const exactLeverage = marginMode === "PORTFOLIO_MARGIN" && item.leverage === "" ? null : exactDecimal(item.leverage);
+  const leverage = exactLeverage === null ? null : Number(exactLeverage);
+  requireResponse(leverage === null || (leverage >= 1 && (leverage !== 1 || exactLeverage === "1")));
+  const averagePrice = qty === 0 ? null : strictNumber(item.avgPrice);
+  requireResponse(averagePrice === null || averagePrice > 0);
+  const seq = qty === 0 && (item.seq === -1 || item.seq === "-1") ? null : tradingSequence(item.seq);
+  return { qty, side, positionIdx: item.positionIdx, leverage, autoAddMargin: item.autoAddMargin === 1, averagePrice, seq };
+}
+
+function tradingFeeDetail(value) {
+  const totals = new Map();
+  if (value == null || value === "") return totals;
+  requireResponse(typeof value === "object" && !Array.isArray(value));
+  for (const [coin, fee] of Object.entries(value)) {
+    requireResponse(COIN_NAME.test(coin) && Number.isFinite(strictNumber(fee, true)));
+    totals.set(coin, decimalUnits(fee));
+  }
+  return totals;
+}
+
+function tradingOrder(rows, category, symbol, linkId, time) {
+  requireResponse(rows.length <= 1);
+  if (rows.length === 0) return null;
+  const [item] = rows;
+  requireResponse(item?.symbol === symbol && item.orderLinkId === linkId && typeof item.orderId === "string"
+    && ORDER_ID.test(item.orderId) && ORDER_STATUSES.has(item.orderStatus) && item.orderType === "Limit"
+    && item.timeInForce === "IOC" && ["Buy", "Sell"].includes(item.side));
+  const { orderStatus: status, cumExecQty, orderId, side } = item;
+  const filledQty = strictNumber(cumExecQty);
+  const createdTime = stringTimestamp(item.createdTime);
+  requireResponse(filledQty >= 0 && createdTime <= time + 2000 && positiveDecimal(item.qty));
+  const filled = decimalUnits(cumExecQty);
+  const requested = decimalUnits(item.qty);
+  requireResponse(filled <= requested && (status !== "Filled" || filled === requested)
+    && (status !== "PartiallyFilledCanceled" || (category === "spot" && filled > 0n && filled < requested))
+    && (!["Rejected", "Deactivated"].includes(status) || filled === 0n));
+  const feeTotals = TERMINAL_STATUSES.has(status) ? tradingFeeDetail(item.cumFeeDetail) : null;
+  return { orderId, status, side, createdTime, filledQty, filled, feeTotals };
+}
+
+function tradingFills(rows, latestTime, category, symbol, linkId, order) {
+  const fills = new Map();
+  const fees = new Map();
+  const expectedFees = order.feeTotals;
+  // Prefer the matching order's fee denomination. Standard USDT perpetual API orders use USDT.
+  let defaultFeeCurrency = null;
+  if (expectedFees.size === 1) defaultFeeCurrency = expectedFees.keys().next().value;
+  else if (expectedFees.size === 0 && category === "linear") defaultFeeCurrency = "USDT";
+  let totalQty = 0n;
+  let feesKnown = true;
+  for (const row of rows) {
+    requireResponse(row?.symbol === symbol && row.orderId === order.orderId && row.orderLinkId === linkId
+      && row.side === order.side && row.orderType === "Limit" && row.execType === "Trade"
+      && typeof row.execId === "string" && TRADE_RECORD_ID.test(row.execId) && !fills.has(row.execId));
+    const qty = strictNumber(row.execQty);
+    const price = strictNumber(row.execPrice);
+    const fee = strictNumber(row.execFee, true);
+    const at = stringTimestamp(row.execTime);
+    requireResponse(qty > 0 && price > 0 && Number.isFinite(fee) && at >= order.createdTime && at <= latestTime);
+    requireResponse(row.feeCurrency === undefined || row.feeCurrency === "" ||
+      (typeof row.feeCurrency === "string" && COIN_NAME.test(row.feeCurrency)));
+    const feeCurrency = row.feeCurrency || defaultFeeCurrency;
+    if (feeCurrency === null || (row.extraFees !== undefined && row.extraFees !== "")) feesKnown = false;
+    if (feeCurrency !== null) fees.set(feeCurrency, (fees.get(feeCurrency) ?? 0n) + decimalUnits(row.execFee));
+    totalQty += decimalUnits(row.execQty);
+    const fill = { id: row.execId, qty, price, fee, feeCurrency, time: at };
+    if (category === "linear") fill.seq = tradingSequence(row.seq);
+    fills.set(row.execId, fill);
+  }
+  if (totalQty !== order.filled || !feesKnown) return null;
+  if (expectedFees.size > 0) {
+    const currencies = new Set([...fees.keys(), ...expectedFees.keys()]);
+    for (const coin of currencies) if ((fees.get(coin) ?? 0n) !== (expectedFees.get(coin) ?? 0n)) return null;
+  }
+  return [...fills.values()].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));
 }
 
 function linearInstrument(row) {
@@ -405,9 +642,8 @@ class BybitClient {
       const suffix = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
       const response = await this.#linearGet(`${PUBLIC_ORIGIN}/v5/market/instruments-info?category=linear&limit=${LINEAR_PAGE_LIMIT}${suffix}`, signal);
       const list = linearList(response.result, LINEAR_PAGE_LIMIT);
-      const { nextPageCursor } = response.result;
-      requireResponse(typeof nextPageCursor === "string" && nextPageCursor.length <= 1024
-        && !/[\u0000-\u001f\u007f]/.test(nextPageCursor) && !seenCursors.has(nextPageCursor));
+      const nextPageCursor = pageCursor(response.result.nextPageCursor);
+      requireResponse(!seenCursors.has(nextPageCursor));
       for (const row of list) {
         const item = linearInstrument(row);
         if (!item) continue;
@@ -466,16 +702,149 @@ class BybitClient {
     return { tickSize, basePrecision, minOrderAmt, ...(maxOrderAmt == null ? {} : { maxOrderAmt }) };
   }
 
+  async tradingIdentity(environment, market, credentials, { signal } = {}) {
+    const category = tradingCategory(market);
+    const connection = tradingConnection(environment, credentials);
+    const { result } = await this.#tradingGet(connection, "/v5/user/query-api", null, signal);
+    const permissions = category === "spot" ? result.permissions?.Spot : result.permissions?.ContractTrade;
+    const required = category === "spot" ? ["SpotTrade"] : ["Order", "Position"];
+    if (result.readOnly !== 0 || !Array.isArray(permissions) || !required.every(value => permissions.includes(value))) {
+      throw new BybitError("BYBIT_TRADE_PERMISSION_REQUIRED");
+    }
+    return { uid: accountUid(result.userID) };
+  }
+
+  async tradingInstrument(market, symbol, { signal } = {}) {
+    const category = tradingCategory(market);
+    const base = tradingBase(symbol);
+    const { result } = await this.#get(`${PUBLIC_ORIGIN}/v5/market/instruments-info?category=${category}&symbol=${symbol}`, signal);
+    return tradingRules(result, category, symbol, base);
+  }
+
+  async tradingQuote(market, symbol, { signal } = {}) {
+    const category = tradingCategory(market);
+    tradingBase(symbol);
+    const { result, time } = await this.#get(`${PUBLIC_TICKERS}?category=${category}&symbol=${symbol}`, signal);
+    const [ticker] = responseList(result, category, 1);
+    requireResponse(ticker?.symbol === symbol);
+    const bid = strictNumber(ticker.bid1Price);
+    const ask = strictNumber(ticker.ask1Price);
+    const mark = strictNumber(category === "spot" ? ticker.lastPrice : ticker.markPrice);
+    requireResponse(bid > 0 && ask >= bid && mark > 0);
+    const nextFundingAt = category === "linear" ? stringTimestamp(ticker.nextFundingTime) : null;
+    requireResponse(nextFundingAt === null || (nextFundingAt >= time && nextFundingAt <= time + DAY_MS));
+    return { symbol, bid, ask, mark, time, nextFundingAt };
+  }
+
+  async tradingAccount(environment, market, credentials, symbol, { signal } = {}) {
+    const category = tradingCategory(market);
+    const base = tradingBase(symbol);
+    const connection = tradingConnection(environment, credentials);
+    const futures = category === "linear";
+    const [wallet, orders, account, position] = await Promise.all([
+      this.#tradingGet(connection, "/v5/account/wallet-balance", { accountType: "UNIFIED", coin: "USDT," + base }, signal),
+      this.#tradingGet(connection, "/v5/order/realtime", { category, symbol, openOnly: 0, limit: 1 }, signal),
+      futures ? this.#tradingGet(connection, "/v5/account/info", null, signal) : null,
+      futures ? this.#tradingGet(connection, "/v5/position/list", { category, symbol }, signal) : null
+    ]);
+    const balances = tradingWallet(wallet.result, base);
+    const hasOpenOrders = tradingOpenOrders(orders.result, category, symbol);
+    if (!futures) return { ...balances, hasOpenOrders, position: null };
+    const { marginMode } = account.result;
+    requireResponse(MARGIN_MODES.has(marginMode));
+    // Opening Futures uses isolated cash. Other margin modes can still expose a position for reconciliation.
+    if (marginMode !== "ISOLATED_MARGIN") balances.availableQuote = 0;
+    return { ...balances, hasOpenOrders, marginMode, position: tradingPosition(position.result, symbol, marginMode) };
+  }
+
+  async tradingSubmit(environment, market, credentials, order, { signal } = {}) {
+    const category = tradingCategory(market);
+    const connection = tradingConnection(environment, credentials);
+    const keys = ["symbol", "side", "qty", "price", "linkId", "reduceOnly"];
+    if (!order || typeof order !== "object" || Array.isArray(order) || Reflect.ownKeys(order).length !== keys.length
+        || !keys.every(key => Object.hasOwn(order, key))) throw new BybitError("VALIDATION_ERROR");
+    const { symbol, side, qty, price, linkId, reduceOnly } = order;
+    tradingBase(symbol);
+    if (!["Buy", "Sell"].includes(side) || !positiveDecimal(qty) || !positiveDecimal(price) || !validLinkId(linkId)
+        || typeof reduceOnly !== "boolean" || (category === "spot" && reduceOnly)) throw new BybitError("VALIDATION_ERROR");
+
+    const specific = category === "spot" ? { isLeverage: 0, orderFilter: "Order" } : { positionIdx: 0, reduceOnly };
+    const body = JSON.stringify({ category, symbol, side, orderType: "Limit", qty, price, timeInForce: "IOC",
+      orderLinkId: linkId, ...specific });
+    const rejection = { code: "BYBIT_ORDER_REJECTED", codes: category === "spot" ? CREATE_REJECTION_CODES : FUTURES_CREATE_REJECTION_CODES };
+    const { result } = await this.#signedRequest(connection.origin, "/v5/order/create", connection, signal, body, rejection);
+    return orderAcknowledgement(result, linkId);
+  }
+
+  async tradingFind(environment, market, credentials, lookup, { signal } = {}) {
+    const category = tradingCategory(market);
+    const connection = tradingConnection(environment, credentials);
+    const { symbol, linkId, time: sentAt } = lookup ?? {};
+    tradingBase(symbol);
+    const now = this.#now();
+    if (!validLinkId(linkId) || (sentAt !== undefined && (!validTimestamp(sentAt) || !validTimestamp(now) || sentAt > now + 2000))) {
+      throw new BybitError("VALIDATION_ERROR");
+    }
+    const params = { category, symbol, orderLinkId: linkId, orderFilter: "Order" };
+    const realtime = await this.#tradingPages(connection, "/v5/order/realtime", params, signal);
+    requireResponse(realtime);
+    // IOC executions occur near the saved intent. Its time targets the historical search after the rolling window moves on.
+    const window = sentAt === undefined ? {} : {
+      startTime: Math.max(1, sentAt - IOC_CLOCK_TOLERANCE_MS),
+      endTime: Math.min(realtime.time, now, sentAt + IOC_HISTORY_AFTER_MS)
+    };
+    requireResponse(window.startTime === undefined || window.startTime <= window.endTime);
+    let order = tradingOrder(realtime.rows, category, symbol, linkId, realtime.time);
+    if (!order) {
+      const history = await this.#tradingPages(connection, "/v5/order/history", { ...params, ...window }, signal);
+      requireResponse(history);
+      order = tradingOrder(history.rows, category, symbol, linkId, history.time);
+    }
+    if (!order) return null;
+    requireResponse(window.startTime === undefined || (order.createdTime >= window.startTime && order.createdTime <= window.endTime));
+    const { orderId, status, filledQty } = order;
+    let fills = null;
+    if (TERMINAL_STATUSES.has(status)) {
+      const page = await this.#tradingPages(connection, "/v5/execution/list",
+        { category, symbol, orderId, orderLinkId: linkId, execType: "Trade", ...window }, signal);
+      if (page) fills = tradingFills(page.rows, Math.min(page.time + 2000, window.endTime ?? Infinity), category, symbol, linkId, order);
+    }
+    return { orderId, status, filledQty, fills };
+  }
+
+  async tradingFunding(environment, credentials, range, { signal } = {}) {
+    const connection = tradingConnection(environment, credentials);
+    const { symbol, startTime, endTime } = range ?? {};
+    const baseCoin = tradingBase(symbol);
+    const now = this.#now();
+    if (!validTimestamp(startTime) || !validTimestamp(endTime) || !validTimestamp(now) || startTime > endTime
+        || endTime - startTime > 7 * DAY_MS || endTime > now + 2000) throw new BybitError("VALIDATION_ERROR");
+    const result = await this.#tradingPages(connection, "/v5/account/transaction-log", {
+      accountType: "UNIFIED", category: "linear", currency: "USDT", baseCoin, type: "SETTLEMENT", startTime, endTime
+    }, signal);
+    requireResponse(result && endTime <= result.time);
+    const events = new Map();
+    for (const row of result.rows) {
+      requireResponse(typeof row?.symbol === "string" && row.symbol.length > 0);
+      if (row.symbol !== symbol) continue;
+      const { id } = row;
+      const time = stringTimestamp(row.transactionTime);
+      const amount = strictNumber(row.funding, true);
+      requireResponse(row.category === "linear" && row.type === "SETTLEMENT" && row.currency === "USDT"
+        && typeof id === "string" && TRADE_RECORD_ID.test(id) && !events.has(id)
+        && time >= startTime && time <= endTime && Number.isFinite(amount));
+      events.set(id, { id, time, amount });
+    }
+    return [...events.values()].sort((a, b) => a.time - b.time || a.id.localeCompare(b.id));
+  }
+
   async demoTradingIdentity(credentials, { signal } = {}) {
     const { key, secret } = requireCredentials(credentials);
     const { result } = await this.#demoGet("/v5/user/query-api", key, secret, signal);
     if (result.readOnly !== 0 || !Array.isArray(result.permissions?.Spot) || !result.permissions.Spot.includes("SpotTrade")) {
       throw new BybitError("DEMO_TRADE_PERMISSION_REQUIRED");
     }
-    const uid = typeof result.userID === "number" && Number.isSafeInteger(result.userID)
-      ? String(result.userID) : result.userID;
-    requireResponse(typeof uid === "string" && /^[1-9]\d{0,31}$/.test(uid));
-    return uid;
+    return accountUid(result.userID);
   }
 
   async demoCreateOrder(credentials, order, { signal } = {}) {
@@ -534,45 +903,64 @@ class BybitClient {
   async liveAccount(credentials, { signal } = {}) {
     const { key, secret } = credentials ?? {};
     if (!validCredential(key) || !validCredential(secret)) throw new BybitError("LIVE_AUTH");
-    try {
-      const keyInfo = await this.#signedGet(PUBLIC_ORIGIN, "/v5/user/query-api", key, secret, signal);
-      requireResponse(keyInfo.result.readOnly === 0 || keyInfo.result.readOnly === 1);
-      const wallet = await this.#signedGet(PUBLIC_ORIGIN, "/v5/account/wallet-balance?accountType=UNIFIED", key, secret, signal);
-      const positions = [];
-      const seenCursors = new Set();
-      const seenPositions = new Set();
-      let cursor = "";
-      let time = wallet.time;
-      for (let page = 0; page < 10; page++) {
-        const suffix = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
-        const result = await this.#signedGet(PUBLIC_ORIGIN, "/v5/position/list?category=linear&settleCoin=USDT&limit=200" + suffix, key, secret, signal);
-        const { category, list, nextPageCursor } = result.result;
-        requireResponse(category === "linear" && Array.isArray(list) && list.length <= 200);
-        requireResponse(typeof nextPageCursor === "string" && nextPageCursor.length <= 1024
-          && !/[\u0000-\u001f\u007f]/.test(nextPageCursor) && !seenCursors.has(nextPageCursor));
-        for (const item of list) {
-          const position = livePosition(item);
-          if (!position) continue;
-          const identity = position.symbol + ":" + position.side;
-          requireResponse(!seenPositions.has(identity));
-          seenPositions.add(identity);
-          positions.push(position);
-        }
-        time = Math.min(time, result.time);
-        cursor = nextPageCursor;
-        if (!cursor) return { time, ...demoWallet(wallet.result), positions };
-        seenCursors.add(cursor);
+    const keyInfo = await this.#signedGet(PUBLIC_ORIGIN, "/v5/user/query-api", key, secret, signal);
+    requireResponse(keyInfo.result.readOnly === 0 || keyInfo.result.readOnly === 1);
+    const wallet = await this.#signedGet(PUBLIC_ORIGIN, "/v5/account/wallet-balance?accountType=UNIFIED", key, secret, signal);
+    const positions = [];
+    const seenCursors = new Set();
+    const seenPositions = new Set();
+    let cursor = "";
+    let time = wallet.time;
+    for (let page = 0; page < 10; page++) {
+      const suffix = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
+      const result = await this.#signedGet(PUBLIC_ORIGIN, "/v5/position/list?category=linear&settleCoin=USDT&limit=200" + suffix, key, secret, signal);
+      const list = linearList(result.result, 200);
+      cursor = pageCursor(result.result.nextPageCursor);
+      requireResponse(!seenCursors.has(cursor));
+      for (const item of list) {
+        const position = livePosition(item);
+        if (!position) continue;
+        const identity = position.symbol + ":" + position.side;
+        requireResponse(!seenPositions.has(identity));
+        seenPositions.add(identity);
+        positions.push(position);
       }
-      throw new BybitError("BYBIT_INVALID_RESPONSE");
-    } catch (error) {
-      if (error.code === "DEMO_AUTH") throw new BybitError("LIVE_AUTH");
-      if (error.code === "DEMO_KEY_ENVIRONMENT") throw new BybitError("LIVE_KEY_ENVIRONMENT");
-      throw error;
+      time = Math.min(time, result.time);
+      if (!cursor) return { time, ...demoWallet(wallet.result), positions };
+      seenCursors.add(cursor);
     }
+    throw new BybitError("BYBIT_INVALID_RESPONSE");
   }
 
   async #demoGet(endpoint, key, secret, signal) {
     return this.#signedGet(DEMO_ORIGIN, endpoint, key, secret, signal);
+  }
+
+  async #tradingGet(connection, endpoint, params, signal) {
+    const query = params ? "?" + new URLSearchParams(params) : "";
+    return this.#signedRequest(connection.origin, endpoint + query, connection, signal);
+  }
+
+  async #tradingPages(connection, endpoint, params, signal) {
+    const rows = [];
+    const seen = new Set();
+    let time = Infinity;
+    let cursor = "";
+    const hasCategory = endpoint !== "/v5/account/transaction-log";
+    const limit = endpoint === "/v5/execution/list" ? EXECUTIONS_PAGE_LIMIT : TRADING_PAGE_LIMIT;
+    for (let page = 0; page < TRADING_MAX_PAGES; page++) {
+      const response = await this.#tradingGet(connection, endpoint,
+        { ...params, limit, ...(cursor ? { cursor } : {}) }, signal);
+      const result = response.result;
+      requireResponse(hasCategory || result.category === undefined || result.category === params.category);
+      rows.push(...responseList(result, hasCategory ? params.category : undefined, limit));
+      time = Math.min(time, response.time);
+      cursor = pageCursor(result.nextPageCursor);
+      if (!cursor) return { rows, time };
+      requireResponse(!seen.has(cursor));
+      seen.add(cursor);
+    }
+    return null;
   }
 
   async #linearGet(url, signal) {
@@ -583,38 +971,34 @@ class BybitClient {
   }
 
   async #signedGet(origin, endpoint, key, secret, signal) {
+    return this.#signedRequest(origin, endpoint, { key, secret }, signal);
+  }
+
+  async #demoPost(endpoint, credentials, body, signal) {
+    if (endpoint !== "/v5/order/create" && endpoint !== "/v5/order/cancel") throw new BybitError("VALIDATION_ERROR");
+    const rejection = endpoint === "/v5/order/create" ? { code: "DEMO_ORDER_REJECTED", codes: CREATE_REJECTION_CODES } : undefined;
+    return this.#signedRequest(DEMO_ORIGIN, endpoint, credentials, signal, body, rejection);
+  }
+
+  async #signedRequest(origin, endpoint, { key, secret }, signal, body, rejection) {
     const url = new URL(origin + endpoint);
     const now = this.#now();
-    if (!validTimestamp(now)) throw new BybitError("DEMO_AUTH");
+    const authError = origin === DEMO_ORIGIN ? "DEMO_AUTH" : "LIVE_AUTH";
+    if (!validTimestamp(now)) throw new BybitError(authError);
     const timestamp = String(now);
     const signature = createHmac("sha256", secret)
-      .update(timestamp + key + RECV_WINDOW + url.search.slice(1))
-      .digest("hex");
-    return this.#get(url.href, signal, {
-      "X-BAPI-API-KEY": key,
-      "X-BAPI-TIMESTAMP": timestamp,
-      "X-BAPI-RECV-WINDOW": RECV_WINDOW,
-      "X-BAPI-SIGN": signature
-    });
-  }
-
-  async #demoPost(endpoint, { key, secret }, body, signal) {
-    if (endpoint !== "/v5/order/create" && endpoint !== "/v5/order/cancel") throw new BybitError("VALIDATION_ERROR");
-    const now = this.#now();
-    if (!validTimestamp(now)) throw new BybitError("DEMO_AUTH");
-    const timestamp = String(now);
-    const signature = createHmac("sha256", secret).update(timestamp + key + RECV_WINDOW + body).digest("hex");
-    return this.#request(DEMO_ORIGIN + endpoint, signal, {
+      .update(timestamp + key + RECV_WINDOW + (body ?? url.search.slice(1))).digest("hex");
+    return this.#request(url.href, signal, {
       "X-BAPI-API-KEY": key, "X-BAPI-TIMESTAMP": timestamp, "X-BAPI-RECV-WINDOW": RECV_WINDOW,
-      "X-BAPI-SIGN": signature, "Content-Type": "application/json"
-    }, body);
+      "X-BAPI-SIGN": signature, ...(body === undefined ? {} : { "Content-Type": "application/json" })
+    }, body, rejection);
   }
 
-  async #get(url, callerSignal, auth) {
-    return this.#request(url, callerSignal, auth);
+  async #get(url, callerSignal) {
+    return this.#request(url, callerSignal);
   }
 
-  async #request(url, callerSignal, auth, body) {
+  async #request(url, callerSignal, auth, body, rejection) {
     const deadline = new AbortController();
     const signal = callerSignal ? AbortSignal.any([callerSignal, deadline.signal]) : deadline.signal;
     if (signal.aborted) throw new BybitError("BYBIT_UNAVAILABLE");
@@ -626,7 +1010,7 @@ class BybitClient {
     });
     const timer = setTimeout(() => deadline.abort(), this.#timeoutMs);
     try {
-      return await Promise.race([aborted, this.#readResponse(url, signal, auth, body)]);
+      return await Promise.race([aborted, this.#readResponse(url, signal, auth, body, rejection)]);
     } catch (error) {
       if (error instanceof BybitError) throw error;
       throw new BybitError("BYBIT_UNAVAILABLE");
@@ -636,7 +1020,9 @@ class BybitClient {
     }
   }
 
-  async #readResponse(url, signal, auth, body) {
+  async #readResponse(url, signal, auth, body, rejection) {
+    const live = url.startsWith(PUBLIC_ORIGIN + "/");
+    const authError = live ? "LIVE_AUTH" : "DEMO_AUTH";
     const response = await this.#fetch(url, {
       method: body === undefined ? "GET" : "POST",
       redirect: "error",
@@ -649,18 +1035,19 @@ class BybitClient {
     if (signal.aborted || !response.ok || response.redirected) {
       if (response.body) void response.body.cancel().catch(() => {});
       if (response.status === 429) throw new BybitError("BYBIT_RATE_LIMITED");
-      if (auth && response.status === 401) throw new BybitError("DEMO_AUTH");
+      if (auth && response.status === 401) throw new BybitError(authError);
       throw new BybitError("BYBIT_UNAVAILABLE");
     }
 
     const payload = await readJson(response, signal);
     requireResponse(payload && Number.isSafeInteger(payload.retCode));
-    if (body !== undefined && url === DEMO_ORIGIN + "/v5/order/create" && CREATE_REJECTION_CODES.has(payload.retCode)) {
-      throw Object.assign(new BybitError("DEMO_ORDER_REJECTED"), { exchangeCode: payload.retCode });
+    if (rejection?.codes.has(payload.retCode)) {
+      requireResponse(validTimestamp(payload.time));
+      throw Object.assign(new BybitError(rejection.code), { exchangeCode: payload.retCode });
     }
     if (RATE_LIMIT_CODES.has(payload.retCode)) throw new BybitError("BYBIT_RATE_LIMITED");
-    if (auth && payload.retCode === 10003) throw new BybitError("DEMO_KEY_ENVIRONMENT");
-    if (auth && AUTH_CODES.has(payload.retCode)) throw new BybitError("DEMO_AUTH");
+    if (auth && payload.retCode === 10003) throw new BybitError(live ? "LIVE_KEY_ENVIRONMENT" : "DEMO_KEY_ENVIRONMENT");
+    if (auth && AUTH_CODES.has(payload.retCode)) throw new BybitError(authError);
     if (payload.retCode !== 0) throw new BybitError("BYBIT_UNAVAILABLE");
     requireResponse(validTimestamp(payload.time) && payload.result &&
       typeof payload.result === "object" && !Array.isArray(payload.result));

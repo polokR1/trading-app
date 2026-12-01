@@ -165,16 +165,32 @@ test("Demo trading manager permits bounded status, save and cancellation without
   await assert.rejects(invalid("demo-trading", { signal: controller.signal }), { code: "DEMO_TRADING_CREDENTIALS_CANCELED" });
 });
 
-test("native helpers map Demo trading to its fixed credential target and explain Spot Trade permissions", () => {
+test("Live trading and the account viewer use distinct native credential profiles", async () => {
+  const calls = [];
+  const read = createAccountCredentialReader({ ...platformOptions, execFile(_file, args, _settings, callback) {
+    calls.push(args.slice(-2));
+    callback({ code: 10 }, Buffer.alloc(0), Buffer.alloc(0));
+  } });
+  assert.equal(await read("live"), null);
+  assert.equal(await read("live-trading"), null);
+  assert.deepEqual(calls, [["-Environment", "live"], ["-Environment", "live-trading"]]);
+  const { run, calls: managerCalls } = manager(callback => callback(null, Buffer.from("missing\n"), Buffer.alloc(0)));
+  assert.deepEqual(await run("live-trading", "status"), { configured: false });
+  assert.deepEqual(managerCalls[0].args.slice(-6), ["-Environment", "live-trading", "-Action", "status", "-Language", "pl"]);
+});
+
+test("native helpers map both trading keys to fixed targets and show the required permissions", () => {
   for (const filename of ["read-demo-credential.ps1", "manage-credential.ps1"]) {
     const source = fs.readFileSync(path.join(__dirname, "..", "backend", filename), "utf8");
     assert.match(source, /PoloqP\/BybitDemo\/Trading/);
     assert.match(source, /PoloqP\/BybitDemo\/ReadOnly/);
     assert.match(source, /PoloqP\/BybitLive\/ReadOnly/);
-    assert.match(source, /ValidateSet\('bybit-demo', 'live', 'demo-trading'\)/);
+    assert.match(source, /PoloqP\/BybitLive\/Trading/);
+    assert.match(source, /ValidateSet\('bybit-demo', 'live', 'demo-trading', 'live-trading'\)/);
   }
   const dialog = fs.readFileSync(path.join(__dirname, "..", "backend", "manage-credential.ps1"), "utf8");
   assert.match(dialog, /Spot Trade/);
-  assert.match(dialog, /virtual Demo funds/);
+  assert.match(dialog, /Demo uses virtual funds/);
+  assert.match(dialog, /Contract Trade/);
   assert.match(dialog, /Bybit Global Demo/);
 });

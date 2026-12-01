@@ -28,6 +28,9 @@ const commands = Object.freeze({
   diagnosticsStatus: () => ({ type: "diagnosticsStatus" }),
   appSettings: () => ({ type: "appSettings" }),
   saveAppSettings: patch => ({ type: "saveAppSettings", patch }),
+  modelSettings: (environment, market) => ({ type: "modelSettings", environment, market }),
+  saveModelSettings: (environment, market, settings) => ({ type: "saveModelSettings", environment, market, settings }),
+  suggestModelSettings: (environment, market) => ({ type: "suggestModelSettings", environment, market }),
   connectionStatus: environment => ({ type: "connectionStatus", environment }),
   manageConnection: (environment, action) => ({ type: "manageConnection", environment, action }),
   refreshAccount: environment => ({ type: "refreshAccount", environment }),
@@ -37,7 +40,14 @@ const commands = Object.freeze({
   demoPlaceOrder: order => ({ type: "demoPlaceOrder", order }),
   demoCancelOrder: linkId => ({ type: "demoCancelOrder", linkId }),
   demoResolveUnknown: linkId => ({ type: "demoResolveUnknown", linkId }),
-  demoRefreshOrders: () => ({ type: "demoRefreshOrders" })
+  demoRefreshOrders: () => ({ type: "demoRefreshOrders" }),
+  exchangeSnapshot: (environment, market) => ({ type: "exchangeSnapshot", environment, market }),
+  exchangeConfigure: (environment, market, config) => ({ type: "exchangeConfigure", environment, market, config }),
+  exchangeStart: (environment, market, confirmed) => ({ type: "exchangeStart", environment, market, confirmed }),
+  exchangeStop: (environment, market) => ({ type: "exchangeStop", environment, market }),
+  exchangeRefresh: (environment, market) => ({ type: "exchangeRefresh", environment, market }),
+  exchangeClose: (environment, market, confirmed) => ({ type: "exchangeClose", environment, market, confirmed }),
+  exchangeConnection: (environment, action) => ({ type: "exchangeConnection", environment, action })
 });
 const denied = () => ({ ok: false, error: { code: "ACCESS_DENIED", message: "Niedozwolone źródło żądania." } });
 
@@ -63,7 +73,7 @@ class DesktopRuntime {
     this.session = session.fromPartition("poloqp-local");
     restrictSession(this.session);
     const worker = utilityProcess.fork(path.join(__dirname, "worker.js"), [dataDirectory], {
-      serviceName: "PoloqP Local Paper Engine", stdio: "ignore", session: this.session
+      serviceName: "PoloqP Trading Engine", stdio: "ignore", session: this.session
     });
     this.client = new ServiceClient(worker);
     this.handlers = [...Object.keys(commands), "status", "openDiagnosticLogs"];
@@ -137,7 +147,7 @@ class DesktopRuntime {
     this.tray.setToolTip("PoloqP · " + this.client.status.message);
     this.tray.setContextMenu(Menu.buildFromTemplate([
       { label: "Otwórz PoloqP", click: () => this.openWindow() },
-      { label: "Paper działa w tle po zamknięciu okna", enabled: false },
+      { label: "Automaty działają w tle po zamknięciu okna", enabled: false },
       { type: "separator" },
       { label: "Zakończ aplikację i silnik", click: onQuit }
     ]));

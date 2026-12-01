@@ -1,0 +1,48 @@
+# Automat Bybit w PoloqP Trading AI
+
+Panel **Automat Bybit** rozdziela środki demonstracyjne **Bybit Demo** i rzeczywiste **Bybit Live**. Oba tryby skanują publiczny rynek Bybit Global. Spot kupuje krypto za USDT i sprzedaje część nabytą przez automat. Futures zarządza pozycjami long lub short na bezterminowych kontraktach rozliczanych w USDT. Każde środowisko i rynek może mieć jedną zarządzaną pozycję w tym samym czasie.
+
+## Próba w Demo
+
+1. W Bybit Global przełącz się na **Demo Trading** i w ustawieniach API utwórz klucz HMAC do handlu. Uprawnienia to **Spot Trade** dla Spot i **Contract Trade** z dostępem **Order** oraz **Position** dla Futures. Jeden klucz handlowy danego środowiska może mieć oba zestawy uprawnień.
+2. W PoloqP wybierz **Automat Bybit → Bybit Demo**, a potem **Dodaj lub zmień API do handlu**. Wpisz klucz i sekret w oknie Windows. Wybierz rynek i zapisz wartości limitów. Dla Futures na giełdzie ustaw tryb One-Way, izolowany depozyt i dźwignię 1×. Wyłącz automatyczne dodawanie depozytu.
+3. Kliknij **Odśwież stan giełdy** i sprawdź uprawnienia. Następnie kliknij **Uruchom automat**. Skan wyświetla czas, liczbę sprawdzonych par, najlepszego kandydata oraz powód pominięcia. Przejrzyj w historii giełdy cały cykl od wejścia do wyjścia przed osobnym startem w Live.
+
+Demo rozlicza zlecenia na demonstracyjnym rachunku giełdy. Paper rozlicza transakcje wewnątrz aplikacji. Konto Global Demo posiada osobny identyfikator i oddzielny adres API. [Bybit Demo Trading](https://bybit-exchange.github.io/docs/v5/demo) · [Uprawnienia API](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
+
+## Start w Live
+
+Wybierz **Automat Bybit → Bybit Live → Dodaj lub zmień API do handlu**. Formularz zapisuje dane w osobnej pozycji Menedżera poświadczeń dla automatu. Zakładka **Live** poza automatem służy do podglądu rachunku i korzysta z własnego wpisu. Dla Spot automat wymaga klucza z **Spot Trade**, a dla Futures z **Contract Trade** i uprawnieniami **Order** oraz **Position**. Po zapisaniu użyj **Odśwież stan giełdy**, aby sprawdzić uprawnienia. Przy starcie aplikacja pokazuje rynek i zapisane limity. Każdy rynek wymaga osobnego potwierdzenia. Zmiana zakładki pozwala obserwować inny rynek podczas pracy uruchomionego automatu. Oddzielny subrachunek Unified pozwala utrzymać środki próby i pozycje osobno. [Uprawnienia API](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
+
+## Znaczenie ustawień
+
+Filtry skanowania znajdują się w **Ustawieniach automatu**. Zapis dotyczy wybranego rynku i środowiska. Obok parametrów pojawiają się objaśnienia oraz propozycja oparta na odczytach z dziennika lub na wartościach referencyjnych. Limity zleceń, kapitału i ochrony ustala użytkownik w tej samej zakładce.
+
+| Ustawienie | Działanie |
+| --- | --- |
+| Limit zlecenia | Maksymalna wartość planowanego wejścia w USDT przed opłatami. Silnik zaokrągla ilość w dół według reguł pary i uwzględnia koszt, środki oraz dzienny budżet straty. |
+| Limit ekspozycji | Próg bieżącej wartości pozycji wybranego automatu. Przy przekroczeniu silnik próbuje zamknąć pozycję. Przy wejściu long silnik zostawia miejsce pod limitem na wzrost ceny i działanie stopu kroczącego. Zlecenie zamknięcia może mieć wyższą wartość od limitu wejścia. |
+| Dzienny limit straty | Próg sumy zrealizowanego wyniku netto oraz bieżącej straty otwartej pozycji w dniu UTC. Po osiągnięciu progu silnik próbuje zamknąć pozycję i blokuje nowe wejścia do północy UTC. |
+| Maks. poślizg ceny | Liczba punktów bazowych od aktualnego bid lub ask. Jeden punkt to 0,01%. Przy 10 bps limit odchylenia ceny wynosi 0,10%. |
+| Stop loss | Początkowy próg ruchu ceny przeciwko pozycji, liczony od średniej ceny wykonania wejścia. |
+| Próg uruchomienia stopu kroczącego | Korzystna zmiana ceny w procentach od średniej ceny wejścia. Dotknięcie celu uruchamia śledzenie w górę dla long oraz w dół dla short. |
+| Odstęp stopu kroczącego | Odległość od najlepszej zaobserwowanej ceny po aktywacji. Kolejne odczyty mogą zacieśnić ochronę. Po wznowieniu automat odczytuje najlepszą cenę i poziom stopu z lokalnej bazy. |
+| Czas nowej pozycji przed stopem kroczącym | Od 60 do 240 minut w krokach po 15 minut. Termin zapisuje się przy wejściu i obowiązuje do aktywacji stopu kroczącego. Model ocenia sygnały w horyzoncie 60 minut. |
+
+Zlecenia mają typ **Limit IOC**. Giełda może wykonać zlecenie w całości, wykonać część lub anulować je bez transakcji. Limit ceny wyznacza najgorszą dopuszczoną cenę tego zlecenia. Przy luce cenowej albo braku płynności próg straty może zostać przekroczony przed wykonaniem zamknięcia. Futures zamyka pozycje z flagą `reduceOnly`. Dźwignię, tryb pozycji i depozytu silnik odczytuje z giełdy przed wejściem. [Typy zleceń Bybit](https://bybit-exchange.github.io/docs/v5/order/create-order) · [Dane pozycji](https://bybit-exchange.github.io/docs/v5/position)
+
+## Stop kroczący
+
+Startując z ceny 100 USDT, przy celu 4% i odstępie 1% cena 104 uruchamia stop kroczący. Stop long jest na 102,96 USDT. Przy wzroście ceny do 106 stop przesuwa się na 104,94 USDT, więc przekracza wcześniejszy cel przed opłatami. Przy cofnięciu ceny do 105 stop pozostaje na 104,94 USDT. Po dotknięciu stopu automat próbuje zamknąć pozycję, także po niewykonaniu pierwszego zlecenia. W short kierunki są odwrotne. Do ochrony stosuje się stronę notowania potrzebną do zamknięcia, czyli bid dla long i ask dla short.
+
+Progi stopu i odstęp są ustalane dla pozycji przy jej otwarciu. Stop działa w uruchomionym silniku PoloqP. Cenę oraz ostateczny wynik netto potwierdza wykonanie giełdy. Limity ekspozycji i dziennej straty oraz wyjście przed fundingiem mają pierwszeństwo również po aktywacji.
+
+## Stan połączenia i rozliczenia
+
+Historia pokazuje zleconą i wykonaną ilość, średnią cenę, prowizję oraz wynik zamknięcia. Dla Spot prowizja w zakupionym aktywie pomniejsza ilość dostępną do sprzedaży. Rozliczenie Futures po terminie funding może oczekiwać na wpis z giełdy. Jeśli pozostałość Spot jest mniejsza od kroku ilości lub minimum zlecenia, środki zostają na rachunku, a ich koszt jest ujmowany w bilansie automatu. Historia pokazuje tę ilość. Wynik dotyczy działań automatu, a otwarta pozycja ma wycenę szacunkową. [Historia wykonań](https://bybit-exchange.github.io/docs/v5/order/execution) · [Rozliczenia konta](https://bybit-exchange.github.io/docs/v5/account/transaction-log)
+
+**Zatrzymaj** wstrzymuje nowe wysyłki i ochronne zamykanie. Pozostają otwarte pozycje oraz zlecenia przyjęte przez giełdę. **Zamknij pozycję automatu** to osobna, potwierdzana akcja. Jeśli odpowiedź na wysyłkę zniknie, odświeżanie sprawdza zlecenie po tym samym identyfikatorze. Nowe wejście czeka, aż Bybit potwierdzi stan. Gdy stan giełdy różni się od zapisu, sprawdź zlecenie, aktywną pozycję i konto w Bybit. Bybit Demo przechowuje historię zleceń przez siedem dni. [Odczyt zleceń Bybit](https://bybit-exchange.github.io/docs/v5/order/open-order) · [Retencja Demo](https://bybit-exchange.github.io/docs/v5/demo)
+
+Schowanie okna do zasobnika utrzymuje działanie silnika. Zamknięcie przez **Zakończ aplikację i silnik**, uśpienie Windows lub przerwa w połączeniu przerywa bieżącą ochronę. Po restarcie program odtwarza limity, pozycje i historię, sprawdza niewyjaśnione zlecenia i czeka na osobny start przed kolejną wysyłką.
+
+W katalogu danych `%APPDATA%\PoloqP Trading AI\trading-state` cztery katalogi `exchange-demo-spot`, `exchange-demo-futures`, `exchange-live-spot` i `exchange-live-futures` zawierają osobne bazy. Dziennik aplikacji zapisuje postoje, skany, zmiany stanu i rozliczenia. Klucze i sekrety przechowuje Menedżer poświadczeń Windows.

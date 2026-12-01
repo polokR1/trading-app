@@ -7,7 +7,9 @@
   const i18n = window.poloqpI18n;
   const autoBook = "paper-auto";
   const futuresBook = "paper-futures";
-  const names = { paper: "Paper · syntetyczny", "paper-market": "Paper · notowania Bybit", [autoBook]: "Auto Paper", [futuresBook]: "Auto Futures Paper", "bybit-demo": "Bybit Demo", live: "Live" };
+  const exchangeBook = "exchange-auto";
+  const names = { paper: "Paper · syntetyczny", "paper-market": "Paper · notowania Bybit", [autoBook]: "Auto Paper", [futuresBook]: "Auto Futures Paper",
+    "bybit-demo": "Bybit Demo", live: "Live", [exchangeBook]: "Automat Bybit" };
   const environments = Object.keys(names);
   const paperBooks = ["paper", "paper-market"];
   const notices = {
@@ -178,7 +180,8 @@
     const environment = activeEnvironment;
     try {
       acceptStatus(await bridge.status());
-      if (ready() && !(environment === autoBook && busy) && !(environment === futuresBook && window.poloqpFutures?.busy)) {
+      if (ready() && environment !== exchangeBook && !(environment === autoBook && busy)
+          && !(environment === futuresBook && window.poloqpFutures?.busy)) {
         if (environment === autoBook) {
           await refreshSnapshot(environment).catch(error => { autoSnapshotError = errorMessage(error); });
         } else {
@@ -606,10 +609,16 @@
       $(environment + "-tab").setAttribute("aria-pressed", String(selected));
     }
     const auto = activeEnvironment === autoBook;
-    $("standard-dashboard").hidden = auto || activeEnvironment === futuresBook;
+    const exchange = activeEnvironment === exchangeBook;
+    $("standard-dashboard").hidden = auto || activeEnvironment === futuresBook || exchange;
     $("auto-panel").hidden = !auto;
     window.poloqpFutures?.update(activeEnvironment, snapshot, engineStatus);
-    if (activeEnvironment === futuresBook) { ui?.update(activeEnvironment, snapshot, engineStatus); return; }
+    window.poloqpExchange?.update(exchange, engineStatus);
+    window.poloqpModelSettings?.update("paper-spot-model", auto
+      ? { environment: autoBook, market: "spot", ready: ready(), running: snapshot?.running } : null);
+    window.poloqpModelSettings?.update("paper-futures-model", activeEnvironment === futuresBook
+      ? { environment: futuresBook, market: "futures", ready: ready(), running: snapshot?.running } : null);
+    if (activeEnvironment === futuresBook || exchange) { ui?.update(activeEnvironment, snapshot, engineStatus); return; }
     if (auto) {
       renderAuto(snapshot);
       ui?.update(activeEnvironment, snapshot, engineStatus);
@@ -678,7 +687,7 @@
     demoRefreshError = "";
     marketSelections[environment] = market;
     render();
-    if (ready()) refreshSnapshot(environment).catch(error => {
+    if (ready() && environment !== exchangeBook) refreshSnapshot(environment).catch(error => {
       if (environment === autoBook) autoSnapshotError = errorMessage(error);
       else recordMessage(environment, market, errorMessage(error), true);
     }).finally(() => { if (!closed) render(); });
@@ -688,6 +697,11 @@
     $(environment + "-tab").addEventListener("click", () => select(environment, marketSelections[environment]));
   }
   $("market").addEventListener("change", () => select(activeEnvironment, $("market").value));
+  $("open-exchange-auto").addEventListener("click", () => {
+    window.poloqpExchange?.selectEnvironment(activeEnvironment === "live" ? "live-trading" : "demo-trading");
+    select(exchangeBook, "spot");
+    $(exchangeBook + "-tab").focus();
+  });
   for (const id of Object.values(fields)) $(id).addEventListener("input", captureDraft);
   $("settings-form").addEventListener("submit", event => {
     event.preventDefault();

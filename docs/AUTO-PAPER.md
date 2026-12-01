@@ -22,7 +22,7 @@ Od wersji 0.8.0 można włączyć [dzienny cel netto](DAILY-GOAL.md). Domyślnie
 | Średni | 1% | 2 | 35% | 5% |
 | Wysoki | 2% | 3 | 55% | 8% |
 
-Automat może otworzyć najwyżej jedną nową, długą pozycję na zamkniętą świecę całego rachunku. Pozycja jest sprawdzana pod kątem stop loss 2%, take profit 4% i czasu od otwarcia do godziny. Symulowana sprzedaż używa świeżego bid po przekroczeniu progu. Skok ceny lub opóźnione notowanie może zwiększyć stratę ponad budżet.
+Automat może otworzyć najwyżej jedną nową, długą pozycję na zamkniętą świecę całego rachunku. Pozycja jest sprawdzana pod kątem stop loss 2%, take profit 4% i czasu od otwarcia. Maksymalny czas nowych pozycji od 60 do 240 minut, filtry skanu i dzienny cel są w sekcji **Ustawienia automatu** na karcie **Auto Paper**. Każda pozycja zapamiętuje własny czas przy wejściu. Model ocenia sygnały w horyzoncie godziny. Symulowana sprzedaż używa świeżego bid po przekroczeniu progu. Skok ceny lub opóźnione notowanie może zwiększyć stratę ponad budżet.
 
 Limit obsunięcia blokuje nowe wejścia i zamyka pozycje, dla których jest świeża cena. Jeśli brakuje ceny choć jednej pozycji, łączna wycena i kolejne zakupy są wstrzymane. Wznowienie po zakończeniu takiego zatrzymania rozpoczyna nową sesję ryzyka z pozostałym saldem i zachowaną historią. Zmiana profilu jest możliwa po wstrzymaniu. Limity liczby pozycji i zaangażowania obowiązują przy zakupie. Stop loss i take profit zapisane w otwartych pozycjach pozostają na swoich poziomach.
 

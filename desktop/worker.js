@@ -44,10 +44,11 @@ try {
     if (failed || data.kind !== "command" || !Number.isSafeInteger(data.id)) return;
     try {
       const snapshot = await service.dispatch(data.command);
-      if (!["snapshot", "autoSnapshot", "futuresAutoSnapshot", "appSettings", "connectionStatus", "marketHistory", "demoOrdersSnapshot", "diagnosticsStatus"].includes(data.command?.type)) {
+      if (!["snapshot", "autoSnapshot", "futuresAutoSnapshot", "appSettings", "connectionStatus", "marketHistory", "demoOrdersSnapshot",
+        "exchangeSnapshot", "modelSettings", "suggestModelSettings", "diagnosticsStatus"].includes(data.command?.type)) {
         const { type, environment, market } = data.command;
         diagnosticLog.record("operation-complete", { operation: type, environment, market, status: "ready",
-          running: market ? snapshot?.running?.[market] : snapshot?.running });
+          running: market && typeof snapshot?.running === "object" ? snapshot.running[market] : snapshot?.running });
       }
       port.postMessage({ kind: "reply", id: data.id, response: { ok: true, snapshot } });
     } catch (error) {
