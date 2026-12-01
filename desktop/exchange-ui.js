@@ -25,6 +25,15 @@
     protecting: "Nowe wejścia wstrzymane · ochrona pozycji aktywna",
     waiting: "Automat czeka na dane lub sygnał", error: "Automat zgłosił błąd", "day-limit": "Osiągnięto dzienny limit straty"
   };
+  const readStages = {
+    identity: "Weryfikacja klucza handlowego",
+    instrument: "Dane instrumentu",
+    wallet: "Saldo portfela",
+    "open-orders": "Otwarte zlecenia",
+    "account-info": "Ustawienia rachunku",
+    position: "Dane pozycji",
+    quote: "Notowanie rynkowe"
+  };
   const orderStatuses = {
     sending: "Wysyłanie", unknown: "Wynik nieznany", acknowledged: "Przyjęto żądanie", New: "Aktywne",
     PartiallyFilled: "Częściowo wykonane", Filled: "Wykonane", Cancelled: "Anulowane", Rejected: "Odrzucone",
@@ -143,6 +152,16 @@
 
   function errorText(error) {
     return t(typeof error?.message === "string" && error.message ? error.message : "Nie udało się wykonać operacji automatu Bybit.");
+  }
+
+  function readFailureText(failure) {
+    if (typeof failure?.readStage !== "string" || !Object.hasOwn(readStages, failure.readStage)
+        || typeof failure.code !== "string" || !/^[A-Z][A-Z0-9_]{0,47}$/.test(failure.code)) return "";
+    const detail = [t("Ostatni błąd odczytu"), t(readStages[failure.readStage]), failure.code];
+    if (Number.isSafeInteger(failure.exchangeCode) && failure.exchangeCode !== 0) {
+      detail.push(t("Kod Bybit") + " " + failure.exchangeCode);
+    }
+    return detail.join(" · ");
   }
 
   async function request(method, ...args) {
@@ -617,6 +636,8 @@
           ? "Nowe transakcje wstrzymane. Ochrona lokalna działa podczas pracy aplikacji i dostępności internetu."
           : detail === t(label) ? "" : detail;
     showMessage("exchange-message", t(protectionMessage));
+    showMessage("exchange-read-failure", !engineUnavailable && !mode.readError
+      ? readFailureText(mode.snapshot?.lastReadFailure) : "");
     const blocker = startBlocker(mode);
     $("exchange-start").disabled = Boolean(blocker);
     showMessage("exchange-start-note", t(blocker));

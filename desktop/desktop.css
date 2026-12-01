@@ -147,7 +147,7 @@ fieldset:disabled { opacity: .65; }
 #exchange-close { margin-top: 12px; }
 #exchange-status[data-status="running"] { color: #75ebbb; }
 #exchange-status[data-status="checking"], #exchange-status[data-status="waiting"] { color: #f0d58f; }
-#exchange-status[data-status="error"], #exchange-status[data-status="day-limit"], #exchange-operation[data-kind="error"] { color: #ffbebe; }
+#exchange-status[data-status="error"], #exchange-status[data-status="day-limit"], #exchange-operation[data-kind="error"], #exchange-read-failure { color: #ffbebe; }
 #exchange-operation[data-kind="pending"] { color: #f0d58f; }
 .exchange-pending { overflow-wrap: anywhere; }
 #exchange-orders { font-variant-numeric: tabular-nums; }

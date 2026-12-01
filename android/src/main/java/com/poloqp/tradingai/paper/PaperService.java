@@ -16,6 +16,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
+import android.widget.Toast;
 
 import com.caoccao.javet.enums.V8AwaitMode;
 import com.caoccao.javet.interop.NodeRuntime;
@@ -39,6 +40,7 @@ public final class PaperService extends Service {
     static final String START = "com.poloqp.tradingai.paper.START";
     static final String STOP = "com.poloqp.tradingai.paper.STOP";
     static final String MARKET = "market";
+    static final String CONFIRMED_FUTURES_RISK_SESSION = "confirmedFuturesRiskSession";
     static final int SPOT = 1;
     static final int FUTURES = 2;
     private static final int ALL_MARKETS = SPOT | FUTURES;
@@ -71,6 +73,10 @@ public final class PaperService extends Service {
             };
         }
 
+        int runningMarkets() {
+            return (spot.running() ? SPOT : 0) | (futures.running() ? FUTURES : 0);
+        }
+
         static Report read(JSONObject json) throws JSONException {
             return new Report(Market.read(json.getJSONObject("spot")),
                 Market.read(json.getJSONObject("futures")));
@@ -78,12 +84,14 @@ public final class PaperService extends Service {
     }
 
     record Market(boolean running, String message, long time, int positions, int trades,
-                  double cash, double equity, double realized, String risk, ModelSettings settings) {
+                  double cash, double equity, double realized, String risk, String halt,
+                  boolean canStartNewRiskSession, ModelSettings settings) {
         static Market read(JSONObject json) throws JSONException {
             return new Market(json.getBoolean("running"), json.getString("message"),
                 json.optLong("time", 0), json.getInt("positions"), json.getInt("trades"),
                 json.getDouble("cash"), json.optDouble("equity"), json.getDouble("realized"),
-                json.getString("risk"), ModelSettings.read(json.getJSONObject("settings")));
+                json.getString("risk"), json.isNull("halt") ? null : json.getString("halt"),
+                json.getBoolean("canStartNewRiskSession"), ModelSettings.read(json.getJSONObject("settings")));
         }
     }
 
@@ -100,10 +108,13 @@ public final class PaperService extends Service {
     private record SettingsResult(Report report, String error) {}
     private interface RuntimeTask<T> { T run(NodeRuntime runtime) throws Exception; }
 
-    private static final class Session {
-        volatile int requestedMarkets;
+    private static final class FuturesRiskConfirmation {}
+    private record MarketRequest(int markets, FuturesRiskConfirmation futuresConfirmation) {}
 
-        Session(int markets) { requestedMarkets = markets; }
+    private static final class Session {
+        volatile MarketRequest request;
+
+        Session(MarketRequest request) { this.request = request; }
     }
 
     static State state() { return state; }
@@ -199,31 +210,41 @@ public final class PaperService extends Service {
         String action = intent == null ? null : intent.getAction();
         if (STOP.equals(action)) {
             if (session == null) stopSelf();
-            else requestMarkets(session.requestedMarkets & ~intent.getIntExtra(MARKET, ALL_MARKETS));
+            else {
+                var previous = session.request;
+                int markets = previous.markets() & ~intent.getIntExtra(MARKET, ALL_MARKETS);
+                requestMarkets(new MarketRequest(markets, (markets & FUTURES) == 0 ? null : previous.futuresConfirmation()));
+            }
         } else if (START.equals(action)) {
             int market = intent.getIntExtra(MARKET, 0) & ALL_MARKETS;
+            boolean confirmed = market == FUTURES && intent.getBooleanExtra(CONFIRMED_FUTURES_RISK_SESSION, false);
             if (session == null) {
-                if (market != 0) start(market);
+                if (market != 0) start(new MarketRequest(market, confirmed ? new FuturesRiskConfirmation() : null));
                 else stopSelf();
-            } else if (session.requestedMarkets != 0) {
-                requestMarkets(session.requestedMarkets | market);
+            } else {
+                var previous = session.request;
+                if (previous.markets() != 0 && (previous.markets() & market) == 0 && market != 0) {
+                    requestMarkets(new MarketRequest(previous.markets() | market,
+                        confirmed ? new FuturesRiskConfirmation() : previous.futuresConfirmation()));
+                }
             }
         } else if (session == null) stopSelf();
         return START_NOT_STICKY;
     }
 
-    private void requestMarkets(int markets) {
-        if (session.requestedMarkets == markets) return;
-        session.requestedMarkets = markets;
+    private void requestMarkets(MarketRequest request) {
+        if (session.request.equals(request)) return;
+        session.request = request;
+        int markets = request.markets();
         Phase phase = markets == 0 ? Phase.STOPPING : state.phase();
         state = new State(phase, markets, state.report());
         if (phase == Phase.STOPPING) publishNotification(R.string.engine_stopping);
     }
 
-    private void start(int markets) {
-        Session active = new Session(markets);
+    private void start(MarketRequest request) {
+        Session active = new Session(request);
         session = active;
-        state = new State(Phase.STARTING, markets, state.report());
+        state = new State(Phase.STARTING, request.markets(), state.report());
         try {
             NotificationManager notifications = getSystemService(NotificationManager.class);
             notifications.createNotificationChannel(new NotificationChannel(CHANNEL,
@@ -241,18 +262,18 @@ public final class PaperService extends Service {
             ENGINE.execute(() -> run(active));
         } catch (RuntimeException error) {
             Log.e(TAG, "Cannot start Paper service", error);
-            finish(active, true);
+            finish(active, true, null);
         }
     }
 
     private void run(Session active) {
         boolean failed = false;
+        Report stopped = null;
         try {
-            if (active.requestedMarkets != 0) {
-                withRuntime(this, true, runtime -> {
+            if (active.request.markets() != 0) {
+                stopped = withRuntime(this, true, runtime -> {
                     Log.i(TAG, "Engine started with Node " + runtime.getExecutor("process.version").executeString());
-                    pump(runtime, active);
-                    return null;
+                    return pump(runtime, active);
                 });
             }
         } catch (Exception | LinkageError error) {
@@ -260,7 +281,8 @@ public final class PaperService extends Service {
             failed = true;
         }
         boolean hadError = failed;
-        MAIN.post(() -> finish(active, hadError));
+        Report finalReport = stopped;
+        MAIN.post(() -> finish(active, hadError, finalReport));
     }
 
     private static <T> T withRuntime(Context context, boolean drain, RuntimeTask<T> task) throws Exception {
@@ -298,22 +320,28 @@ public final class PaperService extends Service {
         }
     }
 
-    private void pump(NodeRuntime runtime, Session active) throws Exception {
-        int appliedMarkets = 0;
+    private Report pump(NodeRuntime runtime, Session active) throws Exception {
+        MarketRequest appliedRequest = null;
+        FuturesRiskConfirmation appliedConfirmation = null;
         long nextTick = 0;
         long nextStatus = 0;
         long nextLog = 0;
         while (true) {
             runtime.await(V8AwaitMode.RunNoWait);
-            int requested = active.requestedMarkets;
-            if (requested == 0) break;
+            var request = active.request;
+            int requested = request.markets();
+            if (requested == 0) {
+                runtime.getExecutor("paperRuntime.setMarkets(false, false)").executeVoid();
+                return Report.read(new JSONObject(runtime.getExecutor("JSON.stringify(paperRuntime.snapshot())").executeString()));
+            }
             long now = SystemClock.elapsedRealtime();
-            if (requested != appliedMarkets) {
-                var globals = runtime.getGlobalObject();
-                globals.set("paperSpot", (requested & SPOT) != 0);
-                globals.set("paperFutures", (requested & FUTURES) != 0);
-                runtime.getExecutor("paperRuntime.setMarkets(paperSpot, paperFutures)").executeVoid();
-                appliedMarkets = requested;
+            String validationError = "";
+            if (request != appliedRequest) {
+                var confirmation = request.futuresConfirmation();
+                boolean startNewRiskSession = confirmation != null && confirmation != appliedConfirmation;
+                if (startNewRiskSession) appliedConfirmation = confirmation;
+                validationError = applyMarketRequest(runtime, requested, startNewRiskSession);
+                appliedRequest = request;
                 nextTick = now + TICK_INTERVAL_MS;
                 nextStatus = nextLog = 0;
             } else if (now >= nextTick) {
@@ -326,17 +354,41 @@ public final class PaperService extends Service {
             if (now >= nextStatus) {
                 String json = runtime.getExecutor("JSON.stringify(paperRuntime.snapshot())").executeString();
                 Report report = Report.read(new JSONObject(json));
-                MAIN.post(() -> showRunning(active, requested, report));
+                String error = validationError;
+                MAIN.post(() -> showStatus(active, request, report, error));
                 nextStatus = now + STATUS_INTERVAL_MS;
                 if (now >= nextLog) {
                     Log.i(TAG, "Paper status " + json);
                     nextLog = now + LOG_INTERVAL_MS;
                 }
             }
-            SettingsRequest request = SETTINGS.poll();
-            if (request != null) completeSettings(request, applySettings(this, runtime, request));
+            SettingsRequest settingsRequest = SETTINGS.poll();
+            if (settingsRequest != null) completeSettings(settingsRequest, applySettings(this, runtime, settingsRequest));
             SystemClock.sleep(NODE_POLL_MS);
         }
+    }
+
+    private static String applyMarketRequest(NodeRuntime runtime, int requested, boolean startNewRiskSession) throws Exception {
+        var globals = runtime.getGlobalObject();
+        globals.set("paperSpot", (requested & SPOT) != 0);
+        globals.set("paperFutures", (requested & FUTURES) != 0);
+        globals.set("paperNewRiskSession", startNewRiskSession);
+        return runtime.getExecutor("""
+            (() => {
+                let futures = paperFutures, message = '';
+                if (paperNewRiskSession) {
+                    try {
+                        paperRuntime.startNewFuturesRiskSession(true);
+                    } catch (error) {
+                        if (error?.code !== 'VALIDATION_ERROR') throw error;
+                        message = error.message;
+                        futures = paperRuntime.snapshot().futures.running;
+                    }
+                }
+                paperRuntime.setMarkets(paperSpot, futures);
+                return message;
+            })()
+            """).executeString();
     }
 
     private static void copyAssets(AssetManager assets, String directory, File destination) throws IOException {
@@ -357,17 +409,27 @@ public final class PaperService extends Service {
         }
     }
 
-    private void showRunning(Session active, int markets, Report report) {
-        if (session != active || active.requestedMarkets != markets) return;
+    private void showStatus(Session active, MarketRequest request, Report report, String error) {
+        if (session != active || active.request != request) return;
+        int markets = report.runningMarkets();
+        if (markets != request.markets()) {
+            active.request = new MarketRequest(markets, (markets & FUTURES) == 0 ? null : request.futuresConfirmation());
+        }
+        if (!error.isEmpty()) Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+        if (markets == 0) {
+            state = new State(Phase.STOPPING, 0, report);
+            publishNotification(R.string.engine_stopping);
+            return;
+        }
         boolean first = state.phase() == Phase.STARTING;
         state = new State(Phase.RUNNING, markets, report);
         if (first) publishNotification(R.string.engine_running);
     }
 
-    private void finish(Session active, boolean failed) {
+    private void finish(Session active, boolean failed, Report report) {
         if (session != active) return;
         session = null;
-        state = new State(failed ? Phase.FAILED : Phase.IDLE, 0, state.report());
+        state = new State(failed ? Phase.FAILED : Phase.IDLE, 0, report == null ? state.report() : report);
         releaseWakeLock();
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
@@ -405,7 +467,7 @@ public final class PaperService extends Service {
     @Override
     public void onDestroy() {
         if (session != null) {
-            session.requestedMarkets = 0;
+            session.request = new MarketRequest(0, null);
             session = null;
             state = new State(Phase.IDLE, 0, state.report());
         }

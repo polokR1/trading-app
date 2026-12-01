@@ -36,6 +36,32 @@ test("Futures automatic commands are isolated from Spot and cannot target Demo o
   assert.equal(service.snapshot("live").capabilities.canTrade, false);
 });
 
+test("the Futures loss-limit reset has its own confirmed Paper-only command", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "poloqp-futures-risk-reset-"));
+  const service = new TradingService(root);
+  t.after(() => { service.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  service.futuresPaper.commit({ ...service.futuresPaper.state, halt: "drawdown" }, "risk-limit");
+  const before = structuredClone(service.futuresPaper.state);
+  const command = { type: "futuresAutoNewRiskSession", environment: "paper-futures", confirmed: true };
+  for (const invalid of [
+    { type: command.type, environment: command.environment },
+    { ...command, confirmed: false }, { ...command, confirmed: "true" },
+    { ...command, extra: true },
+    ...["paper-auto", "live", "bybit-demo"].map(environment => ({ ...command, environment }))
+  ]) {
+    assert.throws(() => service.dispatch(invalid), { code: "VALIDATION_ERROR" });
+    assert.deepEqual(service.futuresPaper.state, before);
+  }
+  const blocked = service.dispatch({ type: "futuresAutoStart", environment: "paper-futures" });
+  assert.equal(blocked.running, false);
+  assert.equal(blocked.halt, "drawdown");
+  const resumed = service.dispatch(command);
+  assert.equal(resumed.running, true);
+  assert.equal(resumed.halt, null);
+  assert.equal(service.autoPaper.running, false);
+  assert.equal(service.snapshot("live").capabilities.canTrade, false);
+});
+
 test("both running books rotate through liquid pairs and a rate limit preserves the pending batch", async t => {
   const temp = path.resolve(os.tmpdir());
   const root = fs.mkdtempSync(path.join(temp, "poloqp-scan-rotation-"));

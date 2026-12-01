@@ -344,6 +344,7 @@
             <select id="futures-risk" aria-describedby="futures-risk-description" disabled><option value="low">Niskie</option><option value="medium">Średnie</option><option value="high">Wysokie</option></select>
             <button id="futures-start" class="primary" type="button" disabled>Uruchom automat</button>
             <button id="futures-stop" type="button" disabled>Zatrzymaj</button>
+            <button id="futures-new-risk-session" type="button" disabled hidden>Nowa sesja ryzyka</button>
           </div>
         </div>
         <div class="auto-state" role="status">
@@ -448,6 +449,7 @@
           <div class="exchange-state" role="status" aria-live="polite" data-i18n-skip>
             <p id="exchange-status" class="connection-state" data-status="loading">Oczekiwanie na stan automatu</p>
             <p id="exchange-message" class="muted hint" hidden></p>
+            <p id="exchange-read-failure" class="hint" hidden></p>
           </div>
           <div class="exchange-run-actions">
             <div class="actions">

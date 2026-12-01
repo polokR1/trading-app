@@ -6,6 +6,8 @@ Ekran pokazuje zapisany poziom ryzyka, minimalny obrót, maksymalny spread, licz
 
 Android uruchamia wspólny silnik `TradingService` i pobiera publiczne notowania, świece, dane o kontraktach i komunikaty Bybit przez HTTPS. Aplikacja zapisuje stan modeli w prywatnym katalogu SQLite. Po zamknięciu procesu lub restarcie urządzenia można ręcznie wznowić automat z zapisanym stanem. APK zawiera środowisko Node dla `arm64-v8a` i `x86_64`, w wariancie Javet z obsługą Unicode. [Javet dla Androida](https://www.caoccao.com/Javet/tutorial/basic/installation.html#dependencies-android).
 
+Po osiągnięciu limitu obsunięcia Futures Paper nowe wejścia są wstrzymane. Po zamknięciu pozycji i rozliczeniu finansowania przycisk **Nowa sesja ryzyka Futures** pozwala jawnie potwierdzić nową sesję. Bieżące saldo staje się punktem odniesienia dla obsunięcia. Historia i zrealizowany wynik pozostają zapisane.
+
 ## Budowanie lokalne
 
 Użyj JDK 17 i Android SDK z platformą API 36. Ustaw `ANDROID_HOME` lub otwórz folder `android` w Android Studio i wskaż lokalizację SDK.

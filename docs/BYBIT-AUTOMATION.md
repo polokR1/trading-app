@@ -10,7 +10,7 @@ Wybierz środowisko **Demo** lub **Live** i kliknij **Odśwież saldo** nad usta
 
 1. W Bybit Global przełącz się na **Demo Trading** i w ustawieniach API utwórz klucz HMAC do handlu. Uprawnienia to **Spot Trade** dla Spot i **Contract Trade** z dostępem **Order** oraz **Position** dla Futures. Jeden klucz handlowy danego środowiska może mieć oba zestawy uprawnień.
 2. W PoloqP wybierz **Automat Bybit → Bybit Demo**, a potem **Dodaj lub zmień API do handlu**. Wpisz klucz i sekret w oknie Windows. Wybierz rynek i zapisz wartości limitów. Dla Futures na giełdzie ustaw tryb One-Way, izolowany depozyt i dźwignię 1×. Wyłącz automatyczne dodawanie depozytu.
-3. Kliknij **Odśwież stan giełdy** i sprawdź uprawnienia. Następnie kliknij **Uruchom automat**. Skan wyświetla czas, liczbę sprawdzonych par, najlepszego kandydata oraz powód pominięcia. Przejrzyj w historii giełdy cały cykl od wejścia do wyjścia przed osobnym startem w Live.
+3. Kliknij **Odśwież stan giełdy** i sprawdź wynik odczytu. Następnie kliknij **Uruchom automat**. Skan wyświetla czas, liczbę sprawdzonych par, najlepszego kandydata oraz powód pominięcia. Przejrzyj w historii giełdy cały cykl od wejścia do wyjścia przed osobnym startem w Live.
 
 Jeśli powodem pominięcia jest **tryb Hedge**, sprawdź tryb pozycji tej pary na giełdzie. Ustawienie pojedynczej pary ma pierwszeństwo przed ustawieniem dla wszystkich par rozliczanych w USDT. Zmianę wykonujesz na koncie odpowiedniego środowiska w Bybit. [Tryby pozycji Bybit](https://bybit-exchange.github.io/docs/v5/position/position-mode)
 
@@ -24,7 +24,9 @@ Demo rozlicza zlecenia na demonstracyjnym rachunku giełdy. Paper rozlicza trans
 
 ## Start w Live
 
-Wybierz **Automat Bybit → Bybit Live → Dodaj lub zmień API do handlu**. Formularz zapisuje dane w osobnej pozycji Menedżera poświadczeń dla automatu. Zakładka **Live** poza automatem służy do podglądu rachunku i korzysta z własnego wpisu. Dla Spot automat wymaga klucza z **Spot Trade**, a dla Futures z **Contract Trade** i uprawnieniami **Order** oraz **Position**. Po zapisaniu użyj **Odśwież stan giełdy**, aby sprawdzić uprawnienia. Przy starcie aplikacja pokazuje rynek i zapisane limity. Każdy rynek wymaga osobnego potwierdzenia. Zmiana zakładki pozwala obserwować inny rynek podczas pracy uruchomionego automatu. Oddzielny subrachunek Unified pozwala utrzymać środki próby i pozycje osobno. [Uprawnienia API](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
+Wybierz **Automat Bybit → Bybit Live → Dodaj lub zmień API do handlu**. Formularz zapisuje dane w osobnej pozycji Menedżera poświadczeń dla automatu. Zakładka **Live** poza automatem służy do podglądu rachunku i korzysta z własnego wpisu. Dla Spot automat wymaga klucza z **Spot Trade**, a dla Futures z **Contract Trade** i uprawnieniami **Order** oraz **Position**. Przy starcie aplikacja pokazuje rynek i zapisane limity. Każdy rynek wymaga osobnego potwierdzenia. Zmiana zakładki pozwala obserwować inny rynek podczas pracy uruchomionego automatu. Oddzielny subrachunek Unified pozwala utrzymać środki próby i pozycje osobno. [Uprawnienia API](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
+
+Jeśli automat jest zatrzymany i nie rozlicza pozycji ani zlecenia, **Odśwież stan giełdy** sprawdza uprawnienia, stan rachunku, parametry instrumentu i notowanie na parze kontrolnej BTCUSDT. Ten odczyt można wykonać bez uruchamiania automatu. Futures pobiera saldo USDT używane jako depozyt, a Spot sprawdza także stan kupowanego aktywa. Panel wskazuje etap nieudanego odczytu i kod Bybit, gdy API go zwróci. Wynik dla BTCUSDT dotyczy tej pary. Bybit może mieć inne ustawienia trybu pozycji na innych kontraktach. [Portfel Bybit](https://bybit-exchange.github.io/docs/v5/account/wallet-balance) · [Tryby pozycji](https://bybit-exchange.github.io/docs/v5/position/position-mode)
 
 ## Znaczenie ustawień
 

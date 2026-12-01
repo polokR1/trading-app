@@ -35,8 +35,8 @@ function fixture() {
     async emit(name) { return this.handlers[name]?.({ preventDefault() {} }); }
   }
   const $ = id => { if (!items.has(id)) items.set(id, new Element(id)); return items.get(id); };
-  const bridge = Object.fromEntries(["Snapshot", "Configure", "Start", "Stop"].map(name => ["futuresAuto" + name, async (...args) => {
-    calls.push({ name, args }); return { ok: true, snapshot: snapshot({ revision: 2, running: name === "Start", risk: args[0] ?? "low" }) };
+  const bridge = Object.fromEntries(["Snapshot", "Configure", "Start", "Stop", "NewRiskSession"].map(name => ["futuresAuto" + name, async (...args) => {
+    calls.push({ name, args }); return { ok: true, snapshot: snapshot({ revision: 2, running: ["Start", "NewRiskSession"].includes(name), risk: name === "Configure" ? args[0] : "low" }) };
   }]));
   const window = { poloqp: bridge, poloqpI18n: { text: v => i18n.text(v), get locale() { return i18n.locale; }, apply() {} },
     addEventListener(name, fn) { handlers[name] = fn; }, dispatchEvent(event) { events.push(event); } };
@@ -84,6 +84,37 @@ test("Futures start, stop and risk changes call only their narrow bridge methods
   assert.equal(f.events.length, 3);
   assert.equal(f.events[0].type, "poloqp-futures-snapshot");
   assert.equal(f.events[0].detail.environment, "paper-futures");
+});
+
+test("a halted Futures book requires its separate reset action and a positive confirmation", async () => {
+  const f = fixture();
+  let confirmations = 0;
+  f.window.confirm = () => { confirmations++; return false; };
+  f.update(snapshot({ status: "halted", halt: "drawdown", canStartNewRiskSession: true }));
+  assert.equal(f.$("futures-start").disabled, true);
+  assert.equal(f.$("futures-new-risk-session").hidden, false);
+  assert.equal(f.$("futures-new-risk-session").disabled, false);
+  await f.$("futures-start").emit("click");
+  assert.equal(f.calls.length, 0);
+  await f.$("futures-new-risk-session").emit("click");
+  assert.equal(confirmations, 1);
+  assert.equal(f.calls.length, 0);
+  f.window.confirm = () => true;
+  await f.$("futures-new-risk-session").emit("click");
+  assert.deepEqual(f.calls.map(call => call.name), ["NewRiskSession"]);
+  assert.deepEqual(Array.from(f.calls[0].args), [true]);
+  assert.equal(f.$("futures-new-risk-session").hidden, true);
+});
+
+test("incomplete halted Futures reconciliation allows Start but never the new-risk reset", async () => {
+  const f = fixture();
+  f.window.confirm = () => { throw Error("must not offer an unavailable reset"); };
+  f.update(snapshot({ status: "halted", halt: "drawdown", canStartNewRiskSession: false,
+    fundingComplete: false, trades: [{ fundingCheckedAt: NOW - 1, closedAt: NOW }] }));
+  assert.equal(f.$("futures-start").disabled, false);
+  assert.equal(f.$("futures-new-risk-session").disabled, true);
+  await f.$("futures-new-risk-session").emit("click");
+  assert.equal(f.calls.length, 0);
 });
 
 test("busy Futures actions reject duplicate clicks and preserve inactive environment isolation", async () => {

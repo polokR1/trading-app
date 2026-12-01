@@ -25,6 +25,7 @@ const commands = Object.freeze({
   futuresAutoConfigure: risk => ({ type: "futuresAutoConfigure", environment: "paper-futures", risk }),
   futuresAutoStart: () => ({ type: "futuresAutoStart", environment: "paper-futures" }),
   futuresAutoStop: () => ({ type: "futuresAutoStop", environment: "paper-futures" }),
+  futuresAutoNewRiskSession: confirmed => ({ type: "futuresAutoNewRiskSession", environment: "paper-futures", confirmed }),
   diagnosticsStatus: () => ({ type: "diagnosticsStatus" }),
   appSettings: () => ({ type: "appSettings" }),
   saveAppSettings: patch => ({ type: "saveAppSettings", patch }),

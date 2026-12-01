@@ -604,6 +604,53 @@ test("After restart, Refresh then Stop leaves an outstanding position unarmed", 
   assert.equal(reopened.snapshot().position.qty, 4);
 });
 
+test("Futures refresh checks BTCUSDT using reads, reports Hedge and never submits an order", async t => {
+  const f = setup(t, { market: "futures" });
+  const seen = [];
+  for (const [method, symbolIndex] of [["tradingInstrument", 1], ["tradingAccount", 3], ["tradingQuote", 1]]) {
+    const original = f.bybit[method];
+    f.bybit[method] = async (...args) => {
+      const symbol = args[symbolIndex];
+      seen.push([method, symbol]);
+      const result = await original(...args);
+      if (method === "tradingQuote") return { ...result, symbol };
+      if (method === "tradingAccount") return { ...result, positionMode: "hedge", position: null };
+      return result;
+    };
+  }
+  f.book.refresh();
+  const status = await f.step();
+  assert.deepEqual(seen, [["tradingInstrument", "BTCUSDT"], ["tradingAccount", "BTCUSDT"], ["tradingQuote", "BTCUSDT"]]);
+  assert.equal(status.reasonCode, "futures-hedge-mode");
+  assert.equal(status.running, false);
+  assert.equal(status.pending, null);
+  assert.equal(f.sent.length, 0);
+});
+
+test("Refresh shows the bounded read failure until a complete read succeeds", async t => {
+  const f = setup(t);
+  const readAccount = f.bybit.tradingAccount;
+  const readQuote = f.bybit.tradingQuote;
+  const events = [];
+  f.book.log = (type, details) => events.push({ type, details });
+  f.bybit.tradingQuote = async (market, symbol) => ({ ...await readQuote(market, symbol), symbol });
+  f.bybit.tradingAccount = async () => {
+    throw Object.assign(new Error("private message"), { code: "BYBIT_UNAVAILABLE", readStage: "wallet", exchangeCode: 10001 });
+  };
+  f.book.refresh();
+  const failed = await f.step();
+  assert.deepEqual(failed.lastReadFailure, { code: "BYBIT_UNAVAILABLE", readStage: "wallet", exchangeCode: 10001 });
+  assert.deepEqual(events.at(-1), { type: "operation-error", details: { environment: "live-trading", market: "spot",
+    operation: "tick", errorCode: "BYBIT_UNAVAILABLE", readStage: "wallet", exchangeCode: 10001 } });
+  f.bybit.tradingAccount = readAccount;
+  f.book.refresh();
+  const succeeded = await f.step();
+  assert.equal(succeeded.status, "stopped");
+  assert.equal(succeeded.reasonCode, "entry-read-ready");
+  assert.equal(succeeded.lastReadFailure, null);
+  assert.equal(f.sent.length, 0);
+});
+
 test("Stop while reconciling an entry after restart does not arm its eventual fill", async t => {
   const f = setup(t, { environment: "demo-trading" });
   f.book.configure({ ...config, slippageBps: 0, maxHoldMinutes: 90 });

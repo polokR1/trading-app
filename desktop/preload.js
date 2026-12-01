@@ -22,6 +22,7 @@ if (process.isMainFrame) {
     futuresAutoConfigure: risk => invoke("futuresAutoConfigure", risk),
     futuresAutoStart: () => invoke("futuresAutoStart"),
     futuresAutoStop: () => invoke("futuresAutoStop"),
+    futuresAutoNewRiskSession: confirmed => invoke("futuresAutoNewRiskSession", confirmed),
     diagnosticsStatus: () => invoke("diagnosticsStatus"),
     openDiagnosticLogs: () => invoke("openDiagnosticLogs"),
     appSettings: () => invoke("appSettings"),

@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { version } = require("../package.json");
+const { TRADING_READ_STAGES } = require("./bybit");
 
 const MiB = 1024 * 1024;
 const MAX_LINE_BYTES = 32 * 1024;
@@ -46,11 +47,11 @@ const ERRORS = new Set(["UNEXPECTED_ERROR", "BYBIT_RATE_LIMITED", "BYBIT_INVALID
   "LIVE_AUTH", "LIVE_KEY_ENVIRONMENT", "LIVE_READ_ONLY_REQUIRED", "LIVE_CREDENTIALS_MISSING",
   "LIVE_CREDENTIALS_INVALID", "LIVE_CREDENTIALS_UNAVAILABLE", "WORKER_ERROR", "WORKER_EXIT", "WORKER_TIMEOUT",
   "FUTURES_DATA_STALE", "FUTURES_QUOTE_INVALID", "FUTURES_FUNDING_UNAVAILABLE", "FUTURES_FUNDING_INCOMPLETE",
-  "FUTURES_FUNDING_GAP", "FUTURES_REQUEST_TIMEOUT"]);
+  "FUTURES_FUNDING_GAP", "FUTURES_REQUEST_TIMEOUT", "BYBIT_TRADE_PERMISSION_REQUIRED"]);
 const OPERATIONS = new Set(["autoStart", "autoStop", "autoConfigure", "autoFuturesStart", "autoFuturesStop",
   "autoFuturesConfigure", "start", "stop", "reset", "configure", "emergencyStop", "updateAppSettings",
   "updateSettings", "restart", "shutdown", "quote", "scan", "commit", "funding", "initialize", "tick",
-  "futuresAutoStart", "futuresAutoStop", "futuresAutoConfigure", "run", "open", "close", "step", "kill", "arm",
+  "futuresAutoStart", "futuresAutoStop", "futuresAutoConfigure", "futuresAutoNewRiskSession", "run", "open", "close", "step", "kill", "arm",
   "saveAppSettings", "manageConnection", "demoOrderConnection", "demoPlaceOrder", "demoCancelOrder", "demoResolveUnknown",
   "refreshAccount", "refreshDemo", "demoRefreshOrders", "saveModelSettings", "exchangeConfigure", "exchangeStart", "exchangeStop",
   "exchangeRefresh", "exchangeRiskAdvice", "exchangeClose", "exchangeConnection", "exchangeSettle"]);
@@ -59,7 +60,8 @@ const ENUMS = {
   market: new Set(["spot", "futures"]), risk: new Set(["low", "medium", "high"]), side: new Set(["long", "short"]),
   status: new Set(["stopped", "waiting", "running", "protecting", "halted", "daily-goal", "day-limit", "checking", "starting", "ready", "error", "idle"]),
   previousStatus: new Set(["stopped", "waiting", "running", "halted", "daily-goal", "starting", "ready", "error", "idle"]),
-  action: new Set(["pause", "observe"]), operation: OPERATIONS, reasonCode: REASONS, errorCode: ERRORS
+  action: new Set(["pause", "observe"]), operation: OPERATIONS, reasonCode: REASONS, errorCode: ERRORS,
+  readStage: new Set(TRADING_READ_STAGES)
 };
 const TIMESTAMPS = new Set(["time", "lastQuoteAt", "lastScanAt", "startedAt", "endsAt", "reachedAt", "openedAt", "closedAt", "bar", "newsTime"]);
 const COUNTS = new Set(["total", "filtered", "analyzed", "eligible", "positions", "trades", "count", "validationTrades",
@@ -72,6 +74,7 @@ const plain = value => value !== null && typeof value === "object"
   && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 const boundedNumber = value => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 1e14;
 const timestamp = value => Number.isSafeInteger(value) && value >= 0 && value <= 4_102_444_800_000;
+const exchangeCode = value => Number.isSafeInteger(value) && value !== 0 && Math.abs(value) <= 2_147_483_647;
 
 function diagnosticReason(value) {
   return typeof value === "string" && Object.hasOwn(REASON_TEXT, value) ? REASON_TEXT[value]
@@ -81,12 +84,18 @@ function diagnosticErrorCode(value) {
   const code = typeof value === "string" ? value : value?.code;
   return ERRORS.has(code) ? code : "UNEXPECTED_ERROR";
 }
+function diagnosticReadFailure(error) {
+  if (!ENUMS.readStage.has(error?.readStage)) return null;
+  return { readStage: error.readStage, code: diagnosticErrorCode(error),
+    exchangeCode: exchangeCode(error.exchangeCode) ? error.exchangeCode : null };
+}
 
 // No arbitrary strings, recursively copied objects, raw errors or numeric string coercion.
 function sanitize(value, nested = false) {
   if (!plain(value)) return {};
   const out = {};
   for (const [key, allowed] of Object.entries(ENUMS)) if (allowed.has(value[key])) out[key] = value[key];
+  if (out.readStage && exchangeCode(value.exchangeCode)) out.exchangeCode = value.exchangeCode;
   if (!out.reasonCode && Object.hasOwn(REASON_TEXT, value.reason)) out.reasonCode = REASON_TEXT[value.reason];
   if (typeof value.symbol === "string" && /^[A-Z0-9]{1,32}USDT(?:-\d{2}[A-Z]{3}\d{2})?$/.test(value.symbol)) out.symbol = value.symbol;
   for (const key of TIMESTAMPS) if (timestamp(value[key])) out[key] = value[key];
@@ -207,4 +216,4 @@ class DiagnosticLog {
   }
 }
 
-module.exports = { DiagnosticLog, diagnosticReason, diagnosticErrorCode };
+module.exports = { DiagnosticLog, diagnosticReason, diagnosticErrorCode, diagnosticReadFailure };
