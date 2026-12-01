@@ -59,6 +59,24 @@
             android:textSize="16sp" />
 
         <TextView
+            android:id="@+id/spot_settings_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/settings_loading"
+            android:textColor="#C5D2D7"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/spot_settings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/settings_spot"
+            android:textAllCaps="false" />
+
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
@@ -86,6 +104,24 @@
             android:textAllCaps="false"
             android:textColor="#F2F6F7"
             android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/futures_settings_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/settings_loading"
+            android:textColor="#C5D2D7"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/futures_settings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/settings_futures"
+            android:textAllCaps="false" />
 
         <TextView
             android:id="@+id/engine_status"

@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.content.res.AssetManager;
@@ -28,8 +29,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 public final class PaperService extends Service {
     static final String START = "com.poloqp.tradingai.paper.START";
@@ -49,14 +53,24 @@ public final class PaperService extends Service {
     private static final long LOG_INTERVAL_MS = 5_000;
 
     private static final ExecutorService ENGINE = Executors.newSingleThreadExecutor();
+    private static final ConcurrentLinkedQueue<SettingsRequest> SETTINGS = new ConcurrentLinkedQueue<>();
+    private static final AtomicBoolean SETTINGS_DRAIN_SCHEDULED = new AtomicBoolean();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile State state = new State(Phase.IDLE, 0, null);
-    private final Handler main = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
     private Session session;
 
     enum Phase { IDLE, STARTING, RUNNING, STOPPING, FAILED }
     record State(Phase phase, int requestedMarkets, Report report) {}
     record Report(Market spot, Market futures) {
+        Market market(int id) {
+            return switch (id) {
+                case SPOT -> spot;
+                case FUTURES -> futures;
+                default -> throw new IllegalArgumentException("Invalid Paper market");
+            };
+        }
+
         static Report read(JSONObject json) throws JSONException {
             return new Report(Market.read(json.getJSONObject("spot")),
                 Market.read(json.getJSONObject("futures")));
@@ -64,13 +78,27 @@ public final class PaperService extends Service {
     }
 
     record Market(boolean running, String message, long time, int positions, int trades,
-                  double cash, double equity, double realized) {
+                  double cash, double equity, double realized, String risk, ModelSettings settings) {
         static Market read(JSONObject json) throws JSONException {
             return new Market(json.getBoolean("running"), json.getString("message"),
                 json.optLong("time", 0), json.getInt("positions"), json.getInt("trades"),
-                json.getDouble("cash"), json.optDouble("equity"), json.getDouble("realized"));
+                json.getDouble("cash"), json.optDouble("equity"), json.getDouble("realized"),
+                json.getString("risk"), ModelSettings.read(json.getJSONObject("settings")));
         }
     }
+
+    record ModelSettings(double minTurnover, double maxSpreadPct, int analysisSize,
+                         int maxHoldMinutes, double dailyProfitTargetPct, String dailyGoalAction) {
+        static ModelSettings read(JSONObject json) throws JSONException {
+            return new ModelSettings(json.getDouble("minTurnover"), json.getDouble("maxSpreadPct"),
+                json.getInt("analysisSize"), json.getInt("maxHoldMinutes"),
+                json.optDouble("dailyProfitTargetPct"), json.optString("dailyGoalAction"));
+        }
+    }
+
+    private record SettingsRequest(String market, String risk, String settings, Consumer<String> done) {}
+    private record SettingsResult(Report report, String error) {}
+    private interface RuntimeTask<T> { T run(NodeRuntime runtime) throws Exception; }
 
     private static final class Session {
         volatile int requestedMarkets;
@@ -79,6 +107,92 @@ public final class PaperService extends Service {
     }
 
     static State state() { return state; }
+
+    static void readSettings(Context context, Consumer<String> done) {
+        queueSettings(context, new SettingsRequest("", "", "", done));
+    }
+
+    static void saveRisk(Context context, int market, String risk, Consumer<String> done) {
+        queueSettings(context, new SettingsRequest(marketName(market), risk, "", done));
+    }
+
+    static void saveSettings(Context context, int market, JSONObject settings, Consumer<String> done) {
+        queueSettings(context, new SettingsRequest(marketName(market), "", settings.toString(), done));
+    }
+
+    private static String marketName(int market) {
+        return switch (market) {
+            case SPOT -> "spot";
+            case FUTURES -> "futures";
+            default -> throw new IllegalArgumentException("Invalid Paper market");
+        };
+    }
+
+    private static void queueSettings(Context context, SettingsRequest request) {
+        SETTINGS.add(request);
+        scheduleSettingsDrain(context.getApplicationContext());
+    }
+
+    private static void scheduleSettingsDrain(Context app) {
+        if (!SETTINGS_DRAIN_SCHEDULED.compareAndSet(false, true)) return;
+        ENGINE.execute(() -> {
+            try {
+                // The running session consumes requests directly. This handles the idle queue and the end of a session.
+                SettingsRequest request;
+                while ((request = SETTINGS.poll()) != null) applyIdleSettings(app, request);
+            } finally {
+                SETTINGS_DRAIN_SCHEDULED.set(false);
+                // Catch requests queued just after the final poll while this drain was still marked scheduled.
+                if (!SETTINGS.isEmpty()) scheduleSettingsDrain(app);
+            }
+        });
+    }
+
+    private static void applyIdleSettings(Context app, SettingsRequest request) {
+        try {
+            completeSettings(request, withRuntime(app, false, runtime -> applySettings(app, runtime, request)));
+        } catch (Exception | LinkageError error) {
+            Log.e(TAG, "Cannot open Paper settings", error);
+            completeSettings(request, new SettingsResult(null, app.getString(R.string.settings_failed)));
+        }
+    }
+
+    private static SettingsResult applySettings(Context context, NodeRuntime runtime, SettingsRequest request) {
+        try {
+            var globals = runtime.getGlobalObject();
+            globals.set("settingsMarket", request.market());
+            globals.set("settingsRisk", request.risk());
+            globals.set("settingsJson", request.settings());
+            String result = runtime.getExecutor("""
+                (() => {
+                    try {
+                        if (settingsRisk) paperRuntime.saveRisk(settingsMarket, settingsRisk);
+                        if (settingsJson) paperRuntime.saveSettings(settingsMarket, JSON.parse(settingsJson));
+                    } catch (error) {
+                        if (error?.code === 'VALIDATION_ERROR' || error?.code === 'STORAGE_ERROR')
+                            return JSON.stringify({ error: error.message });
+                        throw error;
+                    }
+                    return JSON.stringify({ report: paperRuntime.snapshot() });
+                })()
+                """).executeString();
+            var resultJson = new JSONObject(result);
+            if (resultJson.has("error")) {
+                return new SettingsResult(null, resultJson.getString("error"));
+            }
+            return new SettingsResult(Report.read(resultJson.getJSONObject("report")), null);
+        } catch (Exception | LinkageError error) {
+            Log.e(TAG, "Cannot read or save Paper settings", error);
+            return new SettingsResult(null, context.getString(R.string.settings_failed));
+        }
+    }
+
+    private static void completeSettings(SettingsRequest request, SettingsResult result) {
+        MAIN.post(() -> {
+            if (result.report() != null) state = new State(state.phase(), state.requestedMarkets(), result.report());
+            request.done().accept(result.error());
+        });
+    }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -134,20 +248,25 @@ public final class PaperService extends Service {
     private void run(Session active) {
         boolean failed = false;
         try {
-            if (active.requestedMarkets != 0) runEngine(active);
+            if (active.requestedMarkets != 0) {
+                withRuntime(this, true, runtime -> {
+                    Log.i(TAG, "Engine started with Node " + runtime.getExecutor("process.version").executeString());
+                    pump(runtime, active);
+                    return null;
+                });
+            }
         } catch (Exception | LinkageError error) {
             Log.e(TAG, "Paper engine failed", error);
             failed = true;
         }
         boolean hadError = failed;
-        main.post(() -> finish(active, hadError));
+        MAIN.post(() -> finish(active, hadError));
     }
 
-    private void runEngine(Session active) throws Exception {
-        File code = new File(getCodeCacheDir(), "paper-engine");
-        copyAssets(getAssets(), "engine", code);
-        if (active.requestedMarkets == 0) return;
-        File data = new File(getNoBackupFilesDir(), "trading-paper");
+    private static <T> T withRuntime(Context context, boolean drain, RuntimeTask<T> task) throws Exception {
+        File code = new File(context.getCodeCacheDir(), "paper-engine");
+        copyAssets(context.getAssets(), "engine", code);
+        File data = new File(context.getNoBackupFilesDir(), "trading-paper");
 
         try (NodeRuntime runtime = V8Host.getNodeI18nInstance().createV8Runtime()) {
             try {
@@ -161,18 +280,19 @@ public final class PaperService extends Service {
                     globalThis.paperRuntime = require('node:module').createRequire(engineEntry)(engineEntry)
                         .createPaperRuntime(paperData);
                     """).executeVoid();
-                Log.i(TAG, "Engine started with Node " + runtime.getExecutor("process.version").executeString());
-                pump(runtime, active);
+                return task.run(runtime);
             } finally {
                 try {
                     runtime.getExecutor("globalThis.paperRuntime?.close()").executeVoid();
                 } finally {
                     // Finish the abort callbacks after the backend has cancelled its outstanding requests.
-                    long end = SystemClock.elapsedRealtime() + 300;
-                    do {
-                        runtime.await(V8AwaitMode.RunNoWait);
-                        SystemClock.sleep(30);
-                    } while (SystemClock.elapsedRealtime() < end);
+                    if (drain) {
+                        long end = SystemClock.elapsedRealtime() + 300;
+                        do {
+                            runtime.await(V8AwaitMode.RunNoWait);
+                            SystemClock.sleep(30);
+                        } while (SystemClock.elapsedRealtime() < end);
+                    }
                 }
             }
         }
@@ -206,13 +326,15 @@ public final class PaperService extends Service {
             if (now >= nextStatus) {
                 String json = runtime.getExecutor("JSON.stringify(paperRuntime.snapshot())").executeString();
                 Report report = Report.read(new JSONObject(json));
-                main.post(() -> showRunning(active, requested, report));
+                MAIN.post(() -> showRunning(active, requested, report));
                 nextStatus = now + STATUS_INTERVAL_MS;
                 if (now >= nextLog) {
                     Log.i(TAG, "Paper status " + json);
                     nextLog = now + LOG_INTERVAL_MS;
                 }
             }
+            SettingsRequest request = SETTINGS.poll();
+            if (request != null) completeSettings(request, applySettings(this, runtime, request));
             SystemClock.sleep(NODE_POLL_MS);
         }
     }

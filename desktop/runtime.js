@@ -1,7 +1,7 @@
 "use strict";
 
 const path = require("node:path");
-const { BrowserWindow, ipcMain, Menu, Tray, nativeImage, session, utilityProcess, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, Tray, session, utilityProcess, shell } = require("electron");
 const fs = require("node:fs");
 const { DiagnosticLog } = require("../backend/diagnostic-log");
 const { ServiceClient } = require("./service-client");
@@ -52,19 +52,9 @@ const commands = Object.freeze({
 });
 const denied = () => ({ ok: false, error: { code: "ACCESS_DENIED", message: "Niedozwolone źródło żądania." } });
 
-function trayIcon() {
-  const size = 32;
-  const bitmap = Buffer.alloc(size * size * 4);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const at = (y * size + x) * 4;
-    const graph = x >= 5 && x <= 26 && Math.abs(y - (25 - Math.floor(x * 0.6) + Math.floor(x / 7) % 2 * 3)) < 2;
-    bitmap[at] = graph ? 187 : 29;
-    bitmap[at + 1] = graph ? 235 : 20;
-    bitmap[at + 2] = graph ? 117 : 14;
-    bitmap[at + 3] = 255;
-  }
-  return nativeImage.createFromBitmap(bitmap, { width: size, height: size });
-}
+const iconPath = process.platform === "win32"
+  ? path.join(app.isPackaged ? process.resourcesPath : path.join(__dirname, "..", "build"), "icon.ico")
+  : path.join(__dirname, "app-icon.png");
 
 class DesktopRuntime {
   constructor(dataDirectory) {
@@ -113,7 +103,7 @@ class DesktopRuntime {
   createWindow() {
     if (this.quitting) throw new Error("Aplikacja jest zamykana.");
     if (this.window && !this.window.isDestroyed()) return this.window;
-    const window = this.window = new BrowserWindow(windowOptions(this.session));
+    const window = this.window = new BrowserWindow({ ...windowOptions(this.session), icon: iconPath });
     window.setMenu(null);
     restrictWindow(window);
     window.on("close", event => {
@@ -144,7 +134,7 @@ class DesktopRuntime {
 
   createTray(onQuit) {
     if (this.tray) return this.tray;
-    this.tray = new Tray(trayIcon());
+    this.tray = new Tray(iconPath);
     this.tray.setToolTip("PoloqP · " + this.client.status.message);
     this.tray.setContextMenu(Menu.buildFromTemplate([
       { label: "Otwórz PoloqP", click: () => this.openWindow() },

@@ -2,6 +2,8 @@
 
 Wersja testowa uruchamia automaty papierowe Spot i Futures na urządzeniu. Każdy rynek można włączyć i zatrzymać oddzielnie. Powiadomienie zawiera przycisk zatrzymujący oba automaty. Po uruchomieniu silnika ekran pokazuje ostatnie notowanie, symulowany kapitał, dostępne saldo, zrealizowany wynik oraz liczbę pozycji i transakcji.
 
+Ekran pokazuje zapisany poziom ryzyka, minimalny obrót, maksymalny spread, liczbę par do analizy oraz limit czasu nowych pozycji dla każdego rynku. Spot ma też opcjonalny cel zysku w ciągu 24 godzin. Aby zmienić ustawienia, wystarczy zatrzymać wybrany automat. Poziom ryzyka i parametry mają osobne przyciski zapisu. Obie zmiany są zapisywane lokalnie przez wspólny silnik.
+
 Android uruchamia wspólny silnik `TradingService` i pobiera publiczne notowania, świece, dane o kontraktach i komunikaty Bybit przez HTTPS. Aplikacja zapisuje stan modeli w prywatnym katalogu SQLite. Po zamknięciu procesu lub restarcie urządzenia można ręcznie wznowić automat z zapisanym stanem. APK zawiera środowisko Node dla `arm64-v8a` i `x86_64`, w wariancie Javet z obsługą Unicode. [Javet dla Androida](https://www.caoccao.com/Javet/tutorial/basic/installation.html#dependencies-android).
 
 ## Budowanie lokalne

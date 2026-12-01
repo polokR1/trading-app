@@ -15,6 +15,10 @@ const MARKET_METHODS = [
   "spotTickers", "spotInstruments", "spotCandles", "spotNews",
   "linearTickers", "linearInstruments", "linearCandles", "linearFundingHistory"
 ];
+const PAPER_MARKETS = Object.freeze({
+  spot: { environment: "paper-auto", prefix: "auto" },
+  futures: { environment: "paper-futures", prefix: "futuresAuto" }
+});
 
 function blocked() {
   return Object.assign(new Error("Android obsługuje tylko publiczne dane dla handlu papierowego."),
@@ -39,7 +43,7 @@ function publicMarketFetch(fetch) {
   };
 }
 
-function marketStatus(snapshot) {
+function marketStatus(snapshot, settings) {
   return {
     running: snapshot.running,
     status: snapshot.status,
@@ -52,7 +56,9 @@ function marketStatus(snapshot) {
     cash: snapshot.cash,
     equity: snapshot.equity,
     realized: snapshot.realized,
-    revision: snapshot.revision
+    revision: snapshot.revision,
+    risk: snapshot.risk,
+    settings
   };
 }
 
@@ -68,8 +74,18 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     readAccountCredentials: refuseCredentials,
     manageCredentials: refuseCredentials
   });
-  const spot = type => service.dispatch({ environment: "paper-auto", type: "auto" + type });
-  const futures = type => service.dispatch({ environment: "paper-futures", type: "futuresAuto" + type });
+  const paperMarket = market => {
+    if (typeof market !== "string" || !Object.hasOwn(PAPER_MARKETS, market)) throw blocked();
+    return PAPER_MARKETS[market];
+  };
+  const command = (market, type, fields) => {
+    const { environment, prefix } = paperMarket(market);
+    return service.dispatch({ environment, type: prefix + type, ...fields });
+  };
+  const modelSettings = market => {
+    const { environment } = paperMarket(market);
+    return service.dispatch({ type: "modelSettings", environment, market }).settings;
+  };
   let ticks = 0;
   const tick = () => {
     service.tick();
@@ -78,13 +94,24 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
 
   return {
     setMarkets(runSpot, runFutures) {
-      if (runSpot !== spot("Snapshot").running) spot(runSpot ? "Start" : "Stop");
-      if (runFutures !== futures("Snapshot").running) futures(runFutures ? "Start" : "Stop");
+      if (runSpot !== command("spot", "Snapshot").running) command("spot", runSpot ? "Start" : "Stop");
+      if (runFutures !== command("futures", "Snapshot").running) command("futures", runFutures ? "Start" : "Stop");
       tick();
     },
     tick,
+    saveRisk(market, risk) {
+      command(market, "Configure", { risk });
+    },
+    saveSettings(market, settings) {
+      const { environment } = paperMarket(market);
+      service.dispatch({ type: "saveModelSettings", environment, market, settings });
+    },
     snapshot() {
-      return { ticks, spot: marketStatus(spot("Snapshot")), futures: marketStatus(futures("Snapshot")) };
+      return {
+        ticks,
+        spot: marketStatus(command("spot", "Snapshot"), modelSettings("spot")),
+        futures: marketStatus(command("futures", "Snapshot"), modelSettings("futures"))
+      };
     },
     close() { service.close(); }
   };

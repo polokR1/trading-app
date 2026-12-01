@@ -2,7 +2,7 @@
   "name": "poloqp-trading-ai",
   "productName": "PoloqP Trading AI",
   "author": "PoloqP",
-  "version": "0.10.5",
+  "version": "0.10.6",
   "private": true,
   "description": "PoloqP Trading AI for Windows",
   "main": "desktop/main.js",
@@ -35,10 +35,14 @@
     ],
     "publish": null,
     "win": {
+      "icon": "build/icon.ico",
+      "extraResources": [{ "from": "build/icon.ico", "to": "icon.ico" }],
       "signExecutable": false
     },
     "nsis": {
       "artifactName": "PoloqP-Trading-AI-Setup-${arch}-${version}.${ext}",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
       "oneClick": true,
       "perMachine": false,
       "packElevateHelper": false,

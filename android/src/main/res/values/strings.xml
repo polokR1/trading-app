@@ -21,4 +21,39 @@
     <string name="notification_channel">Automat papierowy</string>
     <string name="notification_title">PoloqP · Handel papierowy</string>
     <string name="notifications_disabled">Powiadomienia aplikacji są wyłączone w Androidzie.</string>
+    <string name="settings_loading">Odczytywanie ustawień…</string>
+    <string name="settings_failed">Nie udało się odczytać lub zapisać ustawień Paper. Spróbuj ponownie.</string>
+    <string name="settings_spot">Ustawienia Spot</string>
+    <string name="settings_futures">Ustawienia Futures</string>
+    <string name="settings_pause_spot">Zatrzymaj Spot, aby zmienić ustawienia</string>
+    <string name="settings_pause_futures">Zatrzymaj Futures, aby zmienić ustawienia</string>
+    <string name="settings_summary">Ryzyko %1$s · Skan %2$d par · Limit %3$d min\nSpread do %4$s%% · Obrót od %5$s USDT</string>
+    <string name="settings_daily_summary">Cel 24 h %1$s%% · %2$s</string>
+    <string name="settings_daily_off">Cel 24 h wyłączony</string>
+    <string name="settings_daily_observe_short">Obserwuj</string>
+    <string name="settings_daily_pause_short">Wstrzymaj handel</string>
+    <string name="settings_risk">Poziom ryzyka</string>
+    <string name="settings_risk_button">Poziom ryzyka · %1$s</string>
+    <string name="settings_risk_low">Niski</string>
+    <string name="settings_risk_medium">Średni</string>
+    <string name="settings_risk_high">Wysoki</string>
+    <string name="settings_turnover">Minimalny obrót 24 h (USDT)</string>
+    <string name="settings_turnover_range">100 000–10 000 000 000</string>
+    <string name="settings_spread" formatted="false">Maksymalny spread (%)</string>
+    <string name="settings_spread_range">0,01–1</string>
+    <string name="settings_scan">Liczba par do analizy</string>
+    <string name="settings_scan_range">1–24, liczba całkowita</string>
+    <string name="settings_hold">Limit czasu nowych pozycji (min)</string>
+    <string name="settings_hold_range">60–240, co 15 min</string>
+    <string name="settings_daily" formatted="false">Cel zysku w ciągu 24 h (%)</string>
+    <string name="settings_daily_range">0 wyłącza cel · 0,1–100</string>
+    <string name="settings_daily_action">Po osiągnięciu celu</string>
+    <string name="settings_daily_pause">Zamknij i wstrzymaj handel</string>
+    <string name="settings_daily_observe">Obserwuj cel i handluj dalej</string>
+    <string name="settings_save">Zapisz parametry</string>
+    <string name="settings_save_risk">Zapisz ryzyko</string>
+    <string name="settings_close">Zamknij</string>
+    <string name="settings_saved">Zapisano parametry automatu.</string>
+    <string name="settings_risk_saved">Zapisano poziom ryzyka.</string>
+    <string name="settings_invalid_number">Wpisz poprawną liczbę.</string>
 </resources>
