@@ -6,6 +6,7 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 const { createPaperRuntime, publicMarketFetch } = require("../src/main/js/android-paper.cjs");
+const backend = join(__dirname, "../../backend");
 
 test("the Android feed accepts public Bybit GET endpoints and refuses private or mutating requests", async () => {
   const requests = [];
@@ -39,7 +40,6 @@ test("the Android bridge runs the existing Paper models and reopens their SQLite
     requests.push(new URL(input).searchParams.get("category"));
     throw new Error("offline");
   };
-  const backend = join(__dirname, "../../backend");
   let paper;
   try {
     paper = createPaperRuntime(root, { fetch: offline, backend });
@@ -75,6 +75,100 @@ test("the Android bridge runs the existing Paper models and reopens their SQLite
     assert.equal(paper.snapshot().futures.revision, snapshot.futures.revision);
   } finally {
     paper?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the Android bridge persists independent Paper settings and risk without starting a market", () => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-settings-"));
+  const requests = [];
+  const offline = async input => {
+    requests.push(input);
+    throw new Error("offline");
+  };
+  let paper;
+  try {
+    paper = createPaperRuntime(root, { fetch: offline, backend });
+    const initial = paper.snapshot();
+    assert.deepEqual(initial.spot.settings, {
+      minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, maxHoldMinutes: 60,
+      dailyProfitTargetPct: 0, dailyGoalAction: "pause"
+    });
+    assert.deepEqual(initial.futures.settings, {
+      minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, maxHoldMinutes: 60
+    });
+    const spot = {
+      minTurnover: 2_500_000, maxSpreadPct: 0.15, analysisSize: 12, maxHoldMinutes: 75,
+      dailyProfitTargetPct: 1.25, dailyGoalAction: "observe"
+    };
+    const futures = { minTurnover: 5_000_000, maxSpreadPct: 0.08, analysisSize: 6, maxHoldMinutes: 150 };
+    paper.saveSettings("spot", spot);
+    paper.saveRisk("spot", "medium");
+    assert.deepEqual(paper.snapshot().futures, initial.futures);
+    paper.saveSettings("futures", futures);
+    paper.saveRisk("futures", "high");
+    assert.equal(paper.snapshot().ticks, 0);
+    assert.deepEqual(requests, []);
+    assert.deepEqual(paper.snapshot().spot.settings, spot);
+    assert.deepEqual(paper.snapshot().futures.settings, futures);
+
+    paper.close();
+    paper = createPaperRuntime(root, { fetch: offline, backend });
+    const saved = paper.snapshot();
+    assert.equal(saved.spot.risk, "medium");
+    assert.equal(saved.futures.risk, "high");
+    assert.deepEqual(saved.spot.settings, spot);
+    assert.deepEqual(saved.futures.settings, futures);
+    for (const market of ["spot", "futures"]) {
+      for (const field of ["cash", "equity", "realized", "positions", "trades", "running"]) {
+        assert.equal(saved[market][field], initial[market][field]);
+      }
+    }
+    assert.deepEqual(requests, []);
+  } finally {
+    paper?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Android settings reject invalid values and protect the selected running model", async () => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-validation-"));
+  const offline = async () => { throw new Error("offline"); };
+  const paper = createPaperRuntime(root, { fetch: offline, backend });
+  const invalid = { code: "VALIDATION_ERROR" };
+  const blocked = { code: "ENVIRONMENT_BLOCKED" };
+  try {
+    const initial = paper.snapshot();
+    for (const change of [
+      { minTurnover: 10_000 }, { maxSpreadPct: 0 }, { analysisSize: 25 }, { analysisSize: 2.5 },
+      { maxHoldMinutes: 61 }, { dailyProfitTargetPct: 0.01 }, { dailyGoalAction: "close" }
+    ]) {
+      assert.throws(() => paper.saveSettings("spot", { ...initial.spot.settings, ...change }), invalid);
+    }
+    assert.throws(() => paper.saveSettings("futures", { ...initial.futures.settings, dailyProfitTargetPct: 2 }), invalid);
+    assert.throws(() => paper.saveRisk("spot", "extreme"), invalid);
+    for (const market of ["demo", "live", "paper-futures", "__proto__"]) {
+      assert.throws(() => paper.saveSettings(market, initial.spot.settings), blocked);
+      assert.throws(() => paper.saveRisk(market, "low"), blocked);
+    }
+    assert.deepEqual(paper.snapshot(), initial);
+
+    paper.setMarkets(false, true);
+    const spot = { ...initial.spot.settings, analysisSize: 4 };
+    paper.saveSettings("spot", spot);
+    paper.saveRisk("spot", "medium");
+    assert.throws(() => paper.saveSettings("futures", { ...initial.futures.settings, analysisSize: 3 }), invalid);
+    assert.throws(() => paper.saveRisk("futures", "high"), invalid);
+    const current = paper.snapshot();
+    assert.equal(current.spot.running, false);
+    assert.equal(current.futures.running, true);
+    assert.deepEqual(current.spot.settings, spot);
+    assert.equal(current.spot.risk, "medium");
+    assert.deepEqual(current.futures.settings, initial.futures.settings);
+    assert.equal(current.futures.risk, initial.futures.risk);
+    await new Promise(resolve => setImmediate(resolve));
+  } finally {
+    paper.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

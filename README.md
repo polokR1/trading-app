@@ -1,4 +1,6 @@
-# PoloqP Trading AI · Windows 0.10.5
+# PoloqP Trading AI
+
+Wersja Windows 0.10.6 ma ikonę PoloqP w oknie, instalatorze i zasobniku. Android 0.2.0 dodaje ustawienia obu automatów Paper i ikonę ekranu głównego. [Instrukcja Androida](android/README.md)
 
 W **Automacie Bybit** wybierz Demo lub Live i kliknij **Odśwież saldo**. Zobaczysz saldo portfela w USDT, łączną wartość rachunku w USD i czas odczytu. Podgląd korzysta z klucza zapisanego w ustawieniach połączenia dla wybranego środowiska.
 
@@ -20,7 +22,7 @@ Przycisk **Ustawienia** otwiera konfigurację języka i połączeń podglądu ra
 
 Zakładka **Bybit Demo** obsługuje ręczne zlecenia BTCUSDT Spot Limit na środkach demonstracyjnych. Składanie, anulowanie i odczyt wykonania korzystają z osobnego klucza Demo z uprawnieniem do handlu Spot. [Instrukcja zleceń Demo](docs/BYBIT-DEMO-ORDERS.md)
 
-Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.10.5.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
+Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.10.6.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
 
 Wersja 0.8.0 dodaje opcjonalny dzienny cel Auto Paper: procent netto, kolejne 24 godziny oraz wybór między obserwacją wyniku a zamknięciem pozycji i przerwą po osiągnięciu celu. Cel nie zwiększa ryzyka ani nie wymusza zleceń. Starsze tryby Paper wyraźnie pokazują, kiedy automatyczne wejścia są wyłączone. [Dzienny cel i wyjaśnienie trybów](docs/DAILY-GOAL.md) · [Weryfikacja](docs/VERIFICATION-0.8.0.md)
 

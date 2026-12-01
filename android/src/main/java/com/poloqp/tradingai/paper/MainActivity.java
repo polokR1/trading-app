@@ -30,8 +30,15 @@ public final class MainActivity extends Activity {
     private TextView futuresStatus;
     private TextView engineStatus;
     private TextView notificationStatus;
+    private TextView spotSettingsStatus;
+    private TextView futuresSettingsStatus;
     private Button spotAction;
     private Button futuresAction;
+    private Button spotSettings;
+    private Button futuresSettings;
+    private boolean resumed;
+    private boolean readingSettings;
+    private String settingsReadError;
     private PaperService.State lastState;
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
@@ -60,18 +67,27 @@ public final class MainActivity extends Activity {
         notificationStatus = findViewById(R.id.notification_status);
         spotAction = findViewById(R.id.spot_action);
         futuresAction = findViewById(R.id.futures_action);
+        spotSettings = findViewById(R.id.spot_settings);
+        futuresSettings = findViewById(R.id.futures_settings);
+        spotSettingsStatus = findViewById(R.id.spot_settings_status);
+        futuresSettingsStatus = findViewById(R.id.futures_settings_status);
         spotAction.setOnClickListener(v -> toggle(PaperService.SPOT));
         futuresAction.setOnClickListener(v -> toggle(PaperService.FUTURES));
+        spotSettings.setOnClickListener(v -> openSettings(PaperService.SPOT));
+        futuresSettings.setOnClickListener(v -> openSettings(PaperService.FUTURES));
         if (saved != null) pendingMarket = saved.getInt(PENDING_MARKET);
     }
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         lastState = null;
+        if (PaperService.state().report() == null) readSettings(null);
         refresh.run();
     }
 
     @Override protected void onPause() {
+        resumed = false;
         handler.removeCallbacks(refresh);
         super.onPause();
     }
@@ -117,6 +133,40 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void readSettings(Runnable ready) {
+        if (readingSettings) return;
+        readingSettings = true;
+        settingsReadError = null;
+        lastState = null;
+        render();
+        PaperService.readSettings(this, error -> {
+            if (isDestroyed() || isFinishing()) return;
+            readingSettings = false;
+            settingsReadError = error;
+            lastState = null;
+            if (!resumed) return;
+            render();
+            if (ready != null) {
+                if (error == null) ready.run();
+                else Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void openSettings(int market) {
+        if (!canEdit(PaperService.state(), market)) return;
+        readSettings(() -> {
+            var current = PaperService.state();
+            if (canEdit(current, market) && current.report() != null) {
+                new PaperSettingsDialog(this, market, current.report().market(market)).show();
+            }
+        });
+    }
+
+    private boolean canEdit(PaperService.State state, int market) {
+        return resumed && (state.requestedMarkets() & market) == 0 && state.phase() != PaperService.Phase.STOPPING;
+    }
+
     private void render() {
         PaperService.State current = PaperService.state();
         if (current.equals(lastState)) return;
@@ -129,6 +179,10 @@ public final class MainActivity extends Activity {
         futuresAction.setEnabled(phase != PaperService.Phase.STOPPING);
         spotAction.setText(spot ? R.string.stop_spot : R.string.start_spot);
         futuresAction.setText(futures ? R.string.stop_futures : R.string.start_futures);
+        spotSettings.setEnabled(!readingSettings && canEdit(current, PaperService.SPOT));
+        futuresSettings.setEnabled(!readingSettings && canEdit(current, PaperService.FUTURES));
+        spotSettings.setText(spot ? R.string.settings_pause_spot : R.string.settings_spot);
+        futuresSettings.setText(futures ? R.string.settings_pause_futures : R.string.settings_futures);
         int phaseText = switch (phase) {
             case IDLE -> R.string.engine_idle;
             case STARTING -> R.string.engine_starting;
@@ -144,6 +198,29 @@ public final class MainActivity extends Activity {
             ? View.GONE : View.VISIBLE);
         renderMarket(spotStatus, report == null ? null : report.spot(), spot);
         renderMarket(futuresStatus, report == null ? null : report.futures(), futures);
+        renderSettings(spotSettingsStatus, report == null ? null : report.spot(), true);
+        renderSettings(futuresSettingsStatus, report == null ? null : report.futures(), false);
+    }
+
+    private void renderSettings(TextView label, PaperService.Market market, boolean spot) {
+        if (market == null) {
+            label.setText(settingsReadError == null ? getString(R.string.settings_loading) : settingsReadError);
+            return;
+        }
+        var settings = market.settings();
+        String text = getString(R.string.settings_summary,
+            getString(PaperSettingsDialog.riskLabel(market.risk())), settings.analysisSize(),
+            settings.maxHoldMinutes(), PaperSettingsDialog.decimal(settings.maxSpreadPct()),
+            PaperSettingsDialog.decimal(settings.minTurnover()));
+        if (spot) {
+            double target = settings.dailyProfitTargetPct();
+            String goal = target == 0 ? getString(R.string.settings_daily_off)
+                : getString(R.string.settings_daily_summary, PaperSettingsDialog.decimal(target),
+                    getString("observe".equals(settings.dailyGoalAction()) ? R.string.settings_daily_observe_short
+                        : R.string.settings_daily_pause_short));
+            text += "\n" + goal;
+        }
+        label.setText(text);
     }
 
     private void renderMarket(TextView label, PaperService.Market market, boolean requested) {
