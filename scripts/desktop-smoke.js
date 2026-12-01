@@ -84,11 +84,26 @@ if (!process.versions.electron) {
     }`);
     await until(window, "!document.getElementById('exchange-config-fields').disabled", "Live Futures settings ready");
     assert.equal(await page(window, "document.getElementById('exchange-live-notice').hidden"), false);
-    const fields = { "order-limit": "30", "exposure-limit": "35", "daily-loss-limit": "2",
+    const fields = { "order-limit": "30", "exposure-limit": "35", "daily-loss-limit": "0.5",
       slippage: "15", "stop-loss": "2", "trail-activation": "4", "trail-distance": "1", "max-hold": "135" };
     await page(window, `{
       for (const [key, value] of Object.entries(${JSON.stringify(fields)})) {
         const field = document.getElementById('exchange-' + key);
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      document.getElementById('exchange-risk-check').click();
+    }`);
+    await until(window, "!document.getElementById('exchange-risk-advice').hidden", "Live Futures risk advice shown");
+    assert.match(await page(window, "document.getElementById('exchange-risk-limit').textContent"), /18[,.]51/);
+    assert.equal(await page(window, "document.getElementById('exchange-risk-table').tBodies[0].rows.length"), 3);
+    assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).config, null);
+    await page(window, "document.getElementById('exchange-risk-apply').click()");
+    assert.equal(await page(window, "document.getElementById('exchange-order-limit').valueAsNumber"), 18.51);
+    assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).config, null);
+    await page(window, `{
+      for (const [id, value] of [['order-limit','30'], ['daily-loss-limit','2']]) {
+        const field = document.getElementById('exchange-' + id);
         field.value = value;
         field.dispatchEvent(new Event('input', { bubbles: true }));
       }
@@ -135,6 +150,25 @@ if (!process.versions.electron) {
     const blocked = await page(window, "window.poloqp.exchangeStart('live-trading', 'futures', false)");
     assert.equal(blocked.error.code, "VALIDATION_ERROR");
     await capture(window, "desktop-exchange-live-smoke.png");
+  }
+  async function exerciseExchangeWallet(window, reads) {
+    await until(window, "document.getElementById('exchange-wallet-refresh')?.matches(':enabled')", "Live wallet preview ready");
+    await page(window, "document.getElementById('exchange-wallet-refresh').click()");
+    await until(window, "document.getElementById('exchange-wallet-usdt')?.textContent === '12,34 USDT'", "Live USDT balance");
+    assert.equal(await page(window, "document.getElementById('exchange-wallet-equity').textContent"), "56,78 USD");
+    assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).running, false);
+    await page(window, `{
+      const environment = document.getElementById('exchange-environment');
+      environment.value = 'demo-trading';
+      environment.dispatchEvent(new Event('change'));
+    }`);
+    assert.equal(await page(window, "document.getElementById('exchange-wallet-usdt').textContent"), "—");
+    await page(window, "document.getElementById('exchange-wallet-refresh').click()");
+    await until(window, "document.getElementById('exchange-wallet-usdt')?.textContent === '987,65 USDT'", "Demo USDT balance");
+    assert.equal(await page(window, "document.getElementById('exchange-wallet-equity').textContent"), "—");
+    assert.deepEqual(reads, ["live", "bybit-demo"]);
+    await page(window, "document.getElementById('live-tab').click()");
+    await until(window, "document.getElementById('demo-usdt')?.textContent === '12,34 USDT'", "USDT balance on main Live tab");
   }
   async function exerciseModelSettings(window) {
     const log = new DiagnosticLog(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "logs"));
@@ -301,7 +335,7 @@ if (!process.versions.electron) {
     assert.deepEqual(isolation.methods, ["appSettings", "arm", "autoConfigure", "autoSnapshot", "autoStart", "autoStop",
       "close", "configure", "connectionStatus", "demoCancelOrder", "demoOrderConnection", "demoOrdersSnapshot",
       "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "exchangeClose", "exchangeConfigure",
-      "exchangeConnection", "exchangeRefresh", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoSnapshot",
+      "exchangeConnection", "exchangeRefresh", "exchangeRiskAdvice", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoSnapshot",
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
       "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "snapshot", "status", "step", "suggestModelSettings"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
@@ -341,16 +375,39 @@ if (!process.versions.electron) {
     assert.equal((await snapshot(window, "bybit-demo")).demo.status, "idle");
     const command = runtime.client.command;
     let hasLiveTradingKey = false;
-    runtime.client.command = function (request) {
+    const walletReads = [];
+    const walletViews = new Map();
+    runtime.client.command = async function (request) {
       if (request.type === "exchangeConnection") {
         // The Windows credential vault is shared across profiles. Simulate key status here.
         assert.equal(request.action, "status");
         return Promise.resolve({ ok: true, snapshot: { configured: request.environment !== "live-trading" || hasLiveTradingKey } });
       }
+      if (["snapshot", "refreshAccount"].includes(request.type) && ["live", "bybit-demo"].includes(request.environment)) {
+        const { environment } = request;
+        const response = await command.call(this, { type: "snapshot", environment });
+        if (request.type === "refreshAccount") {
+          walletReads.push(environment);
+          const balance = environment === "live" ? "12.34" : "987.65";
+          walletViews.set(environment, { status: "ready", account: {
+            time: Date.now(), equityUsd: environment === "live" ? "56.78" : null,
+            coins: [{ coin: "USDT", walletBalance: balance, equity: balance }], positions: []
+          } });
+        }
+        if (response.ok && walletViews.has(environment)) {
+          const field = environment === "live" ? "accountRead" : "demo";
+          response.snapshot[field] = request.type === "refreshAccount"
+            ? { status: "refreshing", account: null } : walletViews.get(environment);
+        }
+        return response;
+      }
       assert.ok(request.type !== "exchangeStart" || request.confirmed === false);
       return command.call(this, request);
     };
-    try { await exerciseExchangePanel(window, () => { hasLiveTradingKey = true; }); }
+    try {
+      await exerciseExchangePanel(window, () => { hasLiveTradingKey = true; });
+      await exerciseExchangeWallet(window, walletReads);
+    }
     finally { runtime.client.command = command; }
     await exerciseModelSettings(window);
     const liveRead = await page(window, `window.poloqp.refreshDemo('live')`);

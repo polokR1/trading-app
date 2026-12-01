@@ -42,6 +42,7 @@ const commands = Object.freeze({
   demoResolveUnknown: linkId => ({ type: "demoResolveUnknown", linkId }),
   demoRefreshOrders: () => ({ type: "demoRefreshOrders" }),
   exchangeSnapshot: (environment, market) => ({ type: "exchangeSnapshot", environment, market }),
+  exchangeRiskAdvice: (environment, market, config) => ({ type: "exchangeRiskAdvice", environment, market, config }),
   exchangeConfigure: (environment, market, config) => ({ type: "exchangeConfigure", environment, market, config }),
   exchangeStart: (environment, market, confirmed) => ({ type: "exchangeStart", environment, market, confirmed }),
   exchangeStop: (environment, market) => ({ type: "exchangeStop", environment, market }),

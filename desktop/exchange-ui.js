@@ -47,17 +47,21 @@
   let review = null;
   let active = false;
   let engineState = "starting";
+  let accountPreview;
   let rowsSignature = "";
+  let renderedAdvice;
+  let renderedAdviceLocale;
   const supported = ["exchangeSnapshot", "exchangeConnection", ...Object.values(operations).map(([method]) => method)]
     .every(method => typeof bridge?.[method] === "function");
   const ready = () => active && supported && engineState === "ready";
+  const accountEnvironment = () => current.environment === live ? "live" : "bybit-demo";
 
   function modeFor(environment, market) {
     const key = environment + ":" + market;
     if (!modes.has(key)) {
       modes.set(key, {
         environment, market, snapshot: null, draft: null, feedback: null, readError: "",
-        generation: 0, nextPoll: 0, reading: false, refreshing: false, stopping: false, mutation: null
+        generation: 0, nextPoll: 0, reading: false, refreshing: false, stopping: false, mutation: null, riskAdvice: null
       });
     }
     return modes.get(key);
@@ -164,6 +168,7 @@
     mode.snapshot = snapshot;
     mode.readError = "";
     if (savedConfig) mode.draft = null;
+    if (savedConfig || configChanged) mode.riskAdvice = null;
     if (current === mode && !mode.draft && (savedConfig || configChanged)) loadFields(mode);
   }
 
@@ -182,6 +187,76 @@
 
   function canConfigure(mode) {
     return canChange(mode) && !mode.snapshot.running && !mode.snapshot.closing;
+  }
+
+  function limitFields() {
+    const config = Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).valueAsNumber]));
+    $("exchange-exposure-limit").setCustomValidity(config.orderLimit > config.exposureLimit
+      ? t("Limit ekspozycji musi być równy limitowi zlecenia lub większy.") : "");
+    return $("exchange-config-form").reportValidity() ? config : null;
+  }
+
+  function canCheckRisk(mode) {
+    return typeof bridge?.exchangeRiskAdvice === "function" && canChange(mode) && !mode.riskAdvice?.pending
+      && (canConfigure(mode) || Boolean(mode.snapshot.config));
+  }
+
+  function hasSuggestedAmount(advice) {
+    return Number.isFinite(advice?.suggestedOrderLimit) && advice.suggestedOrderLimit < advice.orderLimit;
+  }
+
+  async function checkRisk(mode) {
+    if (!canCheckRisk(mode)) return;
+    const config = canConfigure(mode) ? limitFields() : mode.snapshot.config;
+    if (!config) return;
+    const state = mode.riskAdvice = { pending: true };
+    render();
+    try {
+      const result = await request("exchangeRiskAdvice", mode.environment, mode.market, config);
+      if (result?.environment !== mode.environment || result.market !== mode.market || !Array.isArray(result.scenarios)) {
+        throw new Error("Nie udało się przeliczyć limitów ryzyka.");
+      }
+      state.result = result;
+    } catch (error) {
+      state.error = error;
+    } finally {
+      state.pending = false;
+      if (current === mode && mode.riskAdvice === state) render();
+    }
+  }
+
+  function renderRiskAdvice(mode) {
+    const state = mode.riskAdvice;
+    const result = state?.result;
+    $("exchange-risk-check").disabled = !canCheckRisk(mode);
+    showMessage("exchange-risk-status", state?.pending ? t("Przeliczanie limitów ryzyka…")
+      : state?.error ? errorText(state.error) : "");
+    $("exchange-risk-advice").hidden = !result;
+    $("exchange-risk-apply").hidden = !hasSuggestedAmount(result);
+    $("exchange-risk-apply").disabled = !canConfigure(mode);
+    if (!result || (renderedAdvice === result && renderedAdviceLocale === i18n?.locale)) return;
+    renderedAdvice = result;
+    renderedAdviceLocale = i18n?.locale;
+    const amount = value => value === null ? t("Poniżej 0,01 USDT") : number(value, "USDT");
+    write("exchange-risk-limit", amount(result.suggestedOrderLimit));
+    write("exchange-risk-budget", number(result.dailyLossLimit, "USDT"));
+    write("exchange-risk-cost", percent(result.costPerSidePct));
+    const rows = result.scenarios.map(scenario => {
+      const row = document.createElement("tr");
+      const stop = document.createElement("th");
+      stop.scope = "row";
+      stop.textContent = percent(scenario.stopLossPct)
+        + (scenario.stopLossPct === result.stopLossPct ? " · " + t("W formularzu") : "");
+      const loss = document.createElement("td");
+      loss.textContent = number(Math.round(scenario.lossUsdt * 100) / 100, "USDT");
+      const limit = document.createElement("td");
+      limit.textContent = amount(scenario.orderLimit);
+      row.append(stop, loss, limit);
+      return row;
+    });
+    $("exchange-risk-table").tBodies[0].replaceChildren(...rows);
+    write("exchange-risk-model", t("Próg prognozy netto") + " " + percent(result.signalRules?.minNetPct)
+      + " · " + t("Minimum transakcji w walidacji") + " " + number(result.signalRules?.minValidationTrades));
   }
 
   function startBlocker(mode) {
@@ -305,12 +380,27 @@
     const account = mode.snapshot?.account;
     const accountCurrent = Boolean(account && connection.configured === true
       && (!connection.changedAt || Number(account.checkedAt) >= connection.changedAt));
-    write("exchange-account-status", t(!accountCurrent ? "Brak odczytu konta" : account.connected ? "Odczyt konta gotowy" : "Dane konta niedostępne"));
+    write("exchange-account-status", t(!accountCurrent ? "Brak weryfikacji klucza handlowego"
+      : account.connected ? "Klucz handlowy zweryfikowany" : "Dane konta niedostępne"));
     writeTime("exchange-account-time", accountCurrent ? account.checkedAt : null);
     write("exchange-net-today", number(mode.snapshot?.netToday));
     write("exchange-day", (mode.snapshot?.day || "—") + (mode.snapshot?.dayLocked ? " · " + t("Nowe wejścia wstrzymane") : ""));
     showMessage("exchange-funding-note", mode.snapshot?.fundingPending
       ? t("Wynik netto jest wstępny do czasu potwierdzenia finansowania (funding).") : "");
+  }
+
+  function renderWallet() {
+    const environment = accountEnvironment();
+    const view = accountPreview?.view(environment);
+    const account = view?.account;
+    const balance = account?.coins.find(coin => coin.coin === "USDT")?.walletBalance;
+    write("exchange-wallet-heading", t(environment === "live" ? "Podgląd portfela Bybit Live" : "Podgląd portfela Bybit Demo"));
+    write("exchange-wallet-usdt", number(balance, "USDT"));
+    write("exchange-wallet-equity", number(account?.equityUsd, "USD"));
+    writeTime("exchange-wallet-time", account?.time);
+    showMessage("exchange-wallet-status", view?.status === "ready" ? "" : t(view?.message || "Brak odczytu salda."));
+    $("exchange-wallet-refresh").disabled = !ready() || !accountPreview || view?.status === "refreshing";
+    $("exchange-wallet-configure").disabled = !ready();
   }
 
   function renderOrders(snapshot) {
@@ -461,6 +551,7 @@
     $("exchange-close").disabled = !canClose(mode);
     $("exchange-config-fields").disabled = !canConfigure(mode);
     $("exchange-config-save").disabled = $("exchange-config-fields").disabled || !mode.draft;
+    renderRiskAdvice(mode);
     const configLabel = mode.snapshot?.running || mode.snapshot?.closing ? "Zatrzymaj automat przed zmianą limitów."
       : mode.draft ? "Niezapisane zmiany" : mode.snapshot?.config ? "Zapisano" : mode.snapshot ? "Limity nieustawione" : "";
     write("exchange-config-state", t(configLabel));
@@ -468,6 +559,7 @@
     $("exchange-operation").dataset.kind = mode.feedback?.kind || "";
     showMessage("exchange-operation", mode.feedback?.kind === "error" ? errorText(mode.feedback.error) : t(mode.feedback?.text || ""));
     renderAccount(mode);
+    renderWallet();
     renderMarket(mode);
     renderReview();
     window.poloqpModelSettings?.update("exchange-model",
@@ -508,15 +600,24 @@
       : Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).value]));
     $("exchange-exposure-limit").setCustomValidity("");
     current.feedback = null;
+    current.riskAdvice = null;
     render();
   });
   $("exchange-config-form").addEventListener("submit", event => {
     event.preventDefault();
     if (!canConfigure(current) || !current.draft) return;
-    const config = Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).valueAsNumber]));
-    $("exchange-exposure-limit").setCustomValidity(config.orderLimit > config.exposureLimit
-      ? t("Limit ekspozycji musi być równy limitowi zlecenia lub większy.") : "");
-    if ($("exchange-config-form").reportValidity()) void act(current, "configure", config);
+    const config = limitFields();
+    if (config) void act(current, "configure", config);
+  });
+  $("exchange-risk-check").addEventListener("click", () => void checkRisk(current));
+  $("exchange-risk-apply").addEventListener("click", () => {
+    const result = current.riskAdvice?.result;
+    if (!canConfigure(current) || !hasSuggestedAmount(result)) return;
+    const limit = $("exchange-order-limit");
+    limit.value = result.suggestedOrderLimit;
+    limit.dispatchEvent(new Event("input", { bubbles: true }));
+    current.feedback = { kind: "success", text: "Wpisano proponowaną kwotę. Kliknij Zapisz limity, aby ją zatwierdzić." };
+    render();
   });
   $("exchange-start").addEventListener("click", () => {
     if (!canStart(current)) return;
@@ -525,6 +626,10 @@
   });
   $("exchange-stop").addEventListener("click", () => { if (canStop(current)) void act(current, "stop"); });
   $("exchange-refresh").addEventListener("click", () => { if (canRefresh(current)) void act(current, "refresh"); });
+  $("exchange-wallet-refresh").addEventListener("click", () => {
+    if (!$("exchange-wallet-refresh").disabled) void accountPreview.refresh(accountEnvironment());
+  });
+  $("exchange-wallet-configure").addEventListener("click", () => window.poloqpUi?.openSettings(accountEnvironment()));
   $("exchange-close").addEventListener("click", () => { if (canClose(current)) showReview("close", current); });
   $("exchange-key-save").addEventListener("click", () => { if (!$("exchange-key-save").disabled) void connect(current.environment, "save"); });
   $("exchange-key-remove").addEventListener("click", () => { if (!$("exchange-key-remove").disabled) void connect(current.environment, "remove"); });
@@ -538,15 +643,17 @@
   });
 
   window.poloqpExchange = Object.freeze({
+    get accountEnvironment() { return accountEnvironment(); },
     selectEnvironment(environment) {
       if (!Object.hasOwn(environments, environment)) return;
       $("exchange-environment").value = environment;
       selectMode();
     },
-    update(visible, status) {
+    update(visible, status, preview) {
       const entering = visible && (!active || engineState !== "ready");
       active = visible;
       engineState = status.state;
+      accountPreview = preview;
       $("exchange-auto-panel").hidden = !visible;
       if (!visible) window.poloqpModelSettings?.update("exchange-model", null);
       if (!ready()) cancelReview();

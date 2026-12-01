@@ -8,11 +8,23 @@ const { test } = require("node:test");
 const { ExchangeBook } = require("../backend/exchange-trading");
 const { ExchangeScanner } = require("../backend/exchange-scan");
 const { Store } = require("../backend/store");
-const { buildTicket } = require("../backend/exchange-order-policy");
+const { buildTicket, riskAdvice } = require("../backend/exchange-order-policy");
 const { initialProtection, advanceProtection, validProtection } = require("../backend/exchange-protection");
 
 const config = { orderLimit: 100, exposureLimit: 120, dailyLossLimit: 15, slippageBps: 10, stopLossPct: 2,
   trailActivationPct: 4, trailDistancePct: 1 };
+
+test("Bybit advice sizes an order from the configured loss budget, exposure and current stop", () => {
+  const advice = riskAdvice("spot", { ...config, dailyLossLimit: 1 });
+  assert.equal(advice.orderLimit, 100);
+  assert.equal(advice.suggestedOrderLimit, 38.46);
+  assert.deepEqual(advice.scenarios.map(row => [row.stopLossPct, row.orderLimit]), [[1.5, 47.61], [2, 38.46], [2.5, 32.25]]);
+  assert.ok(Math.abs(advice.scenarios[1].lossUsdt - 2.6) < 1e-10);
+  assert.equal(riskAdvice("futures", { ...config, exposureLimit: 100 }).suggestedOrderLimit, 94.33);
+  assert.equal(riskAdvice("futures", { ...config, orderLimit: 10 }).suggestedOrderLimit, 10);
+  assert.equal(riskAdvice("futures", { ...config, stopLossPct: 0 }), null);
+  assert.equal(riskAdvice("other", config), null);
+});
 
 test("exact IOC sizing remains usable when subtracting a base-coin fee creates binary decimal noise", () => {
   const rules = { tickSize: "0.1", qtyStep: "0.000001", minQty: "0.000001", maxQty: "100",
@@ -378,6 +390,24 @@ test("Bybit holds a confirmed position until its pinned deadline across a config
   await f.step(restored, 60 * 60_000);
   assert.equal(f.sent.length, 2);
   assert.equal(restored.snapshot().pending.reason, "time-limit");
+});
+
+test("Futures explains why an eligible pair in Hedge mode is skipped and submits no order", async t => {
+  const f = setup(t, { market: "futures" });
+  const events = [];
+  f.book.log = (type, details) => events.push({ type, ...details });
+  f.bybit.tradingAccount = async () => ({ availableQuote: 0, hasOpenOrders: false,
+    marginMode: "ISOLATED_MARGIN", positionMode: "hedge", position: null });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const view = f.book.snapshot();
+  assert.equal(view.reasonCode, "futures-hedge-mode");
+  assert.match(view.lastScan.reason, /Hedge.*One-Way/);
+  assert.equal(view.pending, null);
+  assert.deepEqual(f.sent, []);
+  assert.ok(events.some(event => event.type === "state-transition" && event.reasonCode === "futures-hedge-mode"
+    && event.symbol === "EXAMPLEUSDT"));
 });
 
 test("a throttled market scan records the real error and waits before another scan", async t => {

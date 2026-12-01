@@ -13,6 +13,18 @@ const RIDGE_PENALTY = 0.35;
 const MIN_NET_PCT = 0.08;
 const MIN_VALIDATION_TRADES = 5;
 const MAX_FIT_RETURN_PCT = 25;
+const DEFAULT_PAPER_RULES = Object.freeze({ minNetPct: MIN_NET_PCT, stopLossPct: STOP_PCT * 100,
+  minValidationTrades: MIN_VALIDATION_TRADES });
+
+function validStopLossPct(value) {
+  return Number.isFinite(value) && value > 0 && value < 100;
+}
+
+function validPaperRules(rules) {
+  return rules && Object.keys(rules).length === 3 && validStopLossPct(rules.stopLossPct)
+    && Number.isFinite(rules.minNetPct) && rules.minNetPct >= 0 && rules.minNetPct < 100
+    && Number.isSafeInteger(rules.minValidationTrades) && rules.minValidationTrades > 0;
+}
 
 function mean(values) {
   return values.reduce((sum, value) => sum + value / values.length, 0);
@@ -60,9 +72,9 @@ function grossReturn(candles, index) {
   return 100 * (candles[index + HORIZON].close / candles[index + 1].open - 1);
 }
 
-function validationReturn(candles, index) {
+function validationReturn(candles, index, stopLossPct) {
   const entry = candles[index + 1].open;
-  const stop = entry * (1 - STOP_PCT);
+  const stop = entry * (1 - stopLossPct / 100);
   const take = entry * (1 + TAKE_PCT);
   for (let offset = 1; offset <= HORIZON; offset++) {
     const bar = candles[index + offset];
@@ -131,17 +143,19 @@ function fitClosedCandles(candles) {
   return { holdoutStart, predictAt: index => predict(features(candles, index)) };
 }
 
-function analyzePair(candles, options) {
+function analyzePair(candles, options, fitted) {
   const costPct = options?.costPct;
-  if (!Number.isFinite(costPct) || costPct < 0 || costPct >= 100) return null;
-  const fit = fitClosedCandles(candles);
+  const rules = options?.rules ?? DEFAULT_PAPER_RULES;
+  if (!Number.isFinite(costPct) || costPct < 0 || costPct >= 100 || !validPaperRules(rules)) return null;
+  const { minNetPct, stopLossPct, minValidationTrades } = rules;
+  const fit = fitted === undefined ? fitClosedCandles(candles) : fitted;
   if (!fit) return null;
   const outcomes = [];
   let index = fit.holdoutStart;
   while (index + HORIZON < candles.length) {
     const expected = netReturn(fit.predictAt(index), costPct);
-    if (expected >= MIN_NET_PCT) {
-      const outcome = netReturn(validationReturn(candles, index), costPct);
+    if (expected >= minNetPct) {
+      const outcome = netReturn(validationReturn(candles, index, stopLossPct), costPct);
       if (!Number.isFinite(outcome)) return null;
       outcomes.push(outcome);
       index += HORIZON;
@@ -155,10 +169,10 @@ function analyzePair(candles, options) {
   const validationTrades = outcomes.length;
   const validationNetPct = validationTrades > 0 ? mean(outcomes) : null;
   const wins = outcomes.filter(outcome => outcome > 0).length;
-  const ready = netPct >= MIN_NET_PCT && validationTrades >= MIN_VALIDATION_TRADES
+  const ready = netPct >= minNetPct && validationTrades >= minValidationTrades
     && validationNetPct > 0 && wins * 2 > validationTrades;
   return { grossPct, netPct, validationTrades, validationNetPct, ready };
 }
 
 module.exports = { analyzePair, fitClosedCandles, grossReturn, netReturn, MIN_NET_PCT, MIN_VALIDATION_TRADES,
-  BAR_MS, HORIZON, HOLD_MS, STOP_PCT, TAKE_PCT };
+  BAR_MS, HORIZON, HOLD_MS, STOP_PCT, TAKE_PCT, DEFAULT_PAPER_RULES, validPaperRules, validStopLossPct };

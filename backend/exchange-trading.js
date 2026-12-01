@@ -3,9 +3,10 @@
 const { randomBytes } = require("node:crypto");
 const { Store } = require("./store");
 const { ExchangeScanner } = require("./exchange-scan");
+const { MIN_NET_PCT, MIN_VALIDATION_TRADES } = require("./auto-model");
 const { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, ORDER_ID, BAR_MS, FUNDING_BUFFER,
   COST_BUFFER, MAX_QUOTE_AGE, fields, number, nonnegative, positive, timestamp, approxEqual, liveQuote,
-  validConfig, buildTicket, spotBelowMinimum, entryCapacity } = require("./exchange-order-policy");
+  validConfig, buildTicket, spotBelowMinimum, entryCapacity, riskAdvice } = require("./exchange-order-policy");
 const { TERMINAL, OUTSTANDING, initialState, validateState, expectedSide, dayAt, dayKey, addDay, settleOrder, retainSpotDust,
   settleFunding } = require("./exchange-state");
 const { advanceProtection, stopTriggered, protectionView } = require("./exchange-protection");
@@ -28,6 +29,7 @@ const STATUS_TEXT = Object.freeze({
   "entry-used": "Automat podjął już próbę wejścia na tej parze w bieżącej świecy.",
   "account-busy": "Na tej parze są środki, pozycja lub zlecenia spoza automatu.",
   "futures-mode": "Sprawdź w Bybit tryb One-Way, izolowany depozyt, dźwignię 1× i wyłączone automatyczne dodawanie depozytu.",
+  "futures-hedge-mode": "Dla tej pary Bybit zgłasza tryb Hedge. Automat Futures wymaga trybu jednokierunkowego (One-Way).",
   "funding-close": "Zbliża się rozliczenie funding. Wejście na tej parze czeka.",
   "funding-pending": "Oczekiwanie na potwierdzenie rozliczenia funding przez Bybit.",
   "no-edge": "Bieżąca cena, koszty i wybrany poślizg przekraczają przewagę sygnału.",
@@ -326,6 +328,9 @@ class ExchangeBook {
       if (!reason) return;
       this.lastScan.reason = STATUS_TEXT[reason];
       this.transition("waiting", reason);
+      if (reason === "futures-hedge-mode" || reason === "futures-mode") {
+        this.emit("state-transition", { status: "waiting", reasonCode: reason, symbol: candidate.symbol });
+      }
     }
   }
 
@@ -342,6 +347,7 @@ class ExchangeBook {
       client.tradingAccount(this.environment, this.market, auth.credentials, symbol, { signal })
     ]);
     signal.throwIfAborted();
+    if (this.market === "futures" && account.positionMode === "hedge") return "futures-hedge-mode";
     if (account.hasOpenOrders !== false || (this.market === "spot"
       ? !onlyTrackedSpotResidual(account, this.state.orders, auth.uid, symbol) : account.position?.qty !== 0)) return "account-busy";
     if (this.market === "futures" && !marketModeOK(account)) return "futures-mode";
@@ -513,7 +519,8 @@ class ExchangeBook {
 }
 
 const COMMAND_FIELDS = Object.freeze({
-  exchangeSnapshot: ["market"], exchangeConfigure: ["market", "config"], exchangeStart: ["market", "confirmed"],
+  exchangeSnapshot: ["market"], exchangeConfigure: ["market", "config"], exchangeRiskAdvice: ["market", "config"],
+  exchangeStart: ["market", "confirmed"],
   exchangeStop: ["market"], exchangeRefresh: ["market"], exchangeClose: ["market", "confirmed"], exchangeConnection: ["action"]
 });
 const EXCHANGE_COMMANDS = Object.keys(COMMAND_FIELDS);
@@ -549,6 +556,12 @@ class ExchangeTrading {
     }
     switch (type) {
       case "exchangeSnapshot": return book.snapshot();
+      case "exchangeRiskAdvice": {
+        const advice = riskAdvice(market, command.config);
+        if (!advice) throw commandError("Sprawdź wartości limitów i minimalny krok ustawień.");
+        return { environment, market, ...advice,
+          signalRules: { minNetPct: MIN_NET_PCT, minValidationTrades: MIN_VALIDATION_TRADES } };
+      }
       case "exchangeConfigure": return book.configure(command.config);
       case "exchangeStart": return book.start(command.confirmed);
       case "exchangeStop": return book.stop();

@@ -97,7 +97,7 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     analyzed: candidates.filter(item => item.side === "long" && item.netPct !== null).length,
     newsTime, news, candidates, settings };
 }
-function rankCandidates(analysis, market, now) {
+function rankCandidates(analysis, market, now, minNetPct = MIN_NET_PCT) {
   return analysis.candidates.map(({ reference, target, instrument, ...view }) => {
     const ticker = market?.tickers.get(view.symbol);
     if (!ticker || !reference) return { ...view, eligible: false,
@@ -110,7 +110,7 @@ function rankCandidates(analysis, market, now) {
     if (!view.eligible) return priced;
     if (!recent(analysis.newsTime, now, FEED_MAX_AGE_MS)) return { ...priced, eligible: false, reason: "Brak aktualnego odczytu komunikatów Bybit." };
     if (!tradable(ticker, analysis.settings) || currentCost > view.costPct) return { ...priced, eligible: false, reason: "Koszty lub płynność zmieniły się po analizie." };
-    if (Math.abs(100 * (mid / reference - 1)) > MAX_PRICE_DRIFT_PCT || priced.netPct < MIN_NET_PCT) {
+    if (Math.abs(100 * (mid / reference - 1)) > MAX_PRICE_DRIFT_PCT || priced.netPct < minNetPct) {
       return { ...priced, eligible: false, reason: "Aktualna cena nie spełnia warunków modelu." };
     }
     return priced;

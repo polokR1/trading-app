@@ -2,11 +2,23 @@
 
 Panel **Automat Bybit** rozdziela środki demonstracyjne **Bybit Demo** i rzeczywiste **Bybit Live**. Oba tryby skanują publiczny rynek Bybit Global. Spot kupuje krypto za USDT i sprzedaje część nabytą przez automat. Futures zarządza pozycjami long lub short na bezterminowych kontraktach rozliczanych w USDT. Każde środowisko i rynek może mieć jedną zarządzaną pozycję w tym samym czasie.
 
+## Podgląd portfela
+
+Wybierz środowisko **Demo** lub **Live** i kliknij **Odśwież saldo** nad ustawieniami automatu. Kartę zasila klucz z sekcji **API do podglądu konta**. Zobaczysz saldo portfela w USDT, godzinę odczytu oraz łączną wartość rachunku w USD, jeśli Bybit ją zwraca. Zakładka Live lub Bybit Demo pokazuje również salda w innych walutach i pozycje na rachunku podglądu.
+
 ## Próba w Demo
 
 1. W Bybit Global przełącz się na **Demo Trading** i w ustawieniach API utwórz klucz HMAC do handlu. Uprawnienia to **Spot Trade** dla Spot i **Contract Trade** z dostępem **Order** oraz **Position** dla Futures. Jeden klucz handlowy danego środowiska może mieć oba zestawy uprawnień.
 2. W PoloqP wybierz **Automat Bybit → Bybit Demo**, a potem **Dodaj lub zmień API do handlu**. Wpisz klucz i sekret w oknie Windows. Wybierz rynek i zapisz wartości limitów. Dla Futures na giełdzie ustaw tryb One-Way, izolowany depozyt i dźwignię 1×. Wyłącz automatyczne dodawanie depozytu.
 3. Kliknij **Odśwież stan giełdy** i sprawdź uprawnienia. Następnie kliknij **Uruchom automat**. Skan wyświetla czas, liczbę sprawdzonych par, najlepszego kandydata oraz powód pominięcia. Przejrzyj w historii giełdy cały cykl od wejścia do wyjścia przed osobnym startem w Live.
+
+Jeśli powodem pominięcia jest **tryb Hedge**, sprawdź tryb pozycji tej pary na giełdzie. Ustawienie pojedynczej pary ma pierwszeństwo przed ustawieniem dla wszystkich par rozliczanych w USDT. Zmianę wykonujesz na koncie odpowiedniego środowiska w Bybit. [Tryby pozycji Bybit](https://bybit-exchange.github.io/docs/v5/position/position-mode)
+
+## Sugestia limitu zlecenia
+
+Wybierz Demo albo Live oraz rynek Spot lub Futures. W sekcji **Limity automatu** uzupełnij pola i kliknij **Sprawdź limity ryzyka**. Aplikacja porównuje stop loss 1,5%, 2%, 2,5% i wartość z formularza. Dla każdej wartości pokazuje szacunek straty przy wpisanym limicie zlecenia oraz sugerowaną kwotę. Obliczenie używa tych samych zasad określania wielkości wejścia co automat, z pełnym dostępnym budżetem dziennym i pojemnością limitu ekspozycji.
+
+Szacunek obejmuje ruch ceny do stopu, rezerwę kosztów i wpisany poślizg po obu stronach. Faktyczna strata może wzrosnąć przy gorszej cenie, przerwie w połączeniu albo częściowym wykonaniu. Wyliczenie dotyczy wybranego rynku. Podczas pracy automatu można porównać zapisaną konfigurację. Przycisk **Wstaw proponowaną kwotę** edytuje formularz zatrzymanego automatu. Zatwierdź zmianę osobno przyciskiem **Zapisz limity**.
 
 Demo rozlicza zlecenia na demonstracyjnym rachunku giełdy. Paper rozlicza transakcje wewnątrz aplikacji. Konto Global Demo posiada osobny identyfikator i oddzielny adres API. [Bybit Demo Trading](https://bybit-exchange.github.io/docs/v5/demo) · [Uprawnienia API](https://bybit-exchange.github.io/docs/v5/user/apikey-info)
 

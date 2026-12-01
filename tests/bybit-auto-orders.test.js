@@ -179,6 +179,57 @@ test("account verification bounds unborrowed coin balances and checks the empty 
   }
 });
 
+const flatPosition = { symbol: SYMBOL, positionIdx: 0, size: "0", side: "", leverage: "1", autoAddMargin: 0, seq: -1 };
+function readFuturesAccount(environment, { marginMode = "ISOLATED_MARGIN", timestamps = {},
+  positionRows = [flatPosition], positionCursor = "" } = {}) {
+  const responses = {
+    "/v5/account/wallet-balance": { list: [{ accountType: "UNIFIED", coin: [walletCoin("USDT", "110")] }] },
+    "/v5/order/realtime": { category: "linear", nextPageCursor: "", list: [] },
+    "/v5/account/info": { marginMode, updatedTime: "1697078946000" },
+    "/v5/position/list": { category: "linear", nextPageCursor: positionCursor, list: positionRows }
+  };
+  const f = fixture((url, init) => {
+    assert.equal(init.method, "GET");
+    assert.ok(Object.hasOwn(responses, url.pathname));
+    return Response.json({ retCode: 0, result: responses[url.pathname], time: NOW, ...timestamps[url.pathname] });
+  }, { environment });
+  return f.client.tradingAccount(environment, "futures", FAKE, SYMBOL);
+}
+
+test("Futures accepts a missing timestamp on account info while requiring valid timestamps elsewhere", async () => {
+  const missingAccountTime = { "/v5/account/info": { time: undefined } };
+  const demo = await readFuturesAccount(DEMO, { marginMode: "REGULAR_MARGIN", timestamps: missingAccountTime });
+  assert.equal(demo.marginMode, "REGULAR_MARGIN");
+  assert.equal(demo.availableQuote, 0);
+  const live = await readFuturesAccount(LIVE, { timestamps: missingAccountTime });
+  assert.equal(live.marginMode, "ISOLATED_MARGIN");
+  assert.equal(live.availableQuote, 110);
+
+  await assert.rejects(readFuturesAccount(DEMO, { timestamps: { "/v5/account/info": { time: null } } }),
+    { code: "BYBIT_INVALID_RESPONSE" });
+  await assert.rejects(readFuturesAccount(LIVE, { timestamps: { "/v5/account/wallet-balance": { time: undefined } } }),
+    { code: "BYBIT_INVALID_RESPONSE" });
+  await assert.rejects(readFuturesAccount(DEMO, { marginMode: "UNKNOWN", timestamps: missingAccountTime }),
+    { code: "BYBIT_INVALID_RESPONSE" });
+});
+
+test("Futures recognizes a matched Hedge pair and withholds trading capacity", async () => {
+  const buy = { ...flatPosition, positionIdx: 1 };
+  const sell = { ...flatPosition, positionIdx: 2 };
+  const positionCursor = "page_args%3DETHUSDT%26";
+  const live = await readFuturesAccount(LIVE, { positionRows: [sell, buy], positionCursor });
+  assert.equal(live.positionMode, "hedge");
+  assert.equal(live.position, null);
+  assert.equal(live.availableQuote, 0);
+
+  for (const positionRows of [[buy, buy], [buy, { ...sell, symbol: "BTCUSDT" }], [flatPosition, sell]]) {
+    await assert.rejects(readFuturesAccount(LIVE, { positionRows, positionCursor }),
+      { code: "BYBIT_INVALID_RESPONSE" });
+  }
+  await assert.rejects(readFuturesAccount(LIVE, { positionRows: [flatPosition], positionCursor }),
+    { code: "BYBIT_INVALID_RESPONSE" });
+});
+
 const order = { ...FIND, side: "Buy", qty: "0.01", price: "2000.00", reduceOnly: false };
 
 test("automatic order submits only signed Limit IOC with unleveraged Spot or one-way reduce-only Futures", async () => {

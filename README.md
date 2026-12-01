@@ -1,6 +1,10 @@
-# PoloqP Trading AI · Windows 0.10.2
+# PoloqP Trading AI · Windows 0.10.5
 
-Każdy automat ma własny panel ustawień z objaśnieniami pól. Spot Paper, Futures Paper i każdy rynek Bybit Demo lub Live mają osobne filtry skanowania. Propozycję można przejrzeć i wstawić do formularza, a zapis wymaga osobnej akcji. Dotychczasowe ustawienia są dostępne przy pierwszym otwarciu. [Instrukcja Windows](docs/WINDOWS.md)
+W **Automacie Bybit** wybierz Demo lub Live i kliknij **Odśwież saldo**. Zobaczysz saldo portfela w USDT, łączną wartość rachunku w USD i czas odczytu. Podgląd korzysta z klucza zapisanego w ustawieniach połączenia dla wybranego środowiska.
+
+Wersja 0.10.4 poprawia odczyt ustawień rachunku Futures w Bybit Demo i Live. Gdy automat pomija sygnał z powodu trybu Hedge, zapisuje parę i powód w dzienniku. [Instrukcja automatu Bybit](docs/BYBIT-AUTOMATION.md)
+
+Każdy automat ma własny panel ustawień z objaśnieniami pól. Spot Paper, Futures Paper i każdy rynek Bybit Demo lub Live mają osobne filtry skanowania. Automat Bybit porównuje szacowaną stratę dla różnych wartości stop loss i proponuje kwotę zlecenia na podstawie ustawionych limitów. Propozycję można przejrzeć i wstawić do formularza. Zapis wymaga osobnej akcji. [Instrukcja Windows](docs/WINDOWS.md)
 
 **Automat Bybit** obsługuje Spot i bezterminowe Futures USDT na rachunkach Bybit Global Demo i Live. Każdy rynek ma osobny start, konfigurację kwot, dzienny limit straty i historię wykonań. Zrealizowanie celu ceny uruchamia stop kroczący, którego poziom jest zapisywany i może zmieniać się tylko w stronę lepszej ochrony. Demo składa zlecenia za środki demonstracyjne giełdy. Live wymaga oddzielnego klucza handlowego i potwierdzenia startu w aplikacji. Po aktualizacji oba automaty są zatrzymane. [Instrukcja automatu Bybit](docs/BYBIT-AUTOMATION.md)
 
@@ -14,7 +18,7 @@ Przycisk **Ustawienia** otwiera konfigurację języka i połączeń podglądu ra
 
 Zakładka **Bybit Demo** obsługuje ręczne zlecenia BTCUSDT Spot Limit na środkach demonstracyjnych. Składanie, anulowanie i odczyt wykonania korzystają z osobnego klucza Demo z uprawnieniem do handlu Spot. [Instrukcja zleceń Demo](docs/BYBIT-DEMO-ORDERS.md)
 
-Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.10.2.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
+Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.10.5.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
 
 Wersja 0.8.0 dodaje opcjonalny dzienny cel Auto Paper: procent netto, kolejne 24 godziny oraz wybór między obserwacją wyniku a zamknięciem pozycji i przerwą po osiągnięciu celu. Cel nie zwiększa ryzyka ani nie wymusza zleceń. Starsze tryby Paper wyraźnie pokazują, kiedy automatyczne wejścia są wyłączone. [Dzienny cel i wyjaśnienie trybów](docs/DAILY-GOAL.md) · [Weryfikacja](docs/VERIFICATION-0.8.0.md)
 
@@ -42,6 +46,8 @@ npm run smoke:product
 ```
 
 Sprawdzenia `smoke:market` i `smoke:auto` używają rzeczywistych publicznych danych Bybit i tymczasowych rachunków Paper.
+
+Osobny test historyczny odtwarza oba automaty Paper i porównuje ich wynik po kosztach na danych Bybit. [Uruchomienie i założenia testu](docs/PAPER-BACKTEST.md)
 
 ## Zachowany prototyp przeglądarkowy v0.2
 
@@ -104,6 +110,6 @@ Punkty 1–2 mają już fundament w wersji Windows v0.3. Szczegóły obecnego za
 5. Przechowywać klucze API tylko w bezpiecznym magazynie systemowym backendu, z minimalnymi uprawnieniami i bez praw wypłat. **Nie wprowadzać ich do przeglądarkowej wersji demo.**
 6. Rozbudować ledger o wykonania częściowe, prowizje w różnych walutach, funding i dokładne uzgadnianie P&L z Bybit.
 7. Dodać realne dzienne limity straty według jednoznacznie ustalonej strefy czasowej i daty resetu, limity całkowitej ekspozycji, korelacji pozycji, kill switch i przełącznik autoryzacji Live.
-8. Zbudować backtesting z prowizjami, poślizgiem i bez wycieku danych z przyszłości; dopiero potem eksperymentować z modelami AI.
+8. Rozszerzyć test historyczny o odtworzenie arkusza zleceń, poślizgu i częściowych wykonań. [Obecna próba](docs/PAPER-BACKTEST.md)
 
 **Bezpieczeństwo:** żadna strategia ani model AI nie powinny samodzielnie omijać Risk Engine. Handel Live pozostaje wyłączony, dopóki integracja i testy nie zostaną ukończone.

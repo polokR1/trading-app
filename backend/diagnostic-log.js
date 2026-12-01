@@ -36,7 +36,7 @@ const REASONS = new Set([...Object.values(REASON_TEXT), "unknown", "stale-quote"
   "daily-goal-reached", "daily-goal-reset", "daily-goal-config", "risk-profile", "resume", "new-risk-session",
   "funding-unavailable", "funding-incomplete", "funding-payment", "liquidation", "liquidation-shortfall",
   "shutdown", "restart", "initialize", "daily-goal-migration", "valuation-peak", "buy", "sell", "risk-limit",
-  "daily-goal", "emergency-stop", "market-unavailable", "rate-limited", "trailing-stop"]);
+  "daily-goal", "emergency-stop", "market-unavailable", "rate-limited", "trailing-stop", "futures-mode", "futures-hedge-mode"]);
 const ERRORS = new Set(["UNEXPECTED_ERROR", "BYBIT_RATE_LIMITED", "BYBIT_INVALID_RESPONSE", "BYBIT_UNAVAILABLE",
   "MARKET_UNAVAILABLE", "VALIDATION_ERROR", "STORAGE_ERROR", "STORE_INVALID", "STORE_CONFLICT", "STORE_LOCKED",
   "ENVIRONMENT_BLOCKED", "HALTED", "QUOTE_REQUIRED", "QUOTE_WAIT", "ORDER_REJECTED", "ORDER_RULES",
@@ -53,7 +53,7 @@ const OPERATIONS = new Set(["autoStart", "autoStop", "autoConfigure", "autoFutur
   "futuresAutoStart", "futuresAutoStop", "futuresAutoConfigure", "run", "open", "close", "step", "kill", "arm",
   "saveAppSettings", "manageConnection", "demoOrderConnection", "demoPlaceOrder", "demoCancelOrder", "demoResolveUnknown",
   "refreshAccount", "refreshDemo", "demoRefreshOrders", "saveModelSettings", "exchangeConfigure", "exchangeStart", "exchangeStop",
-  "exchangeRefresh", "exchangeClose", "exchangeConnection", "exchangeSettle"]);
+  "exchangeRefresh", "exchangeRiskAdvice", "exchangeClose", "exchangeConnection", "exchangeSettle"]);
 const ENUMS = {
   environment: new Set(["paper-auto", "paper-futures", "paper", "paper-market", "bybit-demo", "live", "demo-trading", "live-trading"]),
   market: new Set(["spot", "futures"]), risk: new Set(["low", "medium", "high"]), side: new Set(["long", "short"]),
