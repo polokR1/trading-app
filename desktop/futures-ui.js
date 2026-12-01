@@ -23,7 +23,7 @@
   ]);
   const messages = new Set([
     "Futures Paper wstrzymany. Pozycje i rozliczenia pozostają zapisane.", "Zatrzymano awaryjnie Futures Paper.",
-    "Przekroczono limit obsunięcia Futures Paper. Wznowienie wymaga ręcznego uruchomienia.",
+    "Przekroczono limit obsunięcia Futures Paper. Nowa sesja ryzyka wymaga osobnego potwierdzenia.",
     "Rozliczanie potwierdzonych stawek funding. Wycena i nowe wejścia czekają; wyjścia ochronne pozostają aktywne.",
     "Brak pełnych notowań otwartych pozycji Futures Paper. Wycena i nowe wejścia są wstrzymane.",
     "Pobieranie świeżych notowań Futures Bybit…", "Analiza zamkniętych świec Futures i komunikatów…",
@@ -64,8 +64,10 @@
   function render() {
     $("futures-auto-panel").hidden = !active;
     const canAct = active && ready && valid(last) && !pending;
-    $("futures-start").disabled = !canAct || last.running;
+    $("futures-start").disabled = !canAct || last.running || last.canStartNewRiskSession === true;
     $("futures-stop").disabled = !canAct || !last.running;
+    $("futures-new-risk-session").hidden = last?.halt !== "drawdown";
+    $("futures-new-risk-session").disabled = !canAct || last.canStartNewRiskSession !== true;
     $("futures-risk").disabled = !canAct || last.running;
     if (!active) return;
     if (last && ["low", "medium", "high"].includes(last.risk)) $("futures-risk").value = last.risk;
@@ -127,6 +129,8 @@
   async function action(name, argument) {
     if (!active || !ready || pending || !valid(last)) return;
     if (name === "Start" && last.running || name === "Stop" && !last.running || name === "Configure" && last.running) return;
+    if (name === "Start" && last.canStartNewRiskSession === true
+        || name === "NewRiskSession" && (last.canStartNewRiskSession !== true || argument !== true)) return;
     if (name === "Configure" && !["low", "medium", "high"].includes(argument)) { render(); return; }
     pending = true; failure = ""; render();
     try {
@@ -139,6 +143,12 @@
   }
   $("futures-start").addEventListener("click", () => action("Start"));
   $("futures-stop").addEventListener("click", () => action("Stop"));
+  $("futures-new-risk-session").addEventListener("click", () => {
+    if (!active || !ready || pending || !valid(last) || last.canStartNewRiskSession !== true) return;
+    if (window.confirm(t("Rozpocząć nową sesję ryzyka Futures Paper? Limit obsunięcia będzie liczony od obecnego salda. Dotychczasowe straty pozostaną w historii."))) {
+      return action("NewRiskSession", true);
+    }
+  });
   $("futures-risk").addEventListener("change", () => action("Configure", $("futures-risk").value));
   window.addEventListener("poloqp-language", render);
   window.poloqpFutures = Object.freeze({

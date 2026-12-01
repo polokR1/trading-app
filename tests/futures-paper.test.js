@@ -226,7 +226,7 @@ test("a published funding time remains pending until the delayed rate is availab
   assert.ok(Math.abs(settled.funding - position.entry * position.qty * 0.001) < 1e-8);
   assert.equal((await f.cycle(9000)).funding, settled.funding);
 });
-test("drawdown closes at actual quotes and requires a manually started new risk session", async t => {
+test("drawdown survives reopening and ordinary Start until a separate confirmed risk session", async t => {
   const f = fixture(t);
   f.auto.start(); await f.cycle();
   f.price(60);
@@ -238,6 +238,77 @@ test("drawdown closes at actual quotes and requires a manually started new risk 
   assert.ok(breached.drawdownPct > 3);
   f.restart();
   assert.equal(f.auto.snapshot().status, "halted");
-  f.auto.start();
+  const saved = structuredClone(f.auto.state);
+  const revision = f.auto.snapshot().revision;
+  const blocked = f.auto.start();
+  assert.equal(blocked.running, false);
+  assert.equal(blocked.halt, "drawdown");
+  assert.equal(blocked.canStartNewRiskSession, true);
+  assert.equal(blocked.revision, revision);
+  assert.deepEqual(f.auto.state, saved);
+  for (const confirmed of [undefined, false, "true", 1]) {
+    assert.throws(() => f.auto.newRiskSession(confirmed), { code: "VALIDATION_ERROR" });
+    assert.deepEqual(f.auto.state, saved);
+  }
+  const resumed = f.auto.newRiskSession(true);
+  assert.equal(resumed.running, true);
+  assert.equal(resumed.halt, null);
+  assert.equal(resumed.canStartNewRiskSession, false);
+  assert.equal(f.auto.state.peak, saved.cash);
+  assert.equal(f.auto.state.realized, saved.realized);
   assert.equal((await f.cycle(9000)).drawdownPct, 0);
+});
+
+test("a new Futures risk session refuses active holdings and unsettled funding without changing the ledger", async t => {
+  const f = fixture(t);
+  assert.throws(() => f.auto.newRiskSession(true), { code: "VALIDATION_ERROR" });
+  f.auto.start();
+  await f.cycle();
+  const open = structuredClone(f.auto.state);
+  assert.throws(() => f.auto.newRiskSession(true), { code: "VALIDATION_ERROR" });
+  assert.deepEqual(f.auto.state, open);
+  f.auto.commit({ ...f.auto.state, halt: "drawdown" }, "risk-limit");
+  f.fundingFail();
+  const pending = await f.cycle(9000);
+  assert.equal(pending.positions.length, 0);
+  assert.equal(pending.fundingComplete, false);
+  f.auto.stop();
+  const saved = structuredClone(f.auto.state);
+  assert.throws(() => f.auto.newRiskSession(true), { code: "VALIDATION_ERROR" });
+  assert.deepEqual(f.auto.state, saved);
+  assert.equal(f.auto.snapshot().canStartNewRiskSession, false);
+  assert.equal(f.auto.start().running, true, "ordinary Start still allows protective funding reconciliation");
+  assert.equal(f.auto.state.halt, "drawdown");
+  assert.equal(f.auto.state.peak, saved.peak);
+  f.fundingFail(false);
+  const settled = await f.cycle(61000);
+  assert.equal(settled.running, false);
+  assert.equal(settled.halt, "drawdown");
+  assert.equal(settled.canStartNewRiskSession, true);
+});
+
+test("a short restored after three offline days closes at the available ask and keeps its resulting drawdown halt", async t => {
+  const f = fixture(t, "short");
+  f.auto.start();
+  const opened = await f.cycle();
+  const position = opened.positions[0];
+  f.events([{ time: position.nextFundingAt, rate: 0 }]);
+  f.restart();
+  assert.equal((await f.cycle(3 * 86400000)).positions.length, 1);
+  assert.equal(f.auto.snapshot().running, false);
+  f.price(129.98, 130, 129.99);
+  f.auto.start();
+  const recovered = await f.cycle();
+  assert.equal(recovered.positions.length, 0);
+  assert.equal(recovered.trades[0].exit, 130);
+  assert.equal(recovered.trades[0].closedAt, f.now());
+  assert.equal(recovered.trades[0].openedAt, position.openedAt);
+  assert.equal(recovered.trades[0].reason, "Stop loss");
+  assert.ok(recovered.trades[0].pnl < -position.qty * position.entry * 0.02,
+    "an unavailable stop execution must not be invented during the offline gap");
+  assert.equal(recovered.fundingComplete, true);
+  assert.equal(recovered.halt, "drawdown");
+  assert.equal(recovered.running, false);
+  assert.equal(f.auto.start().running, false);
+  assert.equal(f.auto.state.peak, 10000);
 });

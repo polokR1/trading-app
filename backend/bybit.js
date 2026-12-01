@@ -46,6 +46,8 @@ const FUTURES_CREATE_REJECTION_CODES = new Set([
   110042, 110044, 110045, 110066, 110074, 110086, 110089, 110090, 110094, 110120, 110121,
   110123, 110124, 110125, 110131, 110132, 110134
 ]);
+const TRADING_READ_STAGES = Object.freeze(["identity", "instrument", "wallet", "open-orders", "account-info", "position", "quote"]);
+const RESPONSE_CODES = new WeakMap();
 const ERROR_MESSAGES = {
   BYBIT_UNAVAILABLE: "Nie udało się połączyć z Bybit lub pobrać danych.",
   BYBIT_INVALID_RESPONSE: "Bybit zwrócił nieprawidłowe lub niepełne dane.",
@@ -64,9 +66,23 @@ const ERROR_MESSAGES = {
 };
 
 class BybitError extends Error {
-  constructor(code) {
+  constructor(code, exchangeCode) {
     super(ERROR_MESSAGES[code]);
     this.code = code;
+    if (Number.isSafeInteger(exchangeCode) && exchangeCode !== 0 && Math.abs(exchangeCode) <= 2_147_483_647) {
+      RESPONSE_CODES.set(this, exchangeCode);
+    }
+  }
+}
+
+async function tradingRead(readStage, read) {
+  try { return await read(); }
+  catch (error) {
+    // Attribute transport and parser failures without retaining URLs, raw responses or causes.
+    const safe = error instanceof BybitError ? error : new BybitError("BYBIT_INVALID_RESPONSE");
+    safe.readStage = readStage;
+    if (RESPONSE_CODES.has(safe)) safe.exchangeCode = RESPONSE_CODES.get(safe);
+    throw safe;
   }
 }
 
@@ -263,18 +279,18 @@ function coinBalances(asset) {
   return { available, held, borrowed };
 }
 
-function tradingWallet(result, base) {
+function tradingWallet(result, base, futures = false) {
   requireResponse(Array.isArray(result.list) && result.list.length === 1);
   const wallet = result.list[0];
-  requireResponse(wallet?.accountType === "UNIFIED" && Array.isArray(wallet.coin) && wallet.coin.length <= 2);
+  requireResponse(wallet?.accountType === "UNIFIED" && Array.isArray(wallet.coin) && wallet.coin.length <= (futures ? 1 : 2));
   const coins = new Map();
   for (const asset of wallet.coin) {
-    requireResponse((asset?.coin === base || asset?.coin === "USDT") && !coins.has(asset.coin));
+    requireResponse((asset?.coin === "USDT" || (!futures && asset?.coin === base)) && !coins.has(asset.coin));
     coins.set(asset.coin, coinBalances(asset));
   }
   const empty = { available: 0, held: 0, borrowed: false };
   const quote = coins.get("USDT") ?? empty;
-  const holding = coins.get(base) ?? empty;
+  const holding = futures ? empty : coins.get(base) ?? empty;
   return { availableQuote: quote.available, baseBalance: holding.available, baseHeld: holding.held, baseBorrowed: holding.borrowed };
 }
 
@@ -710,37 +726,43 @@ class BybitClient {
   }
 
   async tradingIdentity(environment, market, credentials, { signal } = {}) {
-    const category = tradingCategory(market);
-    const connection = tradingConnection(environment, credentials);
-    const { result } = await this.#tradingGet(connection, "/v5/user/query-api", null, signal);
-    const permissions = category === "spot" ? result.permissions?.Spot : result.permissions?.ContractTrade;
-    const required = category === "spot" ? ["SpotTrade"] : ["Order", "Position"];
-    if (result.readOnly !== 0 || !Array.isArray(permissions) || !required.every(value => permissions.includes(value))) {
-      throw new BybitError("BYBIT_TRADE_PERMISSION_REQUIRED");
-    }
-    return { uid: accountUid(result.userID) };
+    return tradingRead("identity", async () => {
+      const category = tradingCategory(market);
+      const connection = tradingConnection(environment, credentials);
+      const { result } = await this.#tradingGet(connection, "/v5/user/query-api", null, signal);
+      const permissions = category === "spot" ? result.permissions?.Spot : result.permissions?.ContractTrade;
+      const required = category === "spot" ? ["SpotTrade"] : ["Order", "Position"];
+      if (result.readOnly !== 0 || !Array.isArray(permissions) || !required.every(value => permissions.includes(value))) {
+        throw new BybitError("BYBIT_TRADE_PERMISSION_REQUIRED");
+      }
+      return { uid: accountUid(result.userID) };
+    });
   }
 
   async tradingInstrument(market, symbol, { signal } = {}) {
-    const category = tradingCategory(market);
-    const base = tradingBase(symbol);
-    const { result } = await this.#get(`${PUBLIC_ORIGIN}/v5/market/instruments-info?category=${category}&symbol=${symbol}`, signal);
-    return tradingRules(result, category, symbol, base);
+    return tradingRead("instrument", async () => {
+      const category = tradingCategory(market);
+      const base = tradingBase(symbol);
+      const { result } = await this.#get(`${PUBLIC_ORIGIN}/v5/market/instruments-info?category=${category}&symbol=${symbol}`, signal);
+      return tradingRules(result, category, symbol, base);
+    });
   }
 
   async tradingQuote(market, symbol, { signal } = {}) {
-    const category = tradingCategory(market);
-    tradingBase(symbol);
-    const { result, time } = await this.#get(`${PUBLIC_TICKERS}?category=${category}&symbol=${symbol}`, signal);
-    const [ticker] = responseList(result, category, 1);
-    requireResponse(ticker?.symbol === symbol);
-    const bid = strictNumber(ticker.bid1Price);
-    const ask = strictNumber(ticker.ask1Price);
-    const mark = strictNumber(category === "spot" ? ticker.lastPrice : ticker.markPrice);
-    requireResponse(bid > 0 && ask >= bid && mark > 0);
-    const nextFundingAt = category === "linear" ? stringTimestamp(ticker.nextFundingTime) : null;
-    requireResponse(nextFundingAt === null || (nextFundingAt >= time && nextFundingAt <= time + DAY_MS));
-    return { symbol, bid, ask, mark, time, nextFundingAt };
+    return tradingRead("quote", async () => {
+      const category = tradingCategory(market);
+      tradingBase(symbol);
+      const { result, time } = await this.#get(`${PUBLIC_TICKERS}?category=${category}&symbol=${symbol}`, signal);
+      const [ticker] = responseList(result, category, 1);
+      requireResponse(ticker?.symbol === symbol);
+      const bid = strictNumber(ticker.bid1Price);
+      const ask = strictNumber(ticker.ask1Price);
+      const mark = strictNumber(category === "spot" ? ticker.lastPrice : ticker.markPrice);
+      requireResponse(bid > 0 && ask >= bid && mark > 0);
+      const nextFundingAt = category === "linear" ? stringTimestamp(ticker.nextFundingTime) : null;
+      requireResponse(nextFundingAt === null || (nextFundingAt >= time && nextFundingAt <= time + DAY_MS));
+      return { symbol, bid, ask, mark, time, nextFundingAt };
+    });
   }
 
   async tradingAccount(environment, market, credentials, symbol, { signal } = {}) {
@@ -748,18 +770,26 @@ class BybitClient {
     const base = tradingBase(symbol);
     const connection = tradingConnection(environment, credentials);
     const futures = category === "linear";
-    const [wallet, orders, account, position] = await Promise.all([
-      this.#tradingGet(connection, "/v5/account/wallet-balance", { accountType: "UNIFIED", coin: "USDT," + base }, signal),
-      this.#tradingGet(connection, "/v5/order/realtime", { category, symbol, openOnly: 0, limit: 1 }, signal),
-      futures ? this.#tradingGet(connection, ACCOUNT_INFO_PATH, null, signal) : null,
-      futures ? this.#tradingGet(connection, "/v5/position/list", { category, symbol }, signal) : null
+    const [balances, hasOpenOrders, marginMode, position] = await Promise.all([
+      tradingRead("wallet", async () => {
+        // USDT-settled contracts need USDT collateral; their base can be absent from the wallet currency catalog.
+        const { result } = await this.#tradingGet(connection, "/v5/account/wallet-balance",
+          { accountType: "UNIFIED", coin: futures ? "USDT" : "USDT," + base }, signal);
+        return tradingWallet(result, base, futures);
+      }),
+      tradingRead("open-orders", async () => {
+        const { result } = await this.#tradingGet(connection, "/v5/order/realtime", { category, symbol, openOnly: 0, limit: 1 }, signal);
+        return tradingOpenOrders(result, category, symbol);
+      }),
+      futures ? tradingRead("account-info", async () => {
+        const { result } = await this.#tradingGet(connection, ACCOUNT_INFO_PATH, null, signal);
+        requireResponse(MARGIN_MODES.has(result.marginMode));
+        return result.marginMode;
+      }) : null,
+      futures ? tradingRead("position", () => this.#tradingGet(connection, "/v5/position/list", { category, symbol }, signal)) : null
     ]);
-    const balances = tradingWallet(wallet.result, base);
-    const hasOpenOrders = tradingOpenOrders(orders.result, category, symbol);
     if (!futures) return { ...balances, hasOpenOrders, position: null };
-    const { marginMode } = account.result;
-    requireResponse(MARGIN_MODES.has(marginMode));
-    const positionState = tradingPositionState(position.result, symbol, marginMode);
+    const positionState = await tradingRead("position", () => tradingPositionState(position.result, symbol, marginMode));
     // Futures entries require isolated cash and a one-way position.
     if (marginMode !== "ISOLATED_MARGIN" || positionState.positionMode === "hedge") balances.availableQuote = 0;
     return { ...balances, hasOpenOrders, marginMode, ...positionState };
@@ -1053,10 +1083,10 @@ class BybitClient {
       requireResponse(validTimestamp(payload.time));
       throw Object.assign(new BybitError(rejection.code), { exchangeCode: payload.retCode });
     }
-    if (RATE_LIMIT_CODES.has(payload.retCode)) throw new BybitError("BYBIT_RATE_LIMITED");
-    if (auth && payload.retCode === 10003) throw new BybitError(live ? "LIVE_KEY_ENVIRONMENT" : "DEMO_KEY_ENVIRONMENT");
-    if (auth && AUTH_CODES.has(payload.retCode)) throw new BybitError(authError);
-    if (payload.retCode !== 0) throw new BybitError("BYBIT_UNAVAILABLE");
+    if (RATE_LIMIT_CODES.has(payload.retCode)) throw new BybitError("BYBIT_RATE_LIMITED", payload.retCode);
+    if (auth && payload.retCode === 10003) throw new BybitError(live ? "LIVE_KEY_ENVIRONMENT" : "DEMO_KEY_ENVIRONMENT", payload.retCode);
+    if (auth && AUTH_CODES.has(payload.retCode)) throw new BybitError(authError, payload.retCode);
+    if (payload.retCode !== 0) throw new BybitError("BYBIT_UNAVAILABLE", payload.retCode);
     // Bybit can omit the response timestamp when returning account settings.
     const accountInfoWithoutTime = auth && body === undefined && !Object.hasOwn(payload, "time")
       && url === (live ? PUBLIC_ORIGIN : DEMO_ORIGIN) + ACCOUNT_INFO_PATH;
@@ -1066,4 +1096,4 @@ class BybitClient {
   }
 }
 
-module.exports = { BybitClient, USDT_SYMBOL };
+module.exports = { BybitClient, USDT_SYMBOL, TRADING_READ_STAGES };

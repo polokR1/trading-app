@@ -12,6 +12,7 @@ const { TERMINAL, OUTSTANDING, initialState, validateState, expectedSide, dayAt,
 const { advanceProtection, stopTriggered, protectionView } = require("./exchange-protection");
 const { exchangePerformance } = require("./exchange-performance");
 const { DEFAULT_HOLD_MINUTES, holdMinutes, holdDeadline } = require("./hold-duration");
+const { diagnosticReadFailure } = require("./diagnostic-log");
 
 const POLL_MS = 5_000;
 const SCAN_MS = 60_000;
@@ -20,11 +21,13 @@ const RETRY_MS = 60_000;
 const MAX_DRIFT = 0.005;
 const MAX_CANDIDATE_CHECKS = 5;
 const FUNDING_WINDOW_MS = 7 * 86_400_000 - 1;
+const READINESS_SYMBOL = "BTCUSDT";
 
 const STATUS_TEXT = Object.freeze({
   stopped: "Automat zatrzymany.",
   checking: "Sprawdzanie połączenia i stanu rachunku Bybit.",
   connected: "Bybit potwierdził uprawnienia klucza do wybranego rynku.",
+  "entry-read-ready": "Sprawdzono uprawnienia, stan rachunku i notowanie BTCUSDT.",
   scanning: "Analiza świec, notowań i komunikatów Bybit.",
   "no-signal": "Brak sygnału, który przeszedł ocenę modelu.",
   "entry-used": "Automat podjął już próbę wejścia na tej parze w bieżącej świecy.",
@@ -113,7 +116,7 @@ class ExchangeBook {
     Object.assign(this, { environment, market, bybit, now, monotonicNow, readCredentials, log });
     this.scanner = scanner ?? new ExchangeScanner({ market, bybit, now, scanSettings: () => scanSettings?.(environment, market) });
     this.running = this.protecting = this.closed = this.closeRequested = this.readRequested = this.submitting = false;
-    this.auth = this.account = this.job = this.controller = this.lastScan = this.mark = this.runUid = this.fatal = null;
+    this.auth = this.account = this.job = this.controller = this.lastScan = this.lastReadFailure = this.mark = this.runUid = this.fatal = null;
     this.nextAt = this.nextScanAt = 0;
     this.transition("stopped", "stopped");
     const book = environment === "live-trading" ? "live" : "demo";
@@ -178,7 +181,7 @@ class ExchangeBook {
       running: this.running, protecting: this.protecting, closing: this.closeRequested, status: this.status, reasonCode: this.reasonCode, message: STATUS_TEXT[this.reasonCode],
       account: this.account, performance, position: viewPosition, pending: orderView(pending), orders: orders.slice(0, 100).map(orderView),
       netToday: net, day: new Date(dayAt(this.now())).toISOString().slice(0, 10), dayLocked: locked,
-      fundingPending: Boolean(fundingReview), lastScan: this.lastScan });
+      fundingPending: Boolean(fundingReview), lastScan: this.lastScan, lastReadFailure: this.lastReadFailure });
   }
 
   configure(config) {
@@ -272,6 +275,7 @@ class ExchangeBook {
 
   handleIssue(error) {
     const { code } = error;
+    this.lastReadFailure = diagnosticReadFailure(error);
     const blocked = new Set(["no-key", "account-mismatch", "key-error", "credentials-error"]);
     let reason = "exchange-error";
     if (code === "BYBIT_RATE_LIMITED") reason = "rate-limit";
@@ -285,7 +289,9 @@ class ExchangeBook {
     }
     if (reason !== "quote-stale") this.nextAt = this.monotonicNow() + RETRY_MS;
     this.transition(blocked.has(reason) ? "error" : "waiting", reason);
-    this.emit("operation-error", { operation: "tick", errorCode: code });
+    const failure = this.lastReadFailure;
+    this.emit("operation-error", { operation: "tick", errorCode: failure?.code ?? code,
+      readStage: failure?.readStage, exchangeCode: failure?.exchangeCode });
   }
 
   async authorize(client, signal, refresh) {
@@ -314,15 +320,33 @@ class ExchangeBook {
     if (this.state.position) return this.monitorPosition(client, auth, signal, refresh);
     this.closeRequested = false;
     this.protecting = false;
-    if (!this.running || refresh) {
-      this.transition(this.running ? "running" : "stopped", "connected");
-      return;
-    }
+    if (refresh) return this.readReadiness(client, auth, signal);
+    if (!this.running) return this.transition("stopped", "connected");
     if (this.lockLoss(0)) {
       this.transition("day-limit", "day-limit");
       return;
     }
     if (this.monotonicNow() >= this.nextScanAt) await this.scanEntries(client, auth, signal);
+  }
+
+  async readReadiness(client, auth, signal) {
+    const symbol = READINESS_SYMBOL;
+    const [, account, quote] = await Promise.all([
+      client.tradingInstrument(this.market, symbol, { signal }),
+      client.tradingAccount(this.environment, this.market, auth.credentials, symbol, { signal }),
+      client.tradingQuote(this.market, symbol, { signal })
+    ]);
+    signal.throwIfAborted();
+    if (!liveQuote(quote, symbol, this.now())) throw Object.assign(issue("BYBIT_INVALID_RESPONSE"), { readStage: "quote" });
+    this.lastReadFailure = null;
+    if (this.market === "futures") {
+      const reason = account.positionMode === "hedge" ? "futures-hedge-mode" : !marketModeOK(account) ? "futures-mode" : null;
+      if (reason) {
+        this.emit("state-transition", { status: "waiting", reasonCode: reason, symbol });
+        return this.transition("waiting", reason);
+      }
+    }
+    return this.transition(this.running ? "running" : "stopped", "entry-read-ready");
   }
 
   lockLoss(openPnl) {
@@ -378,6 +402,7 @@ class ExchangeBook {
       client.tradingAccount(this.environment, this.market, auth.credentials, symbol, { signal })
     ]);
     signal.throwIfAborted();
+    this.lastReadFailure = null;
     if (this.market === "futures" && account.positionMode === "hedge") return "futures-hedge-mode";
     if (account.hasOpenOrders !== false || (this.market === "spot"
       ? !onlyTrackedSpotResidual(account, this.state.orders, auth.uid, symbol) : account.position?.qty !== 0)) return "account-busy";

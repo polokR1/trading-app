@@ -24,7 +24,7 @@ const QUOTE_MAX_AGE_MS = 15000;
 const MAX_FUTURE_MS = 2000;
 const DEMO_INTERVAL_MS = 5000;
 const AUTO_COMMANDS = ["autoSnapshot", "autoConfigure", "autoStart", "autoStop"];
-const FUTURES_COMMANDS = ["futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop"];
+const FUTURES_COMMANDS = ["futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop", "futuresAutoNewRiskSession"];
 const forMarkets = make => Object.fromEntries(schema.MARKETS.map(market => [market, make(market)]));
 const stopped = () => forMarkets(() => false);
 const stoppedBooks = () => Object.fromEntries(schema.PAPER_ENVIRONMENTS.map(book => [book, stopped()]));
@@ -418,13 +418,15 @@ class TradingService {
   }
 
   dispatchFutures(command) {
-    const keys = command.type === "futuresAutoConfigure" ? ["type", "environment", "risk"] : ["type", "environment"];
+    const keys = command.type === "futuresAutoConfigure" ? ["type", "environment", "risk"]
+      : command.type === "futuresAutoNewRiskSession" ? ["type", "environment", "confirmed"] : ["type", "environment"];
     if (command.environment !== "paper-futures" || Reflect.ownKeys(command).length !== keys.length
         || !keys.every(key => Object.hasOwn(command, key))) throw error("VALIDATION_ERROR", "Nieprawidłowa operacja Futures Paper.");
     if (command.type === "futuresAutoSnapshot") return this.futuresPaper.snapshot();
     if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
     if (command.type === "futuresAutoConfigure") return this.futuresPaper.configure(command.risk);
     if (command.type === "futuresAutoStart") return this.futuresPaper.start();
+    if (command.type === "futuresAutoNewRiskSession") return this.futuresPaper.newRiskSession(command.confirmed);
     return this.futuresPaper.stop();
   }
 

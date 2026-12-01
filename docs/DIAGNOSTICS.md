@@ -7,7 +7,7 @@ Na panelu **Co robi aplikacja** wybierz **Otwórz dziennik**. Windows otworzy fo
 | `session-start`, `session-end`, `worker-start`, `worker-stop` | Wersja i granice pracy procesu. Nagłe wyłączenie może pozostawić ostatni wpis bez znacznika zakończenia. |
 | `heartbeat` | Co minutę utrwalany jest stan automatów Paper i aktywnych automatów Bybit albo automatów z pozycją lub zleceniem do rozliczenia. Przerwa między wpisami pomaga wykryć uśpienie komputera lub zamknięcie procesu. |
 | `scan-complete` | `filtered` to liczba par spełniających filtry rynku, `scanned` od wersji 0.9.2 to liczba sprawdzonych w bieżącym cyklu, a `analyzed` to liczba ocenionych przez model w ostatnim skanie. `eligible` na poziomie wpisu to liczba dopuszczonych kandydatów, a `eligible` w kandydacie to jego decyzja. |
-| `quote-error`, `scan-error`, `operation-error` | Stałe kody błędów transmisji, skanowania i rozliczeń. |
+| `quote-error`, `scan-error`, `operation-error` | Stałe kody błędów transmisji, skanowania i rozliczeń. Dla odczytów automatu Bybit pole `readStage` wskazuje etap, np. `wallet` lub `position`. Gdy Bybit zwraca kod błędu API, pole `exchangeCode` zapisuje jego wartość liczbową. |
 | `engine-start`, `engine-stop`, `trade-open`, `trade-close`, `funding`, `risk-stop`, `daily-goal` | Włączenie i zatrzymanie automatów, transakcje wirtualne, rozliczone kwoty fundingu i limity. |
 | `state-transition`, `operation-complete` | Przesunięcie stopu kroczącego zapisuje kod `trailing-stop` i poziom ceny. Uzgodnienie potwierdzonego zlecenia giełdowego zapisuje działanie `exchangeSettle`. Szczegóły wykonań widzisz w panelu. |
 

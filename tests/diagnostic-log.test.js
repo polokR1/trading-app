@@ -63,6 +63,18 @@ test("drops arbitrary fields, raw errors, strings and nested payloads rather tha
   assert.deepEqual(entries(directory).at(-1).details, { errorCode: "BYBIT_RATE_LIMITED", reasonCode: "stale-quote" });
 });
 
+test("records only known Bybit read stages and bounded integer return codes", t => {
+  const { log, directory } = fixture(t);
+  log.record("operation-error", { errorCode: "BYBIT_UNAVAILABLE", readStage: "wallet", exchangeCode: 10001 });
+  log.record("operation-error", { errorCode: "BYBIT_UNAVAILABLE", readStage: "private request", exchangeCode: 10001 });
+  log.record("operation-error", { errorCode: "BYBIT_UNAVAILABLE", readStage: "wallet", exchangeCode: "10001" });
+  assert.deepEqual(entries(directory).slice(1).map(entry => entry.details), [
+    { errorCode: "BYBIT_UNAVAILABLE", readStage: "wallet", exchangeCode: 10001 },
+    { errorCode: "BYBIT_UNAVAILABLE" },
+    { errorCode: "BYBIT_UNAVAILABLE", readStage: "wallet" }
+  ]);
+});
+
 test("rotates by size and UTC day and retains only its own bounded regular files", t => {
   const { log, directory, time } = fixture(t, { maxBytes: 1500, maxFiles: 3 });
   fs.writeFileSync(path.join(directory, "keep.txt"), "unrelated");

@@ -5,6 +5,9 @@
     <string name="futures">Futures</string>
     <string name="start_spot">Uruchom Spot</string>
     <string name="start_futures">Uruchom Futures</string>
+    <string name="futures_new_risk_session">Nowa sesja ryzyka Futures</string>
+    <string name="futures_new_risk_message">Automat Futures Paper osiągnął limit obsunięcia. Nowa sesja ustawi punkt odniesienia dla limitu na poziomie bieżącego salda i wznowi symulację. Zapisane straty i historia transakcji pozostaną widoczne.</string>
+    <string name="futures_new_risk_confirm">Rozpocznij nową sesję</string>
     <string name="stop_spot">Zatrzymaj Spot</string>
     <string name="stop_futures">Zatrzymaj Futures</string>
     <string name="stop">Zatrzymaj wszystkie</string>

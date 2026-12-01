@@ -6,6 +6,8 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 const { createPaperRuntime, publicMarketFetch } = require("../src/main/js/android-paper.cjs");
+const { Store } = require("../../backend/store");
+const { initialize, validate } = require("../../backend/futures-portfolio");
 const backend = join(__dirname, "../../backend");
 
 test("the Android feed accepts public Bybit GET endpoints and refuses private or mutating requests", async () => {
@@ -171,4 +173,50 @@ test("Android settings reject invalid values and protect the selected running mo
     paper.close();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("the Android bridge retains a Futures drawdown until separate confirmation", async t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-risk-session-"));
+  let paper;
+  t.after(() => {
+    paper?.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const store = new Store(root, "paper-futures");
+  // Reopen a stopped account whose previous session breached its peak.
+  const halted = { ...initialize(), peak: 12_000, halt: "drawdown" };
+  validate(halted);
+  try { store.save(halted, 0, { type: "risk-limit", market: "futures" }); }
+  finally { store.close(); }
+  const requests = [];
+  const fetch = async input => {
+    requests.push(new URL(input).searchParams.get("category"));
+    throw new Error("offline");
+  };
+  paper = createPaperRuntime(root, { fetch, backend });
+  const initial = paper.snapshot().futures;
+  assert.equal(initial.halt, "drawdown");
+  assert.equal(initial.canStartNewRiskSession, true);
+  paper.setMarkets(false, true);
+  assert.equal(paper.snapshot().futures.running, false);
+  assert.equal(paper.snapshot().futures.revision, initial.revision);
+  assert.deepEqual(requests, []);
+  for (const response of [undefined, false, "true"]) {
+    assert.throws(() => paper.startNewFuturesRiskSession(response), { code: "VALIDATION_ERROR" });
+    assert.deepEqual(paper.snapshot().futures, initial);
+  }
+  paper.setMarkets(true, false);
+  paper.startNewFuturesRiskSession(true);
+  paper.setMarkets(true, true);
+  const resumed = paper.snapshot();
+  assert.equal(resumed.spot.running, true);
+  assert.equal(resumed.futures.running, true);
+  assert.equal(resumed.futures.halt, null);
+  assert.equal(resumed.futures.canStartNewRiskSession, false);
+  assert.equal(resumed.futures.cash, initial.cash);
+  assert.equal(resumed.futures.realized, initial.realized);
+  assert.equal(resumed.futures.revision, initial.revision + 1);
+  assert.throws(() => paper.startNewFuturesRiskSession(true), { code: "VALIDATION_ERROR" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(requests.includes("spot") && requests.includes("linear"));
 });

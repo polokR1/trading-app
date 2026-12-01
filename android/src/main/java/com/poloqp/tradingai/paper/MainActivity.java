@@ -2,6 +2,7 @@ package com.poloqp.tradingai.paper;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -22,10 +23,12 @@ import java.util.Date;
 public final class MainActivity extends Activity {
     private static final int NOTIFICATION_PERMISSION = 1;
     private static final String PENDING_MARKET = "pendingMarket";
+    private static final String PENDING_RISK_CONFIRMATION = "pendingRiskConfirmation";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final DateFormat clock = DateFormat.getTimeInstance(DateFormat.MEDIUM);
     private final NumberFormat amounts = NumberFormat.getNumberInstance();
     private int pendingMarket;
+    private boolean pendingRiskConfirmation;
     private TextView spotStatus;
     private TextView futuresStatus;
     private TextView engineStatus;
@@ -75,7 +78,10 @@ public final class MainActivity extends Activity {
         futuresAction.setOnClickListener(v -> toggle(PaperService.FUTURES));
         spotSettings.setOnClickListener(v -> openSettings(PaperService.SPOT));
         futuresSettings.setOnClickListener(v -> openSettings(PaperService.FUTURES));
-        if (saved != null) pendingMarket = saved.getInt(PENDING_MARKET);
+        if (saved != null) {
+            pendingMarket = saved.getInt(PENDING_MARKET);
+            pendingRiskConfirmation = saved.getBoolean(PENDING_RISK_CONFIRMATION);
+        }
     }
 
     @Override protected void onResume() {
@@ -94,6 +100,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle saved) {
         saved.putInt(PENDING_MARKET, pendingMarket);
+        saved.putBoolean(PENDING_RISK_CONFIRMATION, pendingRiskConfirmation);
         super.onSaveInstanceState(saved);
     }
 
@@ -105,14 +112,33 @@ public final class MainActivity extends Activity {
                 .putExtra(PaperService.MARKET, market));
             return;
         }
+        if (market == PaperService.FUTURES && canStartNewRiskSession(state)) {
+            new AlertDialog.Builder(this)
+                .setTitle(R.string.futures_new_risk_session)
+                .setMessage(R.string.futures_new_risk_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.futures_new_risk_confirm, (dialog, button) -> {
+                    if (resumed && canStartNewRiskSession(PaperService.state())) requestStart(market, true);
+                })
+                .show();
+        } else requestStart(market, false);
+    }
+
+    private static boolean canStartNewRiskSession(PaperService.State state) {
+        return state.phase() != PaperService.Phase.STOPPING && (state.requestedMarkets() & PaperService.FUTURES) == 0
+            && state.report() != null && state.report().futures().canStartNewRiskSession();
+    }
+
+    private void requestStart(int market, boolean confirmedRiskSession) {
         var preferences = getPreferences(MODE_PRIVATE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 && !preferences.getBoolean("askedNotifications", false)) {
             preferences.edit().putBoolean("askedNotifications", true).apply();
             pendingMarket = market;
+            pendingRiskConfirmation = confirmedRiskSession;
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
-        } else startEngine(market);
+        } else startEngine(market, confirmedRiskSession);
     }
 
     @Override
@@ -120,14 +146,18 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(code, permissions, results);
         if (code != NOTIFICATION_PERMISSION) return;
         int market = pendingMarket;
+        boolean confirmedRiskSession = pendingRiskConfirmation;
         pendingMarket = 0;
-        if (results.length > 0 && market != 0) startEngine(market);
+        pendingRiskConfirmation = false;
+        if (results.length > 0 && market != 0) startEngine(market, confirmedRiskSession);
     }
 
-    private void startEngine(int market) {
+    private void startEngine(int market, boolean confirmedRiskSession) {
+        if (confirmedRiskSession && !canStartNewRiskSession(PaperService.state())) return;
         try {
             startForegroundService(new Intent(this, PaperService.class).setAction(PaperService.START)
-                .putExtra(PaperService.MARKET, market));
+                .putExtra(PaperService.MARKET, market)
+                .putExtra(PaperService.CONFIRMED_FUTURES_RISK_SESSION, confirmedRiskSession));
         } catch (IllegalStateException | SecurityException error) {
             Toast.makeText(this, R.string.start_failed, Toast.LENGTH_LONG).show();
         }
@@ -178,7 +208,8 @@ public final class MainActivity extends Activity {
         spotAction.setEnabled(phase != PaperService.Phase.STOPPING);
         futuresAction.setEnabled(phase != PaperService.Phase.STOPPING);
         spotAction.setText(spot ? R.string.stop_spot : R.string.start_spot);
-        futuresAction.setText(futures ? R.string.stop_futures : R.string.start_futures);
+        futuresAction.setText(futures ? R.string.stop_futures : canStartNewRiskSession(current)
+            ? R.string.futures_new_risk_session : R.string.start_futures);
         spotSettings.setEnabled(!readingSettings && canEdit(current, PaperService.SPOT));
         futuresSettings.setEnabled(!readingSettings && canEdit(current, PaperService.FUTURES));
         spotSettings.setText(spot ? R.string.settings_pause_spot : R.string.settings_spot);
@@ -228,8 +259,8 @@ public final class MainActivity extends Activity {
             label.setText(requested ? R.string.engine_starting : R.string.market_stopped);
             return;
         }
-        String message = requested ? (market.running() ? market.message() : getString(R.string.engine_starting))
-            : getString(R.string.market_stopped);
+        String message = market.halt() != null || (requested && market.running()) ? market.message()
+            : getString(requested ? R.string.engine_starting : R.string.market_stopped);
         String time = market.time() > 0 ? clock.format(new Date(market.time())) : getString(R.string.no_quote);
         label.setText(getString(R.string.market_summary, message, money(market.equity()), money(market.cash()),
             money(market.realized()), time, market.positions(), market.trades()));

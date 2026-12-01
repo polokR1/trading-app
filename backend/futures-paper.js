@@ -65,11 +65,10 @@ class FuturesPaper {
   }
   start() {
     if (this.running) return this.snapshot();
-    const { halt, cash, positions, trades } = this.state;
+    const { halt } = this.state;
+    // Ordinary Start may reconcile or protect a halted book, but cannot reset its loss limit.
+    if (this.canStartNewRiskSession()) return this.snapshot();
     if (halt === "emergency") this.commit({ ...this.state, halt: null }, "resume");
-    if (halt === "drawdown" && !positions.length && trades.every(t => t.fundingCheckedAt >= t.closedAt)) {
-      this.commit({ ...this.state, halt: null, peak: cash }, "new-risk-session");
-    }
     this.market = null;
     this.analysis = null;
     this.visitedSymbols = new Set();
@@ -80,6 +79,18 @@ class FuturesPaper {
     this.running = true;
     this.emit("engine-start", { risk: this.state.risk });
     return this.snapshot();
+  }
+  canStartNewRiskSession() {
+    return !this.running && this.state.halt === "drawdown" && this.state.positions.length === 0
+      && this.state.trades.every(trade => trade.fundingCheckedAt >= trade.closedAt);
+  }
+  newRiskSession(confirmed) {
+    if (confirmed !== true || !this.canStartNewRiskSession()) {
+      throw commandError("Nowa sesja ryzyka Futures Paper wymaga potwierdzenia, zatrzymanego automatu, zamkniętych pozycji i rozliczonego fundingu.");
+    }
+    this.commit({ ...this.state, halt: null, peak: this.state.cash }, "new-risk-session");
+    this.emit("state-transition", { reasonCode: "new-risk-session", risk: this.state.risk, halted: false });
+    return this.start();
   }
   stop() {
     const wasRunning = this.running;
@@ -112,7 +123,7 @@ class FuturesPaper {
     if (this.state.halt) {
       status = "halted";
       message = this.state.halt === "emergency" ? "Zatrzymano awaryjnie Futures Paper."
-        : "Przekroczono limit obsunięcia Futures Paper. Wznowienie wymaga ręcznego uruchomienia.";
+        : "Przekroczono limit obsunięcia Futures Paper. Nowa sesja ryzyka wymaga osobnego potwierdzenia.";
     } else if (this.running && !view.fundingComplete) {
       status = "waiting";
       message = this.fundingProblem ?? "Rozliczanie potwierdzonych stawek funding. Wycena i nowe wejścia czekają; wyjścia ochronne pozostają aktywne.";
@@ -130,6 +141,7 @@ class FuturesPaper {
         : "Żaden kontrakt Futures nie spełnia warunków wejścia. Automat czeka na kolejne dane.";
     }
     return structuredClone({ environment: ENVIRONMENT, revision: this.revision, running: this.running, status, message,
+      halt: this.state.halt, canStartNewRiskSession: this.canStartNewRiskSession(),
       risk: this.state.risk, limits: LIMITS[this.state.risk], leverage: 1, cash: this.state.cash, equity: view.equity,
       realized: this.state.realized, fees: this.state.fees, funding: this.state.funding,
       fundingComplete: view.fundingComplete, fundingBasis: "entry-notional-simulated", collateral: view.collateral,

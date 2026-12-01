@@ -840,7 +840,7 @@
   render();
   const methods = ["snapshot", "configure", "open", "close", "step", "run", "kill", "arm", "refreshDemo",
     "status", "onStatus", "autoSnapshot", "autoConfigure", "autoStart", "autoStop",
-    "futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop"];
+    "futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop", "futuresAutoNewRiskSession"];
   if (!bridge || methods.some(method => typeof bridge[method] !== "function")) {
     engineStatus = { state: "failed", message: "Brak bezpiecznego połączenia z silnikiem aplikacji. Uruchom panel przez aplikację Windows." };
     render();

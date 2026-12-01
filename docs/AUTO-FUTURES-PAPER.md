@@ -2,6 +2,14 @@
 
 W zakładce **Auto Futures Paper** wybierz poziom ryzyka i kliknij **Uruchom automat**. Tryb symuluje pozycje long i short na kontraktach bezterminowych Bybit na kryptowaluty rozliczanych w USDT. Ma osobny rachunek 10 000 wirtualnych USDT. Po restarcie otwarte pozycje pozostają zapisane i wymagają ponownego uruchomienia automatu. Przycisk **Zatrzymaj** wstrzymuje też modelowane wyjścia. Dzienny cel zysku jest dostępny w zakładce Auto Paper dla Spot.
 
+## Wznowienie po przekroczeniu limitu straty
+
+Przekroczony limit obsunięcia pozostaje zapisany po zatrzymaniu, zamknięciu aplikacji i ponownym uruchomieniu. Zwykłe **Uruchom automat** nie zeruje tej blokady ani szczytu kapitału. Jeśli zostały otwarte pozycje lub niepełne rozliczenie fundingu, pozwala wznowić ich ochronę i rozliczenie bez nowych wejść.
+
+Dopiero po zamknięciu wszystkich pozycji, potwierdzeniu fundingu i zatrzymaniu automatu dostępny jest osobny przycisk **Nowa sesja ryzyka**. Potwierdzenie rozpoczyna nową sesję od bieżącego salda. Dotychczasowe transakcje, wynik, prowizje i poziom ryzyka pozostają zapisane. Anulowanie potwierdzenia nie zmienia rachunku.
+
+Stop loss i limit czasu są obsługiwane lokalnie przy dostępnych świeżych notowaniach. Wyłączony proces, uśpienie urządzenia albo brak sieci mogą przerwać ochronę. Po wznowieniu wyjście używa dostępnej ceny bid/ask; aplikacja nie dopisuje wykonania po historycznej cenie stopu. Ustawione 2% nie gwarantuje maksymalnej straty 2% podczas przerwy.
+
 ## Jak wybierane są zlecenia
 
 1. Program pobiera katalog kontraktów, najlepsze ceny kupna i sprzedaży oraz obrót 24-godzinny. Od wersji 0.9.1 do nowych wejść dopuszcza standardowe kontrakty krypto oraz kategorię `innovation` według oznaczeń Bybit. Filtr pomija ETF-y, akcje, towary, forex oraz instrumenty bez rozpoznanej klasy i nadal umożliwia wycenę i zamykanie wcześniejszych pozycji. Filtry obrotu i spreadu są wspólne dla Auto Paper i Auto Futures Paper. Od wersji 0.9.2 kolejne skany przechodzą przez płynne kontrakty grupami, domyślnie po osiem, zaczynając od największego obrotu. Panel pokazuje liczbę kontraktów sprawdzonych w cyklu i ocenionych w ostatnim skanie. Zmiana filtrów wymaga wstrzymania obu automatów. [Katalog kontraktów Bybit](https://bybit-exchange.github.io/docs/v5/market/instrument) · [Typy instrumentów Bybit](https://bybit-exchange.github.io/docs/v5/enum#symboltype)

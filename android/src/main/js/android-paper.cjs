@@ -58,6 +58,8 @@ function marketStatus(snapshot, settings) {
     realized: snapshot.realized,
     revision: snapshot.revision,
     risk: snapshot.risk,
+    halt: snapshot.halt ?? null,
+    canStartNewRiskSession: snapshot.canStartNewRiskSession === true,
     settings
   };
 }
@@ -97,6 +99,9 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
       if (runSpot !== command("spot", "Snapshot").running) command("spot", runSpot ? "Start" : "Stop");
       if (runFutures !== command("futures", "Snapshot").running) command("futures", runFutures ? "Start" : "Stop");
       tick();
+    },
+    startNewFuturesRiskSession(confirmed) {
+      command("futures", "NewRiskSession", { confirmed });
     },
     tick,
     saveRisk(market, risk) {

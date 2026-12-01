@@ -136,11 +136,11 @@ test("account verification bounds unborrowed coin balances and checks the empty 
     switch (url.pathname) {
       case "/v5/account/wallet-balance":
         assert.equal(url.searchParams.get("accountType"), "UNIFIED");
-        assert.equal(url.searchParams.get("coin"), "USDT,ETH");
+        assert.equal(url.searchParams.get("coin"), market === "spot" ? "USDT,ETH" : "USDT");
         return payload({ list: [{ accountType: "UNIFIED", totalAvailableBalance: "10000", coin: [
           walletCoin("USDT", "110", { locked: "10", spotBorrow: "5", borrowAmount: "6", accruedInterest: "1",
             totalOrderIM: "15", totalPositionIM: "16", bonus: "12", unrealisedPnl: "-10" }),
-          walletCoin("ETH", "2", { locked: "1", borrowAmount: "1" })
+          ...(market === "spot" ? [walletCoin("ETH", "2", { locked: "1", borrowAmount: "1" })] : [])
         ] }] });
       case "/v5/order/realtime":
         assert.equal(url.searchParams.get("symbol"), SYMBOL);
@@ -161,7 +161,7 @@ test("account verification bounds unborrowed coin balances and checks the empty 
   assert.deepEqual(spot, { availableQuote: 40, baseBalance: 0, baseHeld: 2, baseBorrowed: true,
     hasOpenOrders: true, position: null });
   const futures = await account("futures").client.tradingAccount(DEMO, "futures", FAKE, SYMBOL);
-  assert.deepEqual(futures, { ...spot, hasOpenOrders: false, marginMode: "ISOLATED_MARGIN",
+  assert.deepEqual(futures, { ...spot, baseBalance: 0, baseHeld: 0, baseBorrowed: false, hasOpenOrders: false, marginMode: "ISOLATED_MARGIN",
     position: { qty: 0, side: null, positionIdx: 0, leverage: 1, autoAddMargin: false, averagePrice: null, seq: null } });
   const portfolio = account("futures", [{ ...emptyPosition, size: "1", side: "Sell", leverage: "", avgPrice: "2000.10", seq: "9007199254741002" }],
     { marginMode: "PORTFOLIO_MARGIN" });
@@ -228,6 +228,114 @@ test("Futures recognizes a matched Hedge pair and withholds trading capacity", a
   }
   await assert.rejects(readFuturesAccount(LIVE, { positionRows: [flatPosition], positionCursor }),
     { code: "BYBIT_INVALID_RESPONSE" });
+});
+
+test("pre-submit reads identify the failed endpoint stage without exposing upstream details", async () => {
+  const stages = [
+    ["identity", "/v5/user/query-api", client => client.tradingIdentity(LIVE, "futures", FAKE)],
+    ["instrument", "/v5/market/instruments-info", client => client.tradingInstrument("futures", SYMBOL)],
+    ["quote", "/v5/market/tickers", client => client.tradingQuote("futures", SYMBOL)],
+    ["wallet", "/v5/account/wallet-balance"],
+    ["open-orders", "/v5/order/realtime"],
+    ["account-info", "/v5/account/info"],
+    ["position", "/v5/position/list"]
+  ];
+  const results = {
+    "/v5/account/wallet-balance": { list: [{ accountType: "UNIFIED", coin: [walletCoin("USDT", "110")] }] },
+    "/v5/order/realtime": { category: "linear", nextPageCursor: "", list: [] },
+    "/v5/account/info": { marginMode: "ISOLATED_MARGIN" },
+    "/v5/position/list": { category: "linear", nextPageCursor: "", list: [flatPosition] }
+  };
+  for (const [readStage, failedPath, operation] of stages) {
+    for (const failure of ["api", "parser", "network"]) {
+      const { client } = fixture(url => {
+        if (url.pathname !== failedPath) return payload(results[url.pathname]);
+        if (failure === "network") throw new Error("sensitive-url-and-credentials");
+        const malformed = readStage === "identity" ? { userID: "invalid", readOnly: 0,
+          permissions: { ContractTrade: ["Order", "Position"] } } : {};
+        return payload(failure === "parser" ? malformed : { sensitive: "private-response" }, failure === "api" ? 10001 : 0);
+      }, ["instrument", "quote"].includes(readStage) ? {} : { environment: LIVE });
+      await assert.rejects(operation ? operation(client) : client.tradingAccount(LIVE, "futures", FAKE, SYMBOL), error => {
+        assert.equal(error.readStage, readStage, readStage + "/" + failure);
+        assert.equal(error.code, failure === "parser" ? "BYBIT_INVALID_RESPONSE" : "BYBIT_UNAVAILABLE");
+        assert.equal(error.exchangeCode, failure === "api" ? 10001 : undefined);
+        assert.equal(error.cause, undefined);
+        assert.doesNotMatch(String(error) + JSON.stringify(error), /sensitive|private-response|retMsg|https:|fixture-key|fixture-secret/);
+        return true;
+      });
+    }
+  }
+});
+
+test("pre-submit diagnostics preserve safe numeric Bybit failures and reject untrusted code values", async () => {
+  for (const [retCode, code, exchangeCode] of [
+    [10006, "BYBIT_RATE_LIMITED", 10006],
+    [10003, "LIVE_KEY_ENVIRONMENT", 10003],
+    [10004, "LIVE_AUTH", 10004],
+    [-1, "LIVE_AUTH", -1],
+    [10001, "BYBIT_UNAVAILABLE", 10001],
+    ["10001", "BYBIT_INVALID_RESPONSE", undefined],
+    [10001.25, "BYBIT_INVALID_RESPONSE", undefined],
+    [2_147_483_648, "BYBIT_UNAVAILABLE", undefined]
+  ]) {
+    const { client } = fixture(() => payload({}, retCode), { environment: LIVE });
+    await assert.rejects(client.tradingIdentity(LIVE, "futures", FAKE), error => {
+      assert.equal(error.readStage, "identity");
+      assert.equal(error.code, code);
+      assert.equal(error.exchangeCode, exchangeCode);
+      assert.doesNotMatch(JSON.stringify(error), /sensitive response text|fixture-key|fixture-secret/);
+      return true;
+    });
+  }
+});
+
+test("USDT Futures verifies settlement collateral without requesting a contract base coin from the wallet", async () => {
+  for (const symbol of ["AVAAIUSDT", "BTWUSDT", "ZORAUSDT", "ETHUSDT"]) {
+    const f = fixture(url => {
+      switch (url.pathname) {
+        case "/v5/account/wallet-balance":
+          // A derivatives contract base is not necessarily a supported wallet currency.
+          if (url.searchParams.get("coin") !== "USDT") return payload({}, 10001);
+          return payload({ list: [{ accountType: "UNIFIED", totalAvailableBalance: "", coin: [walletCoin("USDT", "110")] }] });
+        case "/v5/order/realtime": return list("linear", []);
+        case "/v5/account/info": return payload({ marginMode: "ISOLATED_MARGIN" });
+        case "/v5/position/list": return list("linear", [{ ...flatPosition, symbol }]);
+        default: assert.fail("Unexpected pre-submit endpoint");
+      }
+    }, { environment: LIVE });
+    const account = await f.client.tradingAccount(LIVE, "futures", FAKE, symbol);
+    assert.equal(account.availableQuote, 110);
+    assert.equal(account.baseBalance, 0);
+    assert.equal(account.baseHeld, 0);
+    assert.equal(account.baseBorrowed, false);
+    assert.equal(account.position.qty, 0);
+    assert.equal(f.calls.find(call => call.url.pathname === "/v5/account/wallet-balance").url.searchParams.get("coin"), "USDT");
+  }
+});
+
+test("Futures rejects unrequested wallet currencies while Spot still verifies base holdings", async () => {
+  for (const market of ["spot", "futures"]) {
+    const f = fixture(url => {
+      switch (url.pathname) {
+        case "/v5/account/wallet-balance":
+          return payload({ list: [{ accountType: "UNIFIED", coin: [walletCoin("USDT", "110"), walletCoin("ETH", "2")] }] });
+        case "/v5/order/realtime": return list(market === "spot" ? "spot" : "linear", []);
+        case "/v5/account/info": return payload({ marginMode: "ISOLATED_MARGIN" });
+        case "/v5/position/list": return list("linear", [flatPosition]);
+        default: assert.fail("Unexpected pre-submit endpoint");
+      }
+    }, { environment: LIVE });
+    if (market === "futures") {
+      await assert.rejects(f.client.tradingAccount(LIVE, market, FAKE, SYMBOL), {
+        code: "BYBIT_INVALID_RESPONSE", readStage: "wallet"
+      });
+    } else {
+      const account = await f.client.tradingAccount(LIVE, market, FAKE, SYMBOL);
+      assert.equal(account.baseBalance, 2);
+      assert.equal(account.baseHeld, 2);
+      assert.equal(f.calls[0].url.searchParams.get("coin"), "USDT,ETH");
+    }
+  }
 });
 
 const order = { ...FIND, side: "Buy", qty: "0.01", price: "2000.00", reduceOnly: false };
