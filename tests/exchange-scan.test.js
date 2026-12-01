@@ -79,6 +79,11 @@ test("Spot returns validated long candidates in net score order using only publi
   assert.equal(result.time, NOW);
   assert.equal(result.checked, 3);
   assert.equal(result.reason, null);
+  assert.equal(result.reviewed.length, 3, "includes analyzed but rejected symbols");
+  assert.ok(result.reviewed.some(item => item.symbol === "CCCUSDT" && !item.eligible && item.reason));
+  assert.ok(result.reviewed.some(item => item.symbol === "BBBUSDT" && item.eligible && Number.isFinite(item.score)));
+  assert.ok(result.reviewed.every(item => Object.keys(item).sort().join(",") ===
+    ["symbol", "side", "score", "costPct", "eligible", "reason"].sort().join(",")));
   assert.deepEqual(result.candidates.map(({ score, ...details }) => details), [
     { symbol: "BBBUSDT", side: "long", costPct: 0.35, bid: 99.99, ask: 100.01 },
     { symbol: "AAAUSDT", side: "long", costPct: 0.35, bid: 99.99, ask: 100.01 }
@@ -94,6 +99,8 @@ test("Futures returns both directions for USDT perpetuals and charges the ranked
   const result = await scanner.scan();
 
   assert.equal(result.checked, 2);
+  assert.equal(result.reviewed.length, 4, "Futures scans both long and short for each pair");
+  assert.deepEqual(new Set(result.reviewed.map(item => item.side)), new Set(["long", "short"]));
   assert.deepEqual(result.candidates.map(({ score, ...details }) => details), [
     { symbol: "CCCUSDT", side: "short", costPct: 0.3, bid: 99.99, ask: 100.01 },
     { symbol: "AAAUSDT", side: "long", costPct: 0.3, bid: 99.99, ask: 100.01 }

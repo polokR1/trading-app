@@ -21,6 +21,8 @@ Instalator i gotowy folder programu znajdziesz w `dist`. Aby uruchomić aplikacj
 
 ## Automat Bybit
 
+**Ważne:** naciśnięcie Zatrzymaj podczas otwartej pozycji wyłącza nowe wejścia, lecz działający silnik nadal monitoruje stop-loss i zamknięcie aż do rozliczenia pozycji. Nie zamykaj całego programu ani nie usypiaj Windows, jeżeli polegasz na tej lokalnej ochronie. Po restarcie ochrona wymaga ponownego potwierdzonego uruchomienia lub ręcznego zamknięcia pozycji. Nie jest to zlecenie ochronne pozostawione na serwerze Bybit.
+
 Otwórz **Automat Bybit**, w **Bybit Demo** wybierz Spot lub Futures USDT, zapisz limity i dodaj klucz handlowy Demo. Po odświeżeniu połączenia sprawdź stan konta oraz przebieg skanu i wykonania. Live korzysta z własnego klucza, własnych limitów oraz potwierdzenia startu dla wybranego rynku. [Uruchomienie, limity i odtwarzanie zleceń](BYBIT-AUTOMATION.md)
 
 ## Paper z aktualnymi notowaniami

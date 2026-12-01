@@ -168,7 +168,7 @@ if (!process.versions.electron) {
     assert.equal(await page(window, "document.getElementById('exchange-wallet-equity').textContent"), "—");
     assert.deepEqual(reads, ["live", "bybit-demo"]);
     await page(window, "document.getElementById('live-tab').click()");
-    await until(window, "document.getElementById('demo-usdt')?.textContent === '12,34 USDT'", "USDT balance on main Live tab");
+    await until(window, "document.getElementById('account-summary-usdt')?.textContent === '12,34 USDT'", "USDT balance on main Live tab");
   }
   async function exerciseModelSettings(window) {
     const log = new DiagnosticLog(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "logs"));

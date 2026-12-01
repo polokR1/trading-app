@@ -72,6 +72,15 @@ class ExchangeScanner {
       if (!recent(analysis.newsTime, at, FEED_MAX_AGE_MS)) return empty("Brak aktualnego odczytu komunikatów Bybit.");
 
       const ranked = model.rankCandidates(analysis, market, at);
+      // These are the pairs actually examined in this scan, not the entire exchange catalog.
+      // The UI only receives bounded public assessment fields (no raw feed references).
+      const reviewed = ranked.slice(0, 48).map(candidate => ({
+        symbol: candidate.symbol, side: candidate.side ?? "long",
+        score: Number.isFinite(candidate.netPct) ? candidate.netPct : null,
+        costPct: Number.isFinite(candidate.costPct) ? candidate.costPct : null,
+        eligible: candidate.eligible === true,
+        reason: typeof candidate.reason === "string" ? candidate.reason.slice(0, 240) : ""
+      }));
       const candidates = ranked.filter(candidate => candidate.eligible).map(candidate => {
         const { bid, ask } = market.tickers.get(candidate.symbol);
         return { symbol: candidate.symbol, side: candidate.side ?? "long", score: candidate.netPct,
@@ -82,7 +91,7 @@ class ExchangeScanner {
         this.visitedSymbols = analysis.nextVisitedSymbols;
       }
       return {
-        time: market.time, checked, candidates,
+        time: market.time, checked, candidates, reviewed,
         reason: candidates.length ? null : ranked[0]?.reason ?? "Brak par spełniających warunki obrotu i spreadu.",
         ...(candleReadIncomplete ? { errorCode: "MARKET_UNAVAILABLE" } : {})
       };

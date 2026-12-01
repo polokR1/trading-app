@@ -98,6 +98,20 @@ function setup(t, { market = "spot", environment = "live-trading", patch = {} } 
   }, setRemote: value => { remote = value; } };
 }
 
+function deferSubmission(f) {
+  const started = Promise.withResolvers();
+  const response = Promise.withResolvers();
+  const submit = f.bybit.tradingSubmit;
+  f.bybit.tradingSubmit = async (...args) => {
+    const acknowledgement = await submit(...args);
+    f.bybit.tradingSubmit = submit;
+    started.resolve(args[4].signal);
+    await response.promise;
+    return acknowledgement;
+  };
+  return { started: started.promise, response };
+}
+
 test("Live Spot persists its intent, observes fills and reconciles a fee paid in the base coin", async t => {
   const f = setup(t);
   assert.equal(f.book.snapshot().config, null);
@@ -216,7 +230,10 @@ test("a same-sized Futures replacement cannot be closed as owned exposure", asyn
   f.setFunds({ futures: { qty: 3, side: "short", averagePrice: 25, seq: "9" } });
   await f.step();
   assert.equal(f.sent.length, 1);
-  assert.equal(f.book.snapshot().reasonCode, "position-mismatch");
+  const view = f.book.snapshot();
+  assert.equal(view.reasonCode, "position-mismatch");
+  assert.equal(view.performance.unrealizedPnl, null);
+  assert.equal(view.performance.estimatedNetPnl, null);
 });
 
 test("a sub-minimum Spot fill stays visible as unsold dust and books its conservative cost", async t => {
@@ -231,6 +248,8 @@ test("a sub-minimum Spot fill stays visible as unsold dust and books its conserv
   assert.equal(book.position, null);
   assert.equal(book.orders[0].dustQty, 0.05);
   assert.equal(book.netToday, -1.251);
+  assert.equal(book.performance.realizedPnl, -1.251);
+  assert.equal(book.performance.estimatedNetPnl, -1.251);
   assert.equal(book.reasonCode, "spot-dust");
   assert.equal(f.sent.length, 1);
 });
@@ -450,4 +469,200 @@ test("failed quote reads are excluded from exchange scan completion logs", async
   assert.equal(complete.length, 1);
   assert.equal(complete[0].eligible, 0);
   assert.equal(complete[0].complete, true);
+});
+
+
+
+test("Stop pauses Futures entries but keeps protective reduce-only exits active until flat", async t => {
+  const f = setup(t, { market: "futures", environment: "demo-trading" });
+  f.book.configure({ ...config, dailyLossLimit: 10, slippageBps: 0 });
+  f.book.start(true);
+  await f.book.tick();
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({ futures: { qty: 4, side: "short" } });
+  await f.step();
+  assert.ok(f.book.snapshot().position);
+  const paused = f.book.stop();
+  assert.equal(paused.running, false);
+  assert.equal(paused.protecting, true);
+  assert.equal(paused.status, "protecting");
+  assert.throws(() => f.book.configure(config), { code: "VALIDATION_ERROR" });
+  f.setPrice(25.5); // Initial 2% stop for a short opened at 25 USDT
+  const exit = await f.step();
+  assert.equal(exit.pending.kind, "close");
+  assert.equal(exit.pending.reason, "stop-loss");
+  assert.equal(f.sent.length, 2);
+  assert.equal(f.sent[1].side, "Buy");
+  assert.equal(f.sent[1].reduceOnly, true);
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({});
+  const flat = await f.step();
+  assert.equal(flat.position, null);
+  assert.equal(flat.protecting, false);
+  assert.equal(flat.running, false);
+  await f.step();
+  assert.equal(f.sent.length, 2, "pausing did not rearm entries after exit");
+});
+
+test("Stop during a Spot entry submission keeps the acknowledgement and protects its eventual fill", async t => {
+  const f = setup(t, { environment: "demo-trading" });
+  f.book.configure({ ...config, slippageBps: 0 });
+  const { started, response } = deferSubmission(f);
+  f.book.start(true);
+  const ticking = f.book.tick();
+  const signal = await started;
+  const paused = f.book.stop();
+  response.resolve();
+  await ticking;
+  assert.equal(paused.pending.kind, "open");
+  assert.equal(paused.protecting, true);
+  assert.equal(signal.aborted, false);
+  assert.equal(f.book.snapshot().pending.orderId, "order-1");
+  f.fill({ qty: 4, fee: 0.004, feeCurrency: "EXAMPLE" });
+  f.setFunds({ spot: 3.996 });
+  const opened = await f.step();
+  assert.equal(opened.position.qty, 3.996);
+  assert.equal(opened.protecting, true);
+  f.setPrice(24.49);
+  const exiting = await f.step();
+  assert.equal(exiting.pending.kind, "close");
+  assert.equal(exiting.pending.reason, "stop-loss");
+  assert.equal(f.sent[1].side, "Sell");
+  assert.equal(f.sent[1].qty, "3.996");
+  f.fill({ qty: 3.996, fee: 0.07 });
+  f.setFunds({});
+  const flat = await f.step();
+  assert.equal(flat.position, null);
+  assert.equal(flat.protecting, false);
+  assert.equal(flat.running, false);
+});
+
+test("Stop before saving an entry intent cancels the last read and prevents submission", async t => {
+  const f = setup(t, { environment: "demo-trading" });
+  const started = Promise.withResolvers();
+  const reply = Promise.withResolvers();
+  const quote = f.bybit.tradingQuote;
+  f.bybit.tradingQuote = async (...args) => {
+    started.resolve(args[2].signal);
+    await reply.promise;
+    return quote(...args);
+  };
+  f.book.configure(config);
+  f.book.start(true);
+  const ticking = f.book.tick();
+  const signal = await started.promise;
+  f.book.stop();
+  reply.resolve();
+  await ticking;
+  assert.equal(signal.aborted, true);
+  assert.equal(f.book.snapshot().pending, null);
+  assert.equal(f.sent.length, 0);
+});
+
+test("Stop during a protective Futures submit records a definite rejection and retries the exit", async t => {
+  const f = setup(t, { market: "futures", environment: "demo-trading" });
+  f.book.configure({ ...config, slippageBps: 0 });
+  f.book.start(true);
+  await f.book.tick();
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({ futures: { qty: 4, side: "short" } });
+  await f.step();
+  f.setPrice(26);
+  const { started, response } = deferSubmission(f);
+  const submitting = f.step();
+  await started;
+  f.book.stop();
+  response.reject(Object.assign(new Error("Order rejected"), { code: "BYBIT_ORDER_REJECTED", exchangeCode: 110017 }));
+  const rejected = await submitting;
+  assert.equal(rejected.pending, null);
+  assert.equal(rejected.protecting, true);
+  assert.equal(rejected.orders[0].status, "Rejected");
+  const retried = await f.step();
+  assert.equal(retried.pending.reason, "stop-loss");
+  assert.equal(f.sent[2].reduceOnly, true);
+  assert.notEqual(f.sent[2].linkId, f.sent[1].linkId);
+});
+
+test("After restart, Refresh then Stop leaves an outstanding position unarmed", async t => {
+  const f = setup(t, { market: "futures", environment: "demo-trading" });
+  f.book.configure({ ...config, slippageBps: 0 });
+  f.book.start(true);
+  await f.book.tick();
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({ futures: { qty: 4, side: "short" } });
+  await f.step();
+  f.book.stop();
+  f.book.close();
+  const reopened = f.create();
+  assert.equal(reopened.snapshot().running, false);
+  assert.equal(reopened.snapshot().protecting, false);
+  assert.equal(reopened.refresh().status, "checking");
+  assert.equal(reopened.stop().protecting, false);
+  f.setPrice(26);
+  await f.step();
+  assert.equal(f.sent.length, 1, "an unarmed restart must not place an order");
+  assert.equal(reopened.snapshot().position.qty, 4);
+});
+
+test("Stop while reconciling an entry after restart does not arm its eventual fill", async t => {
+  const f = setup(t, { environment: "demo-trading" });
+  f.book.configure({ ...config, slippageBps: 0, maxHoldMinutes: 90 });
+  f.book.start(true);
+  await f.book.tick();
+  f.book.close();
+  const reopened = f.create();
+  assert.equal(reopened.snapshot().pending.kind, "open");
+  assert.equal(reopened.snapshot().config.maxHoldMinutes, 90);
+  assert.equal(reopened.stop().protecting, false);
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({ spot: 4 });
+  const settled = await f.step();
+  assert.equal(settled.position.maxHoldMinutes, 90);
+  assert.equal(settled.protecting, false);
+  f.setPrice(24);
+  await f.step();
+  assert.equal(f.sent.length, 1);
+});
+
+
+test("lost Live API identity disables claimed protection without sending exits", async t => {
+  const f = setup(t, { market: "futures", environment: "live-trading" });
+  f.book.configure({ ...config, slippageBps: 0 });
+  f.book.start(true);
+  await f.book.tick();
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({ futures: { qty: 4, side: "short" } });
+  const settled = await f.step();
+  assert.ok(settled.position);
+  assert.equal(f.book.stop().protecting, true);
+  f.bybit.tradingIdentity = async () => {
+    throw Object.assign(new Error("Unauthorized"), { code: "LIVE_AUTH" });
+  };
+  const errored = await f.step();
+  assert.equal(errored.running, false);
+  assert.equal(errored.protecting, false);
+  assert.equal(errored.status, "error");
+  assert.equal(errored.reasonCode, "key-error");
+  assert.equal(f.book.stop().protecting, false);
+  assert.equal(f.sent.length, 1);
+});
+
+test("a fatal write failure disables local protection and prevents further orders", async t => {
+  const f = setup(t, { market: "futures", environment: "demo-trading" });
+  f.book.configure({ ...config, slippageBps: 0 });
+  f.book.start(true);
+  await f.book.tick();
+  f.fill({ qty: 4, fee: 0.05 });
+  f.setFunds({ futures: { qty: 4, side: "short" } });
+  await f.step();
+  f.book.stop();
+  f.setPrice(26);
+  f.book.store.save = () => { throw new Error("Write failed"); };
+  const failed = await f.step();
+  assert.equal(failed.running, false);
+  assert.equal(failed.protecting, false);
+  assert.equal(failed.status, "error");
+  assert.equal(failed.reasonCode, "storage-error");
+  assert.throws(() => f.book.tick(), { code: "STORAGE_ERROR", fatal: true });
+  assert.equal(f.sent.length, 1);
 });

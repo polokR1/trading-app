@@ -20,6 +20,9 @@
   };
   const markets = { spot: "Spot", futures: "Futures USDT" };
   const snapshots = new Map();
+  const exchangeResults = new Map();
+  const exchangeResultsRequested = new Map();
+  const exchangeResultsPending = new Set();
   const drafts = new Map();
   const messages = new Map();
   const marketSelections = Object.fromEntries(environments.map(environment => [environment, "spot"]));
@@ -187,6 +190,27 @@
     }
   }
 
+  async function refreshExchangeResults(environment) {
+    if (!["live", "bybit-demo"].includes(environment)
+        || typeof bridge?.exchangeSnapshot !== "function"
+        || exchangeResultsPending.has(environment)
+        || Date.now() - (exchangeResultsRequested.get(environment) ?? 0) < 5000) return;
+    exchangeResultsRequested.set(environment, Date.now());
+    exchangeResultsPending.add(environment);
+    try {
+      const venue = environment === "live" ? "live-trading" : "demo-trading";
+      const replies = await Promise.all(["spot", "futures"].map(market => bridge.exchangeSnapshot(venue, market)));
+      if (replies.some(reply => !reply?.ok || !reply.snapshot?.performance)) {
+        throw new Error("Nie udało się odczytać historii automatu.");
+      }
+      exchangeResults.set(environment, replies.map(reply => reply.snapshot.performance));
+    } catch {
+      exchangeResults.delete(environment);
+    } finally {
+      exchangeResultsPending.delete(environment);
+    }
+  }
+
   async function poll() {
     if (polling || closed || !bridge || terminal()) return;
     polling = true;
@@ -204,6 +228,7 @@
           await refreshSnapshot(environment).catch(error => { autoSnapshotError = errorMessage(error); });
         } else {
           await refreshSnapshot(environment);
+          if (environment === "live" || environment === "bybit-demo") await refreshExchangeResults(environment);
         }
       }
     } catch (error) {
@@ -427,9 +452,36 @@
     $("demo-positions-heading").textContent = activeEnvironment === "live"
       ? "Otwarte pozycje kontraktów USDT" : "Otwarte pozycje BTCUSDT Futures";
     $("demo-account").hidden = !account;
+    const toAmount = value => value === null || value === undefined || value === ""
+      || !Number.isFinite(Number(value)) ? null : Number(value);
+    const withCurrency = (value, currency) => Number.isFinite(value) ? number(value) + " " + currency : "—";
+    const usdt = Array.isArray(account?.coins) ? account.coins.find(coin => coin.coin === "USDT") : null;
+    const openPnl = Array.isArray(account?.positions) && account.positions.every(position =>
+      toAmount(position.unrealisedPnl) !== null)
+      ? account.positions.reduce((sum, position) => sum + Number(position.unrealisedPnl), 0) : null;
+    const portfolioEquity = toAmount(account?.equityUsd);
+    $("account-summary-equity").textContent = withCurrency(portfolioEquity, "USD");
+    $("account-summary-usdt").textContent = withCurrency(toAmount(usdt?.walletBalance), "USDT");
+    $("account-summary-unrealized").textContent = withCurrency(openPnl, "USDT");
+    const results = exchangeResults.get(activeEnvironment);
+    const complete = Array.isArray(results) && results.length === 2
+      && results.every(item => Number.isFinite(item.realizedPnl) && Number.isFinite(item.fees) && Number.isFinite(item.funding));
+    const sum = field => complete ? results.reduce((total, item) => total + item[field], 0) : null;
+    for (const [id, value] of Object.entries({ realized: sum("realizedPnl"), fees: sum("fees"), funding: sum("funding") })) {
+      $("account-summary-" + id).textContent = withCurrency(value, "USDT");
+      if (id === "realized") $("account-summary-" + id).className =
+        value === null ? "" : value < 0 ? "negative" : value > 0 ? "positive" : "";
+    }
+    $("account-summary-unrealized").className =
+      openPnl === null ? "" : openPnl < 0 ? "negative" : openPnl > 0 ? "positive" : "";
+    const pending = results?.some(item => item.fundingPending || item.pending || item.limitedHistory);
+    $("account-summary-note").textContent =
+      "Wartość konta i saldo USDT pochodzą z ostatniego odczytu Bybit. Otwarty P&L dotyczy "
+      + (activeEnvironment === "live" ? "odczytanych pozycji Futures USDT." : "wyłącznie odczytanej pozycji Demo BTCUSDT.")
+      + " Wynik netto, prowizje i funding dotyczą lokalnej historii automatu Spot i Futures, a nie wszystkich transakcji rachunku."
+      + " Dane automatu mogą należeć do innego klucza lub subkonta niż odczyt salda."
+      + (pending ? " Historia albo rozliczenie są częściowe lub w toku." : "");
     if (!account) return;
-    const usdt = account.coins.find(coin => coin.coin === "USDT")?.walletBalance;
-    $("demo-usdt").textContent = usdt == null ? "—" : demoDecimal(usdt) + " USDT";
     $("demo-equity").textContent = account.equityUsd == null ? "—" : demoDecimal(account.equityUsd) + " USD";
     renderTime("demo-updated", account.time);
     renderTable("demo-coins", account.coins.map(coin => [

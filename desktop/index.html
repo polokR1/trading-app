@@ -111,9 +111,17 @@
           </div>
           <p id="demo-status" class="connection-state" role="status" data-status="idle">Brak odczytu konta</p>
           <p id="demo-message" class="muted hint"></p>
+          <div class="metrics exchange-performance-metrics" aria-label="Saldo konta i wyniki automatu">
+            <div><small>Wartość rachunku (USD) · Bybit</small><strong id="account-summary-equity">—</strong></div>
+            <div><small>USDT w portfelu · Bybit</small><strong id="account-summary-usdt">—</strong></div>
+            <div><small>Niezrealizowany Futures P&amp;L · Bybit</small><strong id="account-summary-unrealized">—</strong></div>
+            <div><small>Zrealizowany netto · nasz automat</small><strong id="account-summary-realized">—</strong></div>
+            <div><small>Prowizje · nasz automat</small><strong id="account-summary-fees">—</strong></div>
+            <div><small>Funding · nasz automat</small><strong id="account-summary-funding">—</strong></div>
+          </div>
+          <p id="account-summary-note" class="muted footnote" data-i18n-skip>Saldo i otwarty P&amp;L pochodzą z odczytu Bybit. Wyniki, prowizje i funding dotyczą jedynie historii lokalnego automatu, nie całego rachunku.</p>
           <div id="demo-account" hidden>
             <dl class="data-pairs">
-              <div><dt>Saldo portfela (USDT)</dt><dd id="demo-usdt">—</dd></div>
               <div><dt>Łączna wartość konta</dt><dd id="demo-equity">—</dd></div>
               <div><dt>Ostatni poprawny odczyt</dt><dd><time id="demo-updated">—</time></dd></div>
             </dl>
@@ -452,13 +460,13 @@
         </div>
         <p id="exchange-operation" class="action-status" role="status" aria-live="polite" data-i18n-skip hidden></p>
         <p class="muted hint">Odśwież stan giełdy, aby sprawdzić klucz handlowy i uzgodnić stan już wysłanych zleceń.</p>
-        <p class="muted hint">Zatrzymaj wstrzymuje nowe zlecenia i obsługę otwartej pozycji dla wybranego rynku. Pozycja pozostaje na giełdzie, a wysłane wcześniej zlecenia mogą się wykonać.</p>
+        <p class="muted hint">Wstrzymaj nowe wejścia nie wyłącza monitorowania otwartej pozycji w tej samej sesji aplikacji. Pozycja pozostaje na giełdzie; przerwa internetu, uśpienie lub zamknięcie całego programu przerywają lokalną ochronę. Wcześniej wysłane zlecenia mogą się jeszcze wykonać.</p>
         <details class="exchange-help">
           <summary>Zasady działania i zatrzymania</summary>
           <p id="exchange-market-note" class="muted hint" data-i18n-skip></p>
           <p class="muted hint">Automat prowadzi jedną pozycję na rynek i środowisko. Przed aktywacją stopu kroczącego próbę zamknięcia może wyzwolić stop loss lub upływ limitu czasu zapisanego przy otwarciu. Dzienny limit straty, ekspozycja i finansowanie kontraktów mogą niezależnie wyzwolić próbę zamknięcia.</p>
           <p class="muted hint">Próg aktywacji odnosi się do zmiany ceny względem średniej ceny wejścia przed prowizjami. Automat śledzi ofertę kupna dla long i ofertę sprzedaży dla short. Po dotknięciu progu przesuwa stop według zapisanego odstępu od najlepszej zaobserwowanej ceny, poniżej dla long i powyżej dla short. Stop przesuwa się tylko w korzystnym kierunku. Obejmuje poziom celu po dalszym ruchu ceny, gdy możliwe jest zachowanie odstępu.</p>
-          <p class="muted hint">Stop monitoruje uruchomiona aplikacja, także po zmianie rynku lub schowaniu okna do zasobnika. Luka cenowa, brak połączenia lub częściowe wykonanie mogą pozostawić pozycję otwartą albo zmienić cenę zamknięcia. Aby przerwać pracę, wybierz Zatrzymaj dla danego rynku albo Zakończ aplikację i silnik z menu ikony w zasobniku. Po ponownym otwarciu aplikacji uruchom automat ręcznie.</p>
+          <p class="muted hint">Stop monitoruje uruchomiona aplikacja, także po zatrzymaniu nowych wejść i schowaniu okna do zasobnika. Luka cenowa, brak połączenia lub częściowe wykonanie mogą pozostawić pozycję otwartą. Aby zakończyć monitorowanie, zamknij pozycję albo zakończ aplikację; przed zamknięciem programu upewnij się, że pozycja jest zabezpieczona na giełdzie. Po restarcie lokalna ochrona nie wznawia się automatycznie.</p>
         </details>
       </section>
 
@@ -503,6 +511,20 @@
         <dl class="data-pairs model-rules">
           <div><dt>Horyzont prognozy</dt><dd id="exchange-model-forecast" data-i18n-skip>—</dd><small>Okres, dla którego model ocenia ruch ceny.</small></div>
         </dl>
+      </section>
+
+      <section class="panel exchange-card" aria-labelledby="exchange-performance-heading">
+        <div class="panel-head"><h3 id="exchange-performance-heading">Wyniki automatu · Demo / Live</h3><span class="muted">Wybrany rynek</span></div>
+        <div class="metrics exchange-performance-metrics" aria-label="Wyniki wykonanych transakcji automatu">
+          <div><small>Wynik zrealizowany netto</small><strong id="exchange-performance-realized" data-i18n-skip>—</strong></div>
+          <div><small>Wynik otwartej pozycji*</small><strong id="exchange-performance-unrealized" data-i18n-skip>—</strong></div>
+          <div><small>Wynik łączny szacunkowy*</small><strong id="exchange-performance-total" data-i18n-skip>—</strong></div>
+          <div><small>Prowizje potwierdzone</small><strong id="exchange-performance-fees" data-i18n-skip>—</strong></div>
+          <div><small>Funding rozliczony</small><strong id="exchange-performance-funding" data-i18n-skip>—</strong></div>
+          <div><small>Zamknięcia w historii</small><strong id="exchange-performance-trades" data-i18n-skip>—</strong></div>
+        </div>
+        <p id="exchange-performance-note" class="muted footnote" data-i18n-skip></p>
+        <p class="muted footnote">Są to wyniki wyłącznie zleceń tego automatu z zachowanego dziennika (maksymalnie 300 zleceń), a nie całego rachunku Bybit. Saldo rachunku, środki USDT i wszystkie otwarte pozycje zobaczysz w zakładce Bybit Demo lub Live · podgląd. Brak aktualnej ceny oznaczamy „—”, a nie 0.</p>
       </section>
 
       <div class="exchange-grid">
@@ -568,6 +590,20 @@
         </section>
       </div>
 
+      <section class="panel exchange-card" aria-labelledby="exchange-scanner-heading">
+        <div class="panel-head">
+          <div><h3 id="exchange-scanner-heading">Skaner rynku · analizowane pary</h3><p class="muted hint">Oddzielny podgląd ocen strategii dla wybranego środowiska Demo / Live i rynku Spot / Futures.</p></div>
+          <span id="exchange-scanner-summary" class="muted" data-i18n-skip>Oczekiwanie na skan…</span>
+        </div>
+        <p id="exchange-scanner-note" class="muted hint" role="status" data-i18n-skip>Automat skanuje pary podczas pracy. Podgląd nie uruchamia zleceń.</p>
+        <div class="table-wrap exchange-scan-history" tabindex="0" role="region" aria-labelledby="exchange-scanner-heading">
+          <table id="exchange-scanner-table" aria-labelledby="exchange-scanner-heading" hidden>
+            <thead><tr><th>Para</th><th>Kierunek</th><th>Prognoza netto (%)</th><th>Koszt (%)</th><th>Ocena</th><th>Powód / wynik</th></tr></thead><tbody data-i18n-skip></tbody>
+          </table>
+        </div>
+        <p id="exchange-scanner-empty" class="muted hint" data-i18n-skip>Brak przeanalizowanych par w tym środowisku i na tym rynku.</p>
+        <p class="muted footnote">Tabela pokazuje tylko pary przeanalizowane w ostatnim przebiegu skanera (maks. 48 wierszy), również te odrzucone. Nie oznacza całego katalogu instrumentów giełdy ani listy zleceń. Wynik prognozy nie gwarantuje zysku.</p>
+      </section>
       <div class="exchange-grid">
         <section class="panel exchange-card" aria-labelledby="exchange-scan-heading">
           <h3 id="exchange-scan-heading">Ostatni skan rynku</h3>
