@@ -1,0 +1,59 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="12dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/paper_alert_options_explanation"
+            android:textColor="#C5D2D7"
+            android:textSize="15sp" />
+
+        <Switch
+            android:id="@+id/paper_alert_trades"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:switchPadding="12dp"
+            android:text="@string/paper_alert_option_trades"
+            android:textSize="16sp" />
+
+        <Switch
+            android:id="@+id/paper_alert_drawdown"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:switchPadding="12dp"
+            android:text="@string/paper_alert_option_drawdown"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/paper_alert_permission_off"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/paper_alert_permission_off"
+            android:textColor="#F0D58F"
+            android:textSize="15sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/paper_alert_system_settings"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/paper_alert_system_settings"
+            android:textAllCaps="false" />
+    </LinearLayout>
+</ScrollView>

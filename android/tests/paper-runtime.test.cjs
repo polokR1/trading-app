@@ -7,7 +7,7 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 const { createPaperRuntime, publicMarketFetch } = require("../src/main/js/android-paper.cjs");
 const { Store } = require("../../backend/store");
-const { initialize, validate } = require("../../backend/futures-portfolio");
+const { figures, initialize, openPosition, validate } = require("../../backend/futures-portfolio");
 const backend = join(__dirname, "../../backend");
 
 test("the Android feed accepts public Bybit GET endpoints and refuses private or mutating requests", async () => {
@@ -219,4 +219,45 @@ test("the Android bridge retains a Futures drawdown until separate confirmation"
   assert.throws(() => paper.startNewFuturesRiskSession(true), { code: "VALIDATION_ERROR" });
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(requests.includes("spot") && requests.includes("linear"));
+});
+
+test("the Android bridge drains genuine Paper close and drawdown events once without replaying them", async t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-alerts-"));
+  let paper;
+  t.after(() => {
+    paper?.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const now = Date.now(), entered = now - 60_000;
+  const ticker = { symbol: "BTCUSDT", bid: 99.99, ask: 100, mark: 100, nextFundingAt: now + 60_000 };
+  const seeded = initialize();
+  assert.ok(openPosition(seeded, ticker, figures(seeded, new Map()), Math.floor(entered / 900_000) * 900_000,
+    entered, "long", { qtyStep: 0.001, minOrderQty: 0.001, minNotional: 5 }));
+  validate(seeded);
+  const store = new Store(root, "paper-futures");
+  try { store.save(seeded, 0, { type: "open-position", market: "futures" }); }
+  finally { store.close(); }
+  const fetch = async input => {
+    const url = new URL(input);
+    const list = url.pathname.endsWith("/tickers") ? [{ symbol: "BTCUSDT", lastPrice: "50", markPrice: "50",
+      bid1Price: "49.99", ask1Price: "50", turnover24h: "20000000", fundingRate: "0.0001",
+      nextFundingTime: String(now + 60_000) }] : [];
+    return Response.json({ retCode: 0, time: Date.now(), result: { category: "linear", list } });
+  };
+  const empty = { spotOpened: 0, spotClosed: 0, futuresOpened: 0, futuresClosed: 0, drawdown: false };
+  paper = createPaperRuntime(root, { fetch, backend });
+  assert.deepEqual(paper.drainAlerts(), empty);
+  paper.setMarkets(false, true);
+  for (let i = 0; i < 20 && paper.snapshot().futures.halt !== "drawdown"; i++) {
+    await new Promise(resolve => setImmediate(resolve));
+    paper.tick();
+  }
+  assert.equal(paper.snapshot().futures.trades, 1);
+  assert.equal(paper.snapshot().futures.halt, "drawdown");
+  assert.deepEqual(paper.drainAlerts(), { ...empty, futuresClosed: 1, drawdown: true });
+  assert.deepEqual(paper.drainAlerts(), empty);
+  paper.close();
+  paper = createPaperRuntime(root, { fetch, backend });
+  assert.equal(paper.snapshot().futures.trades, 1);
+  assert.deepEqual(paper.drainAlerts(), empty);
 });

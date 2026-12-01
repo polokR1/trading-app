@@ -66,12 +66,32 @@ function marketStatus(snapshot, settings) {
 
 function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__dirname, "backend") } = {}) {
   const { BybitClient } = require(join(backend, "bybit.js"));
+  const { DiagnosticLog } = require(join(backend, "diagnostic-log.js"));
   const { TradingService } = require(join(backend, "service.js"));
   const client = new BybitClient({ fetch: publicMarketFetch(fetch), timeoutMs: MARKET_REQUEST_TIMEOUT_MS });
   const bybit = Object.fromEntries(MARKET_METHODS.map(name => [name, client[name].bind(client)]));
   const refuseCredentials = () => { throw blocked(); };
+  const emptyAlerts = () => ({ spotOpened: 0, spotClosed: 0, futuresOpened: 0, futuresClosed: 0, drawdown: false });
+  let alerts = emptyAlerts();
+  const log = new DiagnosticLog(join(root, "logs"));
+  const diagnosticsLog = {
+    directory: log.directory,
+    status: () => log.status(),
+    close: () => log.close(),
+    record(type, details) {
+      const market = details?.environment === "paper-auto" ? "spot"
+        : details?.environment === "paper-futures" ? "futures" : null;
+      if (market && type === "risk-stop" && details.reasonCode === "drawdown") alerts.drawdown = true;
+      if (market && (type === "trade-open" || type === "trade-close")) {
+        const key = market + (type === "trade-open" ? "Opened" : "Closed");
+        alerts[key] = Math.min(999, alerts[key] + 1);
+      }
+      return log.record(type, details);
+    }
+  };
   const service = new TradingService(root, {
     bybit,
+    diagnosticsLog,
     readCredentials: refuseCredentials,
     readAccountCredentials: refuseCredentials,
     manageCredentials: refuseCredentials
@@ -102,6 +122,11 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     },
     startNewFuturesRiskSession(confirmed) {
       command("futures", "NewRiskSession", { confirmed });
+    },
+    drainAlerts() {
+      const events = alerts;
+      alerts = emptyAlerts();
+      return events;
     },
     tick,
     saveRisk(market, risk) {

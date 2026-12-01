@@ -4,15 +4,19 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -42,6 +46,8 @@ public final class MainActivity extends Activity {
     private boolean resumed;
     private boolean readingSettings;
     private String settingsReadError;
+    private AlertDialog alertOptions;
+    private View alertPermissionStatus;
     private PaperService.State lastState;
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
@@ -78,6 +84,7 @@ public final class MainActivity extends Activity {
         futuresAction.setOnClickListener(v -> toggle(PaperService.FUTURES));
         spotSettings.setOnClickListener(v -> openSettings(PaperService.SPOT));
         futuresSettings.setOnClickListener(v -> openSettings(PaperService.FUTURES));
+        findViewById(R.id.app_notification_options).setOnClickListener(v -> showAlertOptions());
         if (saved != null) {
             pendingMarket = saved.getInt(PENDING_MARKET);
             pendingRiskConfirmation = saved.getBoolean(PENDING_RISK_CONFIRMATION);
@@ -87,6 +94,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        refreshNotificationStatus();
         lastState = null;
         if (PaperService.state().report() == null) readSettings(null);
         refresh.run();
@@ -96,6 +104,11 @@ public final class MainActivity extends Activity {
         resumed = false;
         handler.removeCallbacks(refresh);
         super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (alertOptions != null) alertOptions.dismiss();
+        super.onDestroy();
     }
 
     @Override protected void onSaveInstanceState(Bundle saved) {
@@ -149,6 +162,7 @@ public final class MainActivity extends Activity {
         boolean confirmedRiskSession = pendingRiskConfirmation;
         pendingMarket = 0;
         pendingRiskConfirmation = false;
+        refreshNotificationStatus();
         if (results.length > 0 && market != 0) startEngine(market, confirmedRiskSession);
     }
 
@@ -161,6 +175,45 @@ public final class MainActivity extends Activity {
         } catch (IllegalStateException | SecurityException error) {
             Toast.makeText(this, R.string.start_failed, Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void showAlertOptions() {
+        View content = getLayoutInflater().inflate(R.layout.paper_alert_options, null);
+        Switch trades = content.findViewById(R.id.paper_alert_trades);
+        Switch drawdown = content.findViewById(R.id.paper_alert_drawdown);
+        trades.setChecked(PaperAlertPreferences.tradesEnabled(this));
+        drawdown.setChecked(PaperAlertPreferences.drawdownEnabled(this));
+        trades.setOnCheckedChangeListener((button, checked) -> PaperAlertPreferences.setTradesEnabled(this, checked));
+        drawdown.setOnCheckedChangeListener((button, checked) -> PaperAlertPreferences.setDrawdownEnabled(this, checked));
+        alertPermissionStatus = content.findViewById(R.id.paper_alert_permission_off);
+        content.findViewById(R.id.paper_alert_system_settings).setOnClickListener(v -> openNotificationSettings());
+        refreshNotificationStatus();
+        alertOptions = new AlertDialog.Builder(this)
+            .setTitle(R.string.paper_alert_options_title)
+            .setView(content)
+            .setPositiveButton(R.string.settings_close, null)
+            .create();
+        alertOptions.setOnDismissListener(dialog -> {
+            if (alertOptions == dialog) {
+                alertOptions = null;
+                alertPermissionStatus = null;
+            }
+        });
+        alertOptions.show();
+    }
+
+    private void openNotificationSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+        } catch (ActivityNotFoundException error) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)));
+        }
+    }
+
+    private void refreshNotificationStatus() {
+        int visibility = getSystemService(NotificationManager.class).areNotificationsEnabled() ? View.GONE : View.VISIBLE;
+        notificationStatus.setVisibility(visibility);
+        if (alertPermissionStatus != null) alertPermissionStatus.setVisibility(visibility);
     }
 
     private void readSettings(Runnable ready) {
@@ -225,8 +278,6 @@ public final class MainActivity extends Activity {
             engineStatus.setText(phaseText);
             engineStatus.setTag(phaseText);
         }
-        notificationStatus.setVisibility(getSystemService(NotificationManager.class).areNotificationsEnabled()
-            ? View.GONE : View.VISIBLE);
         renderMarket(spotStatus, report == null ? null : report.spot(), spot);
         renderMarket(futuresStatus, report == null ? null : report.futures(), futures);
         renderSettings(spotSettingsStatus, report == null ? null : report.spot(), true);
