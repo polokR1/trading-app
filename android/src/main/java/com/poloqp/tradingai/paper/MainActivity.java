@@ -1,0 +1,164 @@
+package com.poloqp.tradingai.paper;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.NotificationManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.Button;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.DateFormat;
+import java.text.NumberFormat;
+import java.util.Date;
+
+public final class MainActivity extends Activity {
+    private static final int NOTIFICATION_PERMISSION = 1;
+    private static final String PENDING_MARKET = "pendingMarket";
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final DateFormat clock = DateFormat.getTimeInstance(DateFormat.MEDIUM);
+    private final NumberFormat amounts = NumberFormat.getNumberInstance();
+    private int pendingMarket;
+    private TextView spotStatus;
+    private TextView futuresStatus;
+    private TextView engineStatus;
+    private TextView notificationStatus;
+    private Button spotAction;
+    private Button futuresAction;
+    private PaperService.State lastState;
+    private final Runnable refresh = new Runnable() {
+        @Override public void run() {
+            render();
+            handler.postDelayed(this, 350);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        amounts.setMinimumFractionDigits(2);
+        amounts.setMaximumFractionDigits(2);
+        setContentView(R.layout.main);
+        View root = findViewById(R.id.screen);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            }
+            return insets;
+        });
+        spotStatus = findViewById(R.id.spot_status);
+        futuresStatus = findViewById(R.id.futures_status);
+        engineStatus = findViewById(R.id.engine_status);
+        notificationStatus = findViewById(R.id.notification_status);
+        spotAction = findViewById(R.id.spot_action);
+        futuresAction = findViewById(R.id.futures_action);
+        spotAction.setOnClickListener(v -> toggle(PaperService.SPOT));
+        futuresAction.setOnClickListener(v -> toggle(PaperService.FUTURES));
+        if (saved != null) pendingMarket = saved.getInt(PENDING_MARKET);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        lastState = null;
+        refresh.run();
+    }
+
+    @Override protected void onPause() {
+        handler.removeCallbacks(refresh);
+        super.onPause();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle saved) {
+        saved.putInt(PENDING_MARKET, pendingMarket);
+        super.onSaveInstanceState(saved);
+    }
+
+    private void toggle(int market) {
+        var state = PaperService.state();
+        if (state.phase() == PaperService.Phase.STOPPING) return;
+        if ((state.requestedMarkets() & market) != 0) {
+            startService(new Intent(this, PaperService.class).setAction(PaperService.STOP)
+                .putExtra(PaperService.MARKET, market));
+            return;
+        }
+        var preferences = getPreferences(MODE_PRIVATE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && !preferences.getBoolean("askedNotifications", false)) {
+            preferences.edit().putBoolean("askedNotifications", true).apply();
+            pendingMarket = market;
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
+        } else startEngine(market);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != NOTIFICATION_PERMISSION) return;
+        int market = pendingMarket;
+        pendingMarket = 0;
+        if (results.length > 0 && market != 0) startEngine(market);
+    }
+
+    private void startEngine(int market) {
+        try {
+            startForegroundService(new Intent(this, PaperService.class).setAction(PaperService.START)
+                .putExtra(PaperService.MARKET, market));
+        } catch (IllegalStateException | SecurityException error) {
+            Toast.makeText(this, R.string.start_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void render() {
+        PaperService.State current = PaperService.state();
+        if (current.equals(lastState)) return;
+        lastState = current;
+        var phase = current.phase();
+        var report = current.report();
+        boolean spot = (current.requestedMarkets() & PaperService.SPOT) != 0;
+        boolean futures = (current.requestedMarkets() & PaperService.FUTURES) != 0;
+        spotAction.setEnabled(phase != PaperService.Phase.STOPPING);
+        futuresAction.setEnabled(phase != PaperService.Phase.STOPPING);
+        spotAction.setText(spot ? R.string.stop_spot : R.string.start_spot);
+        futuresAction.setText(futures ? R.string.stop_futures : R.string.start_futures);
+        int phaseText = switch (phase) {
+            case IDLE -> R.string.engine_idle;
+            case STARTING -> R.string.engine_starting;
+            case RUNNING -> R.string.engine_running;
+            case STOPPING -> R.string.engine_stopping;
+            case FAILED -> R.string.engine_failed;
+        };
+        if (engineStatus.getTag() == null || !engineStatus.getTag().equals(phaseText)) {
+            engineStatus.setText(phaseText);
+            engineStatus.setTag(phaseText);
+        }
+        notificationStatus.setVisibility(getSystemService(NotificationManager.class).areNotificationsEnabled()
+            ? View.GONE : View.VISIBLE);
+        renderMarket(spotStatus, report == null ? null : report.spot(), spot);
+        renderMarket(futuresStatus, report == null ? null : report.futures(), futures);
+    }
+
+    private void renderMarket(TextView label, PaperService.Market market, boolean requested) {
+        if (market == null) {
+            label.setText(requested ? R.string.engine_starting : R.string.market_stopped);
+            return;
+        }
+        String message = requested ? (market.running() ? market.message() : getString(R.string.engine_starting))
+            : getString(R.string.market_stopped);
+        String time = market.time() > 0 ? clock.format(new Date(market.time())) : getString(R.string.no_quote);
+        label.setText(getString(R.string.market_summary, message, money(market.equity()), money(market.cash()),
+            money(market.realized()), time, market.positions(), market.trades()));
+    }
+
+    private String money(double value) {
+        return Double.isFinite(value) ? getString(R.string.usdt, amounts.format(value)) : getString(R.string.no_quote);
+    }
+}

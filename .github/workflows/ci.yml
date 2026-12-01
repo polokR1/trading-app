@@ -21,6 +21,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - run: node --test android/tests/paper-runtime.test.cjs
       - run: npm audit --audit-level=high
       - if: runner.os == 'Windows'
         run: npm run smoke:desktop
