@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.content.res.AssetManager;
 import android.os.Build;
@@ -47,6 +48,8 @@ public final class PaperService extends Service {
 
     private static final String TAG = "PoloqPPaper";
     private static final String CHANNEL = "paper-automation";
+    private static final String TRADE_CHANNEL = "paper-trades";
+    private static final String DRAWDOWN_CHANNEL = "paper-drawdown";
     private static final int NOTIFICATION_ID = 1;
     private static final long TICK_INTERVAL_MS = 700;
     // Let Node drain larger market responses without waiting for the trading engine tick.
@@ -249,6 +252,10 @@ public final class PaperService extends Service {
             NotificationManager notifications = getSystemService(NotificationManager.class);
             notifications.createNotificationChannel(new NotificationChannel(CHANNEL,
                 getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW));
+            notifications.createNotificationChannel(new NotificationChannel(TRADE_CHANNEL,
+                getString(R.string.paper_trade_alert_channel), NotificationManager.IMPORTANCE_LOW));
+            notifications.createNotificationChannel(new NotificationChannel(DRAWDOWN_CHANNEL,
+                getString(R.string.paper_drawdown_alert_channel), NotificationManager.IMPORTANCE_DEFAULT));
             Notification notification = notification(R.string.engine_starting);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -332,6 +339,7 @@ public final class PaperService extends Service {
             int requested = request.markets();
             if (requested == 0) {
                 runtime.getExecutor("paperRuntime.setMarkets(false, false)").executeVoid();
+                drainAlerts(runtime, active);
                 return Report.read(new JSONObject(runtime.getExecutor("JSON.stringify(paperRuntime.snapshot())").executeString()));
             }
             long now = SystemClock.elapsedRealtime();
@@ -352,6 +360,7 @@ public final class PaperService extends Service {
                 nextTick = now + TICK_INTERVAL_MS;
             }
             if (now >= nextStatus) {
+                drainAlerts(runtime, active);
                 String json = runtime.getExecutor("JSON.stringify(paperRuntime.snapshot())").executeString();
                 Report report = Report.read(new JSONObject(json));
                 String error = validationError;
@@ -445,10 +454,58 @@ public final class PaperService extends Service {
         getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(text));
     }
 
+    private void drainAlerts(NodeRuntime runtime, Session active) throws Exception {
+        var events = new JSONObject(runtime.getExecutor("JSON.stringify(paperRuntime.drainAlerts())").executeString());
+        int spotOpened = events.getInt("spotOpened"), spotClosed = events.getInt("spotClosed");
+        int futuresOpened = events.getInt("futuresOpened"), futuresClosed = events.getInt("futuresClosed");
+        boolean drawdown = events.getBoolean("drawdown");
+        if (spotOpened + spotClosed + futuresOpened + futuresClosed == 0 && !drawdown) return;
+        MAIN.post(() -> {
+            if (session != active) return;
+            var manager = getSystemService(NotificationManager.class);
+            if (!manager.areNotificationsEnabled() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return;
+            if (PaperAlertPreferences.tradesEnabled(this)) {
+                publishTrades(manager, 2, R.string.paper_trade_alert_spot, spotOpened, spotClosed);
+                publishTrades(manager, 3, R.string.paper_trade_alert_futures, futuresOpened, futuresClosed);
+            }
+            if (drawdown && PaperAlertPreferences.drawdownEnabled(this)) {
+                postAlert(manager, 4, DRAWDOWN_CHANNEL, R.string.paper_drawdown_alert_title,
+                    getString(R.string.paper_drawdown_alert_body));
+            }
+        });
+    }
+
+    private void publishTrades(NotificationManager manager, int id, int title, int opened, int closed) {
+        if (opened + closed == 0) return;
+        postAlert(manager, id, TRADE_CHANNEL, title, getString(R.string.paper_trade_alert_body, opened, closed));
+    }
+
+    private void postAlert(NotificationManager manager, int id, String channel, int title, String body) {
+        var settings = manager.getNotificationChannel(channel);
+        if (settings == null || settings.getImportance() == NotificationManager.IMPORTANCE_NONE) return;
+        try {
+            manager.notify(id, new Notification.Builder(this, channel)
+                .setSmallIcon(R.drawable.ic_paper)
+                .setContentTitle(getText(title))
+                .setContentText(body)
+                .setContentIntent(openApp())
+                .setAutoCancel(true)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .build());
+        } catch (SecurityException ignored) {
+            // Android can revoke notification access between checking it and posting.
+        }
+    }
+
+    private PendingIntent openApp() {
+        return PendingIntent.getActivity(this, 0,
+            new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
     private Notification notification(int text) {
         int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
-        PendingIntent open = PendingIntent.getActivity(this, 0,
-            new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, PaperService.class).setAction(STOP), flags);
         Notification.Action stopAction = new Notification.Action.Builder(
             android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_paper), getText(R.string.stop), stop).build();
@@ -456,7 +513,7 @@ public final class PaperService extends Service {
             .setSmallIcon(R.drawable.ic_paper)
             .setContentTitle(getText(R.string.notification_title))
             .setContentText(getText(text))
-            .setContentIntent(open)
+            .setContentIntent(openApp())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)

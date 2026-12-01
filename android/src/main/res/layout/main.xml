@@ -29,6 +29,15 @@
             android:textColor="#F2F6F7"
             android:textSize="28sp" />
 
+        <Button
+            android:id="@+id/app_notification_options"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/paper_alert_options"
+            android:textAllCaps="false" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

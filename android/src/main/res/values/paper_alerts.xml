@@ -1,0 +1,9 @@
+<resources>
+    <string name="paper_trade_alert_channel">Transakcje Paper</string>
+    <string name="paper_drawdown_alert_channel">Limit obsunięcia Paper</string>
+    <string name="paper_trade_alert_spot">Transakcje Spot Paper</string>
+    <string name="paper_trade_alert_futures">Transakcje Futures Paper</string>
+    <string name="paper_trade_alert_body">Otwarcia %1$d · Zamknięcia %2$d</string>
+    <string name="paper_drawdown_alert_title">Limit obsunięcia Paper</string>
+    <string name="paper_drawdown_alert_body">Automat wstrzymał nowe wejścia po osiągnięciu limitu.</string>
+</resources>
