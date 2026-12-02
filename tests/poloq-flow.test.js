@@ -161,9 +161,9 @@ test("research learns only from future quotes in stored 15m windows and stays av
   assert.equal(reloaded.grade("spot", "BTCUSDT", "long", checkAt).ready, true);
 });
 test("Poloq engine remains not-ready during cold-start and stores research without secrets", t => {
-  const { root } = fixture(t);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "poloq-engine-"));
   const engine = new PoloqEngine(root, { now: () => BASE, WebSocketImpl: FakeSocket });
-  t.after(() => engine.close());
+  t.after(() => { engine.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const result = engine.evaluate("spot", "BTCUSDT", "long", 100, 0.2, BASE);
   assert.equal(result.ready, false);
   assert.equal(result.strategy, "poloq");
