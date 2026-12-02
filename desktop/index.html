@@ -12,6 +12,7 @@
   <script defer src="demo-orders-ui.js"></script>
   <script defer src="futures-ui.js"></script>
   <script defer src="model-settings-ui.js"></script>
+  <script defer src="strategy-ui.js"></script>
   <script defer src="exchange-ui.js"></script>
   <script defer src="spot-study-ui.js"></script>
   <script defer src="renderer.js"></script>
@@ -267,6 +268,26 @@
 
       <section id="paper-spot-model-settings" class="panel auto-section model-settings" aria-labelledby="paper-spot-model-heading">
         <h3 id="paper-spot-model-heading">Ustawienia automatu</h3>
+        <section id="paper-spot-model-strategy-panel" class="strategy-chooser" aria-labelledby="paper-spot-model-strategy-heading">
+          <h4 id="paper-spot-model-strategy-heading">Strategie silnika · wybierz jedną lub kilka</h4>
+          <p class="muted hint">Wszystkie strategie są dodatkowymi filtrami modelu bazowego. Co najmniej jedna wybrana musi potwierdzić sygnał; limity, opłaty i stop-loss obowiązują niezależnie. Wybór „Model regresyjny” dopuszcza wszystkie sygnały modelu.</p>
+          <div class="strategy-options" id="paper-spot-model-strategy-options" role="group" aria-labelledby="paper-spot-model-strategy-heading" data-i18n-skip></div>
+          <div class="actions save-actions">
+            <button type="button" class="primary" id="paper-spot-model-strategy-save" disabled>Zapisz wybrane strategie</button>
+            <button type="button" id="paper-spot-model-strategy-refresh" disabled>Analizuj zapisane wyniki</button>
+          </div>
+          <p id="paper-spot-model-strategy-status" class="muted hint" role="status" data-i18n-skip>Odczytywanie ustawień strategii…</p>
+          <div class="strategy-evidence">
+            <h4>Trwała pamięć silnika · lokalna baza SQLite</h4>
+            <p id="paper-spot-model-strategy-analysis" class="muted hint" data-i18n-skip>Dane z zamkniętych transakcji Paper pojawią się po ich rozliczeniu.</p>
+            <div class="table-wrap">
+              <table id="paper-spot-model-strategy-results" aria-label="Analiza zapisanych zestawów strategii" hidden>
+                <thead><tr><th>Zestaw strategii</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
         <form id="paper-spot-model-form">
           <fieldset id="paper-spot-model-fields" disabled>
             <legend class="visually-hidden">Filtry skanu i wyjścia</legend>
@@ -399,6 +420,26 @@
       <p id="futures-shortfall-warning" class="panel negative" hidden></p>
       <section id="paper-futures-model-settings" class="panel auto-section model-settings" aria-labelledby="paper-futures-model-heading">
         <h3 id="paper-futures-model-heading">Ustawienia automatu</h3>
+        <section id="paper-futures-model-strategy-panel" class="strategy-chooser" aria-labelledby="paper-futures-model-strategy-heading">
+          <h4 id="paper-futures-model-strategy-heading">Strategie silnika · wybierz jedną lub kilka</h4>
+          <p class="muted hint">Wszystkie strategie są dodatkowymi filtrami modelu bazowego. Co najmniej jedna wybrana musi potwierdzić sygnał; limity, opłaty i stop-loss obowiązują niezależnie. Wybór „Model regresyjny” dopuszcza wszystkie sygnały modelu.</p>
+          <div class="strategy-options" id="paper-futures-model-strategy-options" role="group" aria-labelledby="paper-futures-model-strategy-heading" data-i18n-skip></div>
+          <div class="actions save-actions">
+            <button type="button" class="primary" id="paper-futures-model-strategy-save" disabled>Zapisz wybrane strategie</button>
+            <button type="button" id="paper-futures-model-strategy-refresh" disabled>Analizuj zapisane wyniki</button>
+          </div>
+          <p id="paper-futures-model-strategy-status" class="muted hint" role="status" data-i18n-skip>Odczytywanie ustawień strategii…</p>
+          <div class="strategy-evidence">
+            <h4>Trwała pamięć silnika · lokalna baza SQLite</h4>
+            <p id="paper-futures-model-strategy-analysis" class="muted hint" data-i18n-skip>Dane z zamkniętych transakcji Paper pojawią się po ich rozliczeniu.</p>
+            <div class="table-wrap">
+              <table id="paper-futures-model-strategy-results" aria-label="Analiza zapisanych zestawów strategii" hidden>
+                <thead><tr><th>Zestaw strategii</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
         <form id="paper-futures-model-form">
           <fieldset id="paper-futures-model-fields" disabled>
             <legend class="visually-hidden">Filtry skanu i wyjścia</legend>
@@ -514,6 +555,26 @@
 
       <section id="exchange-model-settings" class="panel exchange-card model-settings" aria-labelledby="exchange-model-heading">
         <div class="panel-head"><h3 id="exchange-model-heading">Ustawienia automatu</h3><span id="exchange-model-mode" class="muted" data-i18n-skip></span></div>
+        <section id="exchange-model-strategy-panel" class="strategy-chooser" aria-labelledby="exchange-model-strategy-heading">
+          <h4 id="exchange-model-strategy-heading">Strategie silnika · wybierz jedną lub kilka</h4>
+          <p class="muted hint">Wszystkie strategie są dodatkowymi filtrami modelu bazowego. Co najmniej jedna wybrana musi potwierdzić sygnał; limity, opłaty i stop-loss obowiązują niezależnie. Wybór „Model regresyjny” dopuszcza wszystkie sygnały modelu.</p>
+          <div class="strategy-options" id="exchange-model-strategy-options" role="group" aria-labelledby="exchange-model-strategy-heading" data-i18n-skip></div>
+          <div class="actions save-actions">
+            <button type="button" class="primary" id="exchange-model-strategy-save" disabled>Zapisz wybrane strategie</button>
+            <button type="button" id="exchange-model-strategy-refresh" disabled>Analizuj zapisane wyniki</button>
+          </div>
+          <p id="exchange-model-strategy-status" class="muted hint" role="status" data-i18n-skip>Odczytywanie ustawień strategii…</p>
+          <div class="strategy-evidence">
+            <h4>Trwała pamięć silnika · lokalna baza SQLite</h4>
+            <p id="exchange-model-strategy-analysis" class="muted hint" data-i18n-skip>Dane z zamkniętych transakcji Paper pojawią się po ich rozliczeniu.</p>
+            <div class="table-wrap">
+              <table id="exchange-model-strategy-results" aria-label="Analiza zapisanych zestawów strategii" hidden>
+                <thead><tr><th>Zestaw strategii</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
         <form id="exchange-model-form">
           <fieldset id="exchange-model-fields" disabled>
             <legend class="visually-hidden">Filtry skanu i wyjścia</legend>
