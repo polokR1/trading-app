@@ -78,7 +78,13 @@
     $("futures-status").dataset.status = Object.hasOwn(statusText, last?.status) ? last.status : "waiting";
     write("futures-message", messages.has(last?.message) ? t(last.message) : "");
     for (const key of ["cash", "equity", "realized", "fees", "funding"]) write("futures-" + key, amount(last?.[key]));
+    const openResult = window.poloqpFinancial?.sumOpen(last?.positions);
+    write("futures-unrealized", amount(openResult));
     write("futures-drawdown", percent(last?.drawdownPct));
+    for (const key of ["realized", "unrealized", "funding"])
+      window.poloqpFinancial?.metric("futures-" + key, key === "unrealized" ? openResult : last?.[key]);
+    window.poloqpFinancial?.metric("futures-fees", last?.fees, "cost");
+    window.poloqpFinancial?.metric("futures-drawdown", last?.drawdownPct, "drawdown");
     write("futures-loss-budget", percent(last?.limits?.riskPct));
     write("futures-position-limit", format(last?.limits?.maxPositions));
     write("futures-exposure-limit", percent(last?.limits?.exposurePct));
@@ -107,6 +113,15 @@
       format(p.grossPnl), format(p.fees), format(p.funding),
       format(Number.isSafeInteger(p.fundingCheckedAt) && p.fundingCheckedAt >= p.closedAt ? p.pnl : null),
       reasons.has(p.reason) ? t(p.reason) : unavailable(), date(p.closedAt)], 250);
+    window.poloqpFinancial?.table("futures-trades", 7,
+      (last?.trades ?? []).slice(0, 250).map(trade =>
+        Number.isSafeInteger(trade.fundingCheckedAt) && trade.fundingCheckedAt >= trade.closedAt ? trade.pnl : null));
+    window.poloqpFinancial?.table("futures-trades", 5,
+      (last?.trades ?? []).slice(0, 250).map(trade => trade.fees), "cost");
+    window.poloqpFinancial?.table("futures-trades", 6,
+      (last?.trades ?? []).slice(0, 250).map(trade => trade.funding));
+    window.poloqpFinancial?.table("futures-positions", 8,
+      (last?.positions ?? []).slice(0, 3).map(position => position.net));
     const news = Array.isArray(last?.news) ? last.news.filter(item => item && typeof item.title === "string"
       && item.title.length <= 220 && Number.isSafeInteger(item.time)).slice(0, 20) : [];
     const list = $("futures-news");
