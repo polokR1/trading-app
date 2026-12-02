@@ -190,7 +190,7 @@ class AutoPaper {
     const dailyGoal = this.dailySnapshot(market, view);
     const current = this.freshAnalysis(market);
     const analysis = this.analysis;
-    const candidates = analysis ? rankCandidates(analysis, current ? market : null, this.now()) : [];
+    const candidates = analysis ? rankCandidates(analysis, current ? market : null, this.now(), undefined, this.poloqFlow) : [];
     const unquoted = market ? view.positions.filter(position => position.mark === null).map(position => position.symbol) : [];
     let status = "stopped";
     let message = "Automat wstrzymany. Otwarte pozycje Paper pozostają zapisane.";
@@ -264,7 +264,7 @@ class AutoPaper {
     this.visitedSymbols = nextVisitedSymbols;
     this.analysis = { ...analysis, expires: this.monotonicNow() + FEED_MAX_AGE_MS };
     this.scanProblem = null;
-    const candidates = rankCandidates(this.analysis, this.market, this.now());
+    const candidates = rankCandidates(this.analysis, this.market, this.now(), undefined, this.poloqFlow);
     const rejectionCounts = new Map();
     for (const candidate of candidates) {
       if (candidate.eligible) continue;
@@ -320,7 +320,7 @@ class AutoPaper {
     const analysis = this.freshAnalysis(market);
     let opened = false, entrySignal = null;
     if (!closed && !next.halt && !dailyPaused && analysis && (next.lastEntryBar === null || next.lastEntryBar < analysis.bar)) {
-      const candidate = rankCandidates(analysis, market, this.now())
+      const candidate = rankCandidates(analysis, market, this.now(), undefined, this.poloqFlow)
         .find(item => item.eligible && !next.positions.some(position => position.symbol === item.symbol));
       if (candidate) {
         opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time,
