@@ -163,19 +163,20 @@ async function readArchive(options, date, { fetchImpl = globalThis.fetch, signal
 function mean(rows) {
   return rows.length ? rows.reduce((sum, row) => sum + row.netPct, 0) / rows.length : null;
 }
-function featureGroup(sample, hourly = false) {
+function featureGroup(sample, grouping = "period") {
   const date = new Date(sample.time);
   const weekday = date.getUTCDay();
   const weekend = weekday === 0 || weekday === 6 ? "weekend" : "weekday";
   const hour = date.getUTCHours();
-  const time = hourly ? hour : Math.floor(hour / 6) * 6;
-  return [weekend, time, sample.side, sample.strength].join("/");
+  const time = grouping === "period" ? Math.floor(hour / 6) * 6 : hour;
+  const day = grouping === "week-hour" ? "day-" + weekday : weekend;
+  return [day, time, sample.side, sample.strength].join("/");
 }
-function tableFor(train, test, hourly) {
+function tableFor(train, test, grouping) {
   const groups = new Map();
   for (const [source, list] of [["train", train], ["test", test]]) {
     for (const sample of list) {
-      const key = featureGroup(sample, hourly);
+      const key = featureGroup(sample, grouping);
       const item = groups.get(key) ?? { key, kind: key.split("/")[0],
         hour: Number(key.split("/")[1]), side: sample.side, strength: sample.strength,
         training: [], validation: [] };
@@ -186,11 +187,16 @@ function tableFor(train, test, hourly) {
   return [...groups.values()].map(({ training, validation, ...item }) => {
     const trainNetPct = mean(training), testNetPct = mean(validation);
     const wins = validation.filter(row => row.netPct > 0).length;
-    const valid = training.length >= (hourly ? 6 : 12)
-      && validation.length >= (hourly ? 4 : 8) && trainNetPct > 0 && testNetPct > 0
+    const valid = training.length >= (grouping === "period" ? 12 : 6)
+      && validation.length >= (grouping === "period" ? 8 : 4) && trainNetPct > 0 && testNetPct > 0
       && wins / validation.length > .55;
+    const meanMovement = validation.length
+      ? validation.reduce((sum, row) => sum + row.movementPct, 0) / validation.length : null;
+    const upRate = validation.length
+      ? validation.filter(row => row.movementPct > 0).length / validation.length : null;
     return { ...item, trainSamples: training.length, testSamples: validation.length,
       trainNetPct, testNetPct, testWins: wins, testWinRate: validation.length ? wins / validation.length : null,
+      priceChangePct: meanMovement, priceUpRate: upRate,
       ready: valid, edgeNetPct: valid ? Math.min(trainNetPct, testNetPct, 2) : null };
   }).sort((a, b) => a.kind.localeCompare(b.kind) || a.hour - b.hour
     || a.side.localeCompare(b.side) || a.strength.localeCompare(b.strength));
@@ -222,8 +228,9 @@ function buildModel(options, allBuckets, generatedAt = Date.now()) {
   const test = samples.slice(split);
   const train = samples.slice(0, split)
     .filter(row => row.time + options.horizonMinutes * 60_000 < test[0].time);
-  const byTime = tableFor(train, test, false);
-  const byHour = tableFor(train, test, true);
+  const byTime = tableFor(train, test, "period");
+  const byHour = tableFor(train, test, "hour");
+  const byWeekHour = tableFor(train, test, "week-hour");
   const validGroups = byTime.filter(group => group.ready).length;
   return {
     version: 1, market: options.market, symbol: options.symbol, days: options.days,
@@ -232,7 +239,7 @@ function buildModel(options, allBuckets, generatedAt = Date.now()) {
     totalSamples: samples.length, trainSamples: train.length, testSamples: test.length,
     trainNetPct: mean(train), testNetPct: mean(test),
     testWinRate: test.filter(x => x.netPct > 0).length / test.length,
-    validatedGroups: validGroups, byTime, byHour,
+    validatedGroups: validGroups, byTime, byHour, byWeekHour,
     note: "Model obserwacyjny na podstawie agresywnych transakcji. Podział chronologiczny z embargo nie eliminuje ryzyka przeuczenia."
   };
 }
