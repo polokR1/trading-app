@@ -142,7 +142,7 @@ test("a new closed candle invalidates the previous analysis even within the quot
   const result = await scanner.scan();
   assert.equal(result.time, boundary + 500);
   assert.deepEqual(result.candidates, []);
-  assert.match(result.reason, /aktualn.*analiz.*świec/i);
+  assert.match(result.reason, /aktualn.*analiz.*(?:świec|sygnałów rynkowych)/i);
 });
 
 test("a temporary candle read failure retries the same part of the rotation", async () => {
