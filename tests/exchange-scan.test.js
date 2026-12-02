@@ -27,7 +27,8 @@ function candles(time, movement) {
   });
 }
 
-function fixture({ market = "spot", assets = ASSETS, analysisSize = 8, now = NOW } = {}) {
+function fixture({ market = "spot", assets = ASSETS, analysisSize = 8, now = NOW,
+  environment, selection, poloqFlow } = {}) {
   const category = market === "spot" ? "spot" : "linear";
   const requests = [];
   const state = { time: now, quotes: {}, news: [], beforeCandles: () => {}, failure: null };
@@ -67,8 +68,9 @@ function fixture({ market = "spot", assets = ASSETS, analysisSize = 8, now = NOW
     }
     return Response.json({ retCode: 0, time, result: { category, list, symbol, nextPageCursor: "" } });
   } });
-  return { scanner: new ExchangeScanner({ market, bybit: () => bybit, now: () => state.time,
-    scanSettings: () => ({ analysisSize, minTurnover: 1_000_000, maxSpreadPct: 0.2 }) }), state, requests };
+  return { scanner: new ExchangeScanner({ environment, market, bybit: () => bybit, now: () => state.time,
+    scanSettings: () => ({ analysisSize, minTurnover: 1_000_000, maxSpreadPct: 0.2 }),
+    strategySelection: () => selection, poloqFlow }), state, requests };
 }
 
 test("Spot returns validated long candidates in net score order using only public reads", async () => {
@@ -187,4 +189,25 @@ test("cancellation discards the result and preserves the next symbols", async ()
 
   state.beforeCandles = () => {};
   assert.equal((await scanner.scan()).candidates[0].symbol, "BBBUSDT");
+});
+
+
+test("Poloq research signals can be tested on Demo but cannot initiate real-money Live entries", async () => {
+  const flow = { watch() {}, evaluate(market, symbol, side, mid, costPct, time) {
+    return { strategy: "poloq", ready: true, grossPct: 1,
+      netPct: 1 - costPct, validationTrades: 40, validationNetPct: .5,
+      reason: "Dodatnia historyczna próbka przepływu.",
+      flow: { buyUsdt: 30000, sellUsdt: 10000, imbalance: .5, trades: 100, time } };
+  } };
+  const assets = [ASSETS[0]];
+  const demo = fixture({ assets, environment: "demo-trading", selection: ["poloq"], poloqFlow: flow });
+  const live = fixture({ assets, environment: "live-trading", selection: ["poloq"], poloqFlow: flow });
+  const approved = await demo.scanner.scan();
+  assert.equal(approved.candidates.length, 1);
+  assert.equal(approved.reviewed[0].strategy, "poloq");
+  const blocked = await live.scanner.scan();
+  assert.equal(blocked.candidates.length, 0);
+  assert.equal(blocked.reviewed[0].eligible, false);
+  assert.equal(blocked.reviewed[0].strategy, "poloq");
+  assert.match(blocked.reviewed[0].reason, /Live tylko do podglądu/);
 });
