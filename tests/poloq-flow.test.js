@@ -184,6 +184,7 @@ function market(marketTime, pair, isFuture) {
 }
 const goodFlow = {
   watch() {},
+  isFresh() { return true; },
   evaluate(market, symbol, side, mid, costPct, time) {
     return { strategy: "poloq", ready: true, grossPct: 1.0, netPct: 1 - costPct,
       validationTrades: 35, validationNetPct: 0.4,
@@ -208,7 +209,8 @@ test("Spot Poloq-only scanner uses NO candles and preserves news/spread filters"
   assert.equal(result.candidates[0].strategy, "poloq");
   assert.equal(result.candidates[0].eligible, true);
   assert.equal(result.candidates[0].flow.buyUsdt, 30000);
-  assert.equal(rankSpot(result, quotes, marketTime)[0].eligible, true);
+  assert.equal(rankSpot(result, quotes, marketTime, undefined, goodFlow)[0].eligible, true);
+  assert.equal(rankSpot(result, quotes, marketTime)[0].eligible, false, "missing live flow is never trusted");
   params[8] = { watch() {}, evaluate: () => ({ strategy: "poloq", ready: false,
     netPct: null, grossPct: 0, validationTrades: 0, validationNetPct: null,
     reason: "Brak zebranych danych." }) };
@@ -237,5 +239,6 @@ test("Futures Poloq-only scanner supports Short with no candle reads", async () 
     undefined, ["poloq"], sell);
   assert.equal(candles, 0);
   assert.equal(result.candidates.find(c => c.side === "short").eligible, true);
-  assert.equal(rankFuture(result, quotes, marketTime).find(c => c.side === "short").eligible, true);
+  assert.equal(rankFuture(result, quotes, marketTime, undefined, sell).find(c => c.side === "short").eligible, true);
+  assert.equal(rankFuture(result, quotes, marketTime).find(c => c.side === "short").eligible, false);
 });
