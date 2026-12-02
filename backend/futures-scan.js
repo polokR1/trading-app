@@ -116,9 +116,14 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     analyzed: candidates.filter(item => item.side === "long" && item.netPct !== null).length,
     newsTime, news, candidates, settings };
 }
-function rankCandidates(analysis, market, now, minNetPct = MIN_NET_PCT) {
+function rankCandidates(analysis, market, now, minNetPct = MIN_NET_PCT, poloqFlow = null) {
   return analysis.candidates.map(({ reference, target, instrument, ...view }) => {
     const ticker = market?.tickers.get(view.symbol);
+    if (view.strategy === "poloq" && view.eligible
+        && poloqFlow?.isFresh?.("futures", view.symbol, view.side, now) !== true) {
+      return { ...view, eligible: false,
+        reason: "Poloq strategy: sygnał wygasł lub strumień agresywnych transakcji został przerwany." };
+    }
     if (!ticker || !reference) return { ...view, eligible: false,
       reason: view.eligible ? "Oczekuje na aktualną analizę Futures." : view.reason };
     const mid = (ticker.bid + ticker.ask) / 2;
