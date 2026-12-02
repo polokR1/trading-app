@@ -472,8 +472,10 @@
       if (id === "realized") $("account-summary-" + id).className =
         value === null ? "" : value < 0 ? "negative" : value > 0 ? "positive" : "";
     }
-    $("account-summary-unrealized").className =
-      openPnl === null ? "" : openPnl < 0 ? "negative" : openPnl > 0 ? "positive" : "";
+    window.poloqpFinancial?.metric("account-summary-unrealized", openPnl);
+    window.poloqpFinancial?.metric("account-summary-realized", sum("realizedPnl"));
+    window.poloqpFinancial?.metric("account-summary-fees", sum("fees"), "cost");
+    window.poloqpFinancial?.metric("account-summary-funding", sum("funding"));
     const pending = results?.some(item => item.fundingPending || item.pending || item.limitedHistory);
     $("account-summary-note").textContent =
       "Wartość konta i saldo USDT pochodzą z ostatniego odczytu Bybit. Otwarty P&L dotyczy "
@@ -520,9 +522,14 @@
     $("auto-cash").textContent = money(snapshot?.cash);
     $("auto-equity").textContent = money(snapshot?.equity);
     $("auto-realized").textContent = money(snapshot?.realized);
-    $("auto-realized").className = snapshot?.realized < 0 ? "negative" : snapshot?.realized > 0 ? "positive" : "";
+    window.poloqpFinancial?.metric("auto-realized", snapshot?.realized);
+    const openResult = window.poloqpFinancial?.sumOpen(snapshot?.positions);
+    $("auto-unrealized").textContent = money(openResult);
+    window.poloqpFinancial?.metric("auto-unrealized", openResult);
     $("auto-fees").textContent = money(snapshot?.fees);
     $("auto-drawdown").textContent = percent(snapshot?.drawdownPct);
+    window.poloqpFinancial?.metric("auto-fees", snapshot?.fees, "cost");
+    window.poloqpFinancial?.metric("auto-drawdown", snapshot?.drawdownPct, "drawdown");
 
     const market = snapshot?.market;
     renderTime("auto-market-time", market?.time);
@@ -542,6 +549,9 @@
       trade.symbol, date(trade.closedAt), price(trade.entry), price(trade.exit),
       number(trade.fees), number(trade.pnl), trade.reason
     ]));
+    window.poloqpFinancial?.table("auto-trades", 4, (snapshot?.trades ?? []).map(trade => trade.fees), "cost");
+    window.poloqpFinancial?.table("auto-trades", 5, (snapshot?.trades ?? []).map(trade => trade.pnl));
+    window.poloqpFinancial?.table("auto-positions", 7, (snapshot?.positions ?? []).map(position => position.net));
 
     renderTime("auto-news-time", market?.newsTime);
     const news = snapshot?.news || [];
@@ -614,6 +624,8 @@
     for (const [id, value] of Object.entries({ cash: account && account.cash, equity: figures && figures.equity,
       realized: figures && figures.realized, unrealized: figures && figures.unrealized, fees: figures && figures.fees, price })) $(id).textContent = money(value);
     $("drawdown").textContent = percent(risk && risk.drawdownPct);
+    window.poloqpFinancial?.metric("fees", figures?.fees, "cost");
+    window.poloqpFinancial?.metric("drawdown", risk?.drawdownPct, "drawdown");
     for (const id of ["realized", "unrealized"]) {
       const value = figures && figures[id];
       $(id).className = Number.isFinite(value) && value < 0 ? "negative" : Number.isFinite(value) && value > 0 ? "positive" : "";
