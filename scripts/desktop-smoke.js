@@ -344,7 +344,7 @@ if (!process.versions.electron) {
       "exchangeConnection", "exchangeRefresh", "exchangeRiskAdvice", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoNewRiskSession", "futuresAutoSnapshot",
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
       "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "saveStrategySelection", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
-      "status", "step", "strategySnapshot", "poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "suggestModelSettings"]);
+      "status", "step", "strategySnapshot", "poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "suggestModelSettings"].sort());
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);
