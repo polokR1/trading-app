@@ -319,9 +319,16 @@
               </div>
               <p class="muted hint" id="paper-spot-model-train-status" role="status" data-i18n-skip>Trening historyczny nie został rozpoczęty.</p>
               <p class="muted hint" id="paper-spot-model-train-summary" data-i18n-skip></p>
+              <label>Analiza szczegółowa
+                <select id="paper-spot-model-train-view">
+                  <option value="week-hour" selected>Konkretny dzień tygodnia i godzina UTC</option>
+                  <option value="hour">Dni robocze / weekend + godzina UTC</option>
+                  <option value="period">Dni robocze / weekend + blok 6 godzin</option>
+                </select>
+              </label>
               <div class="table-wrap">
                 <table id="paper-spot-model-train-results" aria-label="Zbadane ruchy historyczne Poloq strategy według pory dnia" hidden>
-                  <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Kierunek</th><th>Siła agresji</th><th>Próbki uczenia</th><th>Wynik uczenia (%)</th><th>Próbki testowe</th><th>Wynik testu (%)</th><th>Ocena</th></tr></thead>
+                  <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Kierunek</th><th>Siła agresji</th><th>Próbki uczenia</th><th>Wynik uczenia (%)</th><th>Próbki testowe</th><th>Wynik testu (%)</th><th>Śr. zmiana ceny (%)</th><th>Wzrost ceny (%)</th><th>Ocena</th></tr></thead>
                   <tbody data-i18n-skip></tbody>
                 </table>
               </div>
@@ -526,9 +533,16 @@
               </div>
               <p class="muted hint" id="paper-futures-model-train-status" role="status" data-i18n-skip>Trening historyczny nie został rozpoczęty.</p>
               <p class="muted hint" id="paper-futures-model-train-summary" data-i18n-skip></p>
+              <label>Analiza szczegółowa
+                <select id="paper-futures-model-train-view">
+                  <option value="week-hour" selected>Konkretny dzień tygodnia i godzina UTC</option>
+                  <option value="hour">Dni robocze / weekend + godzina UTC</option>
+                  <option value="period">Dni robocze / weekend + blok 6 godzin</option>
+                </select>
+              </label>
               <div class="table-wrap">
                 <table id="paper-futures-model-train-results" aria-label="Zbadane ruchy historyczne Poloq strategy według pory dnia" hidden>
-                  <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Kierunek</th><th>Siła agresji</th><th>Próbki uczenia</th><th>Wynik uczenia (%)</th><th>Próbki testowe</th><th>Wynik testu (%)</th><th>Ocena</th></tr></thead>
+                  <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Kierunek</th><th>Siła agresji</th><th>Próbki uczenia</th><th>Wynik uczenia (%)</th><th>Próbki testowe</th><th>Wynik testu (%)</th><th>Śr. zmiana ceny (%)</th><th>Wzrost ceny (%)</th><th>Ocena</th></tr></thead>
                   <tbody data-i18n-skip></tbody>
                 </table>
               </div>
@@ -715,9 +729,16 @@
               </div>
               <p class="muted hint" id="exchange-model-train-status" role="status" data-i18n-skip>Trening historyczny nie został rozpoczęty.</p>
               <p class="muted hint" id="exchange-model-train-summary" data-i18n-skip></p>
+              <label>Analiza szczegółowa
+                <select id="exchange-model-train-view">
+                  <option value="week-hour" selected>Konkretny dzień tygodnia i godzina UTC</option>
+                  <option value="hour">Dni robocze / weekend + godzina UTC</option>
+                  <option value="period">Dni robocze / weekend + blok 6 godzin</option>
+                </select>
+              </label>
               <div class="table-wrap">
                 <table id="exchange-model-train-results" aria-label="Zbadane ruchy historyczne Poloq strategy według pory dnia" hidden>
-                  <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Kierunek</th><th>Siła agresji</th><th>Próbki uczenia</th><th>Wynik uczenia (%)</th><th>Próbki testowe</th><th>Wynik testu (%)</th><th>Ocena</th></tr></thead>
+                  <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Kierunek</th><th>Siła agresji</th><th>Próbki uczenia</th><th>Wynik uczenia (%)</th><th>Próbki testowe</th><th>Wynik testu (%)</th><th>Śr. zmiana ceny (%)</th><th>Wzrost ceny (%)</th><th>Ocena</th></tr></thead>
                   <tbody data-i18n-skip></tbody>
                 </table>
               </div>
