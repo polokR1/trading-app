@@ -206,3 +206,16 @@ footer p { margin-bottom: 0; }
   .market-controls { align-items: flex-start; }
   .quote-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Research/training controls are consistent across Paper, Demo and Live panels. */
+.poloq-history {
+  margin: 18px 0; padding: 14px; border: 1px solid #35495e;
+  border-radius: 12px; background: #101c2a;
+}
+.poloq-history h4 { margin: 0 0 10px; }
+.poloq-train-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; }
+.poloq-train-fields label { min-width: 0; }
+.poloq-train-fields input, .poloq-train-fields select { width: 100%; }
+.poloq-history table { font-size: .86rem; font-variant-numeric: tabular-nums; }
+.poloq-history .table-wrap { margin-top: 12px; max-height: 360px; overflow: auto; }
+@media (max-width: 550px) { .poloq-train-fields { grid-template-columns: minmax(0, 1fr); } }
