@@ -45,13 +45,15 @@
       box.checked = mode.selected.has(box.value);
       box.disabled = !editable(panel);
     }
-    byId(panel, "save").disabled = !editable(panel) || mode.selected.size === 0
+    const hasSignal = ["model", "trend", "breakout"].some(id => mode.selected.has(id));
+    byId(panel, "save").disabled = !editable(panel) || !hasSignal
       || same(mode.selected, data?.selection ?? []);
     byId(panel, "refresh").disabled = !supported || !panel.ready || mode.busy;
     const message = mode.busy ? "Odczyt lub zapis danych strategii…"
       : mode.error ? mode.error
         : data?.learningError ? "Zapisywanie historii nauki nie działa. Sprawdź lokalną bazę."
-          : mode.message || "Wybierz strategie i zapisz osobno dla tego rynku.";
+          : !hasSignal ? "Wybierz przynajmniej jedną strategię tworzącą sygnały: Model, Trend lub Wybicie."
+            : mode.message || "Zapisz wybrane strategie — będą używane do wyznaczania nowych sygnałów wejścia.";
     const status = byId(panel, "status");
     status.textContent = t(message);
     status.classList.toggle("negative", Boolean(mode.error || data?.learningError));
@@ -80,6 +82,32 @@
       }
     }
     results.hidden = !groups.length;
+    const recommendation = data?.recommendation;
+    byId(panel, "use-memory").disabled = !editable(panel) || !recommendation
+      || !Array.isArray(recommendation.selection);
+    byId(panel, "recommendation").textContent = recommendation
+      ? "Wstępna propozycja z pamięci: " + recommendation.selection.join(" + ")
+        + " · zamknięcia: " + val(recommendation.trades) + " · wynik: " + val(recommendation.netUsdt)
+        + " USDT · udział zyskownych: " + val(100 * recommendation.winRate) + "%"
+        + ". Nie stosować na Live bez niezależnej weryfikacji."
+      : "Brak propozycji: potrzeba co najmniej 30 rozliczonych transakcji Paper w jednym zestawie, dodatniego wyniku i >52% zyskownych zamknięć.";
+    const hourly = byId(panel, "hours");
+    const slots = (data?.summary?.byUtcHour ?? []).slice().sort((a, b) => b.trades - a.trades).slice(0, 40);
+    const signatureHours = JSON.stringify([i18n?.locale, slots]);
+    if (mode.renderedHours !== signatureHours) {
+      mode.renderedHours = signatureHours;
+      hourly.tBodies[0].replaceChildren();
+      for (const slot of slots) {
+        const row = hourly.tBodies[0].insertRow();
+        for (const label of [
+          ["Pon", "Wt", "Śr", "Czw", "Pt", "Sob", "Nd"][slot.dayUtc] ?? "—",
+          String(slot.hourUtc).padStart(2, "0") + ":00", val(slot.trades),
+          val(slot.netUsdt), val(slot.winRate * 100) + "%"
+        ]) row.insertCell().textContent = label;
+        row.cells[3].className = slot.netUsdt < 0 ? "negative" : slot.netUsdt > 0 ? "positive" : "";
+      }
+    }
+    hourly.hidden = !slots.length;
   }
 
   async function load(panel, mode) {
@@ -99,7 +127,7 @@
   }
 
   async function save(panel, mode) {
-    if (!editable(panel) || mode.selected.size === 0) return;
+    if (!editable(panel) || !["model", "trend", "breakout"].some(id => mode.selected.has(id))) return;
     mode.busy = true; mode.error = null;
     render(panel);
     try {
@@ -122,6 +150,12 @@
     });
     byId(panel, "refresh").addEventListener("click", () => {
       if (panel.mode) void load(panel, panel.mode);
+    });
+    byId(panel, "use-memory").addEventListener("click", () => {
+      if (!editable(panel) || !panel.mode.snapshot?.recommendation) return;
+      panel.mode.selected = new Set(panel.mode.snapshot.recommendation.selection);
+      panel.mode.message = "Wczytano zestaw z lokalnej pamięci. Sprawdź strategię i zapisz ją przed użyciem.";
+      render(panel);
     });
   }
 
