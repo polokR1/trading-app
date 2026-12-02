@@ -7,13 +7,14 @@ const SOURCES = {
 const QUOTE_MAX_AGE_MS = 15_000;
 
 class ExchangeScanner {
-  constructor({ market, bybit, now = Date.now, scanSettings, strategySelection }) {
+  constructor({ market, bybit, now = Date.now, scanSettings, strategySelection, poloqFlow }) {
     if (!Object.hasOwn(SOURCES, market)) throw new RangeError("Nieprawidłowy rynek do skanowania.");
     this.source = SOURCES[market];
     this.bybit = bybit;
     this.now = now;
     this.scanSettings = scanSettings;
     this.strategySelection = strategySelection;
+    this.poloqFlow = poloqFlow;
     this.visitedSymbols = new Set();
   }
 
@@ -58,7 +59,7 @@ class ExchangeScanner {
         }
       };
       const analysis = await model.scan(feeds, market, signal, this.now, undefined, this.scanSettings?.(), visitedSymbols,
-         this.strategySelection?.());
+         this.strategySelection?.(), this.poloqFlow);
       signal.throwIfAborted();
       checked = new Set(analysis.candidates.map(candidate => candidate.symbol)).size;
 
@@ -80,6 +81,7 @@ class ExchangeScanner {
         symbol: candidate.symbol, side: candidate.side ?? "long",
         score: Number.isFinite(candidate.netPct) ? candidate.netPct : null,
         ...(typeof candidate.strategy === "string" ? { strategy: candidate.strategy } : {}),
+        ...(candidate.flow ? { flow: candidate.flow } : {}),
         costPct: Number.isFinite(candidate.costPct) ? candidate.costPct : null,
         eligible: candidate.eligible === true,
         reason: typeof candidate.reason === "string" ? candidate.reason.slice(0, 240) : ""
