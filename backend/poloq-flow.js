@@ -15,10 +15,12 @@ const MIN_TRADES = 36;
 const MIN_NOTIONAL = 10_000;
 const MIN_IMBALANCE = 0.30;
 const MAX_SYMBOLS = 8;
-const MAX_SAMPLES = 3000;
+const MAX_SAMPLES = 15000;
 const MAX_EVENTS = 6000;
 const MAX_AGE = 12_000;
-const BUCKET = 15 * 60_000;
+const BUCKET = 6 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
 const HORIZON = 15 * 60_000;
 const MIN_RESEARCH = 30;
 const number = value => typeof value === "number" && Number.isFinite(value);
@@ -248,8 +250,14 @@ class PoloqResearch {
         row.netPct = null; row.expired = true; changed = true;
       }
     }
+    // Sample one pre-scheduled hour per UTC 6h block and day, rotating the
+    // sampled hour daily to cover all 168 weekly slots. At most four complete
+    // outcomes per symbol/day preserves multi-month evidence without a huge WAL.
+    const day = Math.floor(at / DAY_MS);
+    const scheduledHour = day % 6;
+    const sampledHour = Math.floor((at % BUCKET) / HOUR_MS);
     if (snapshot?.ready && Number.isFinite(snapshot.imbalance)
-        && Math.abs(snapshot.imbalance) >= MIN_IMBALANCE) {
+        && Math.abs(snapshot.imbalance) >= MIN_IMBALANCE && sampledHour === scheduledHour) {
       const bucket = Math.floor(at / BUCKET);
       if (!rows.some(row => row.market === market && row.symbol === symbol
           && Math.floor(row.time / BUCKET) === bucket)) {
