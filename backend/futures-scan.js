@@ -40,7 +40,7 @@ function newsBlocks(instrument, news) {
   return news.some(item => (["delistings", "suspensions", "maintenance_updates"].includes(item.type)
     || /\b(delist(?:ing|ed)?|suspend(?:ed|s)?|suspension|maintenance)\b/i.test(item.title)) && asset.test(item.title));
 }
-async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS, visitedSymbols, selection) {
+async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS, visitedSymbols, selection, poloqFlow) {
   const [listResult, newsResult] = await Promise.allSettled([
     bybit.linearInstruments({ signal }), bybit.spotNews({ signal })
   ]);
@@ -57,34 +57,46 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     const ticker = market.tickers.get(instrument.symbol);
     return tradable(ticker, settings) ? [{ ticker, instrument }] : [];
   }).sort((a, b) => b.ticker.turnover - a.ticker.turnover);
+  const poloqOnly = selection?.includes("poloq")
+    && !selection.some(id => ["model", "trend", "breakout"].includes(id));
+  if (selection?.includes("poloq")) poloqFlow?.watch("futures", eligible.slice(0, 8).map(item => item.ticker.symbol));
   async function analyzeInstrument({ ticker, instrument }) {
     const candidates = ["long", "short"].map(side => ({ symbol: ticker.symbol, side, instrument,
       costPct: Math.ceil(costPct(ticker, instrument) * 20) / 20, netPct: null, validationTrades: 0,
       validationNetPct: null, eligible: false, reason: "Brak ciągłej historii aktualnych świec Futures." }));
-    let history;
-    try { history = await bybit.linearCandles(ticker.symbol, { signal }); }
-    catch (error) {
-      signal.throwIfAborted();
-      if (error?.code === "BYBIT_RATE_LIMITED") throw error;
-      return candidates;
+    let history = null;
+    if (!poloqOnly) {
+      try { history = await bybit.linearCandles(ticker.symbol, { signal }); }
+      catch (error) {
+        signal.throwIfAborted();
+        if (error?.code === "BYBIT_RATE_LIMITED") throw error;
+      }
     }
     signal.throwIfAborted();
-    const last = history.candles.at(-1);
-    if (!recent(history.time, now(), FEED_MAX_AGE_MS) || last?.time !== latestClosedBar(history.time)
-      || latestClosedBar(history.time) !== latestClosedBar(market.time)) return candidates;
-    const model = !selection || selection.includes("model")
-      ? analyze(history.candles, { costPct: candidates[0].costPct }) : null;
+    const last = history?.candles?.at(-1);
+    const validHistory = recent(history?.time, now(), FEED_MAX_AGE_MS)
+      && last?.time === latestClosedBar(history.time)
+      && latestClosedBar(history.time) === latestClosedBar(market.time);
+    const candles = validHistory ? history.candles : null;
+    const model = (!selection || selection.includes("model")) && candles
+      ? analyze(candles, { costPct: candidates[0].costPct }) : null;
     for (const candidate of candidates) {
+      const flowResult = selection?.includes("poloq")
+        ? poloqFlow?.evaluate("futures", ticker.symbol, candidate.side,
+          (ticker.bid + ticker.ask) / 2, candidate.costPct, market.time) : null;
       const result = selection
-        ? selectSignal(history.candles, market.time, candidate.side, selection,
-          candidate.costPct, "futures", model?.[candidate.side])
+        ? selectSignal(candles, market.time, candidate.side, selection,
+          candidate.costPct, "futures", model?.[candidate.side], flowResult)
         : model?.[candidate.side];
       if (!result) continue;
       const direction = candidate.side === "long" ? 1 : -1;
       Object.assign(candidate, { netPct: result.netPct, validationTrades: result.validationTrades,
-        validationNetPct: result.validationNetPct, reference: last.close,
-        target: last.close * (1 + direction * Math.min((result.grossPct ?? 0) / 100, TAKE_PCT)),
-        eligible: result.ready, ...(selection ? { strategy: result.strategy } : {}),
+        validationNetPct: result.validationNetPct,
+        reference: last?.close ?? (ticker.bid + ticker.ask) / 2,
+        target: (last?.close ?? (ticker.bid + ticker.ask) / 2)
+          * (1 + direction * Math.min((result.grossPct ?? 0) / 100, TAKE_PCT)),
+        eligible: result.ready,
+        ...(selection ? { strategy: result.strategy, ...(result.flow ? { flow: result.flow } : {}) } : {}),
         reason: result.reason ?? (result.ready
           ? "Spełnia warunki modelu Futures." : "Brak wystarczającej przewagi po kosztach.") });
       if (newsTime === null || newsBlocks(instrument, news)) {
@@ -94,7 +106,8 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     }
     return candidates;
   }
-  const { batch: shortlist, scanned, nextVisitedSymbols } = selectScanBatch(eligible, settings.analysisSize, visitedSymbols);
+  const { batch: shortlist, scanned, nextVisitedSymbols } = selectScanBatch(
+    poloqOnly ? eligible.slice(0, 8) : eligible, settings.analysisSize, visitedSymbols);
   const candidates = [];
   for (let start = 0; start < shortlist.length; start += 3) {
     candidates.push(...(await Promise.all(shortlist.slice(start, start + 3).map(analyzeInstrument))).flat());
