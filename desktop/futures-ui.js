@@ -110,6 +110,13 @@
     rows("futures-candidates", last?.candidates, p => [symbol(p.symbol), side(p.side), p.strategy || "—", format(p.flow?.buyUsdt), format(p.flow?.sellUsdt),
       percent(Number.isFinite(p.flow?.imbalance) ? 100 * p.flow.imbalance : null), percent(p.netPct), percent(p.costPct),
       format(p.validationTrades), percent(p.validationNetPct), reasons.has(p.reason) ? t(p.reason) : unavailable()], 48);
+    window.poloqpFinancial?.table("futures-candidates", 5,
+      (last?.candidates ?? []).map(candidate =>
+        Number.isFinite(candidate.flow?.imbalance) ? candidate.flow.imbalance : null));
+    window.poloqpFinancial?.table("futures-candidates", 6,
+      (last?.candidates ?? []).map(candidate => candidate.netPct));
+    window.poloqpFinancial?.table("futures-candidates", 7,
+      (last?.candidates ?? []).map(candidate => candidate.costPct), "cost");
     rows("futures-trades", last?.trades, p => [symbol(p.symbol), side(p.side), format(p.entry), format(p.exit),
       format(p.grossPnl), format(p.fees), format(p.funding),
       format(Number.isSafeInteger(p.fundingCheckedAt) && p.fundingCheckedAt >= p.closedAt ? p.pnl : null),
