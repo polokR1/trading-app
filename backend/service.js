@@ -16,6 +16,7 @@ const { AppSettings } = require("./app-settings");
 const { ModelSettings, modelCommand, MODEL_COMMANDS } = require("./model-settings");
 const { StrategyMemory } = require("./strategy-memory");
 const { PoloqEngine } = require("./poloq-flow");
+const { PoloqTrainer } = require("./poloq-trainer");
 const { AppOperations, APP_COMMANDS } = require("./app-operations");
 const { DemoOrders, DEMO_ORDER_COMMANDS } = require("./demo-orders");
 const { ExchangeTrading, EXCHANGE_COMMANDS } = require("./exchange-trading");
@@ -30,6 +31,7 @@ const AUTO_COMMANDS = ["autoSnapshot", "autoConfigure", "autoStart", "autoStop"]
 const STUDY_COMMANDS = new Set(["spotStudySnapshot", "spotStudyStart", "spotStudyStop"]);
 const FUTURES_COMMANDS = ["futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop", "futuresAutoNewRiskSession"];
 const STRATEGY_COMMANDS = ["strategySnapshot", "saveStrategySelection"];
+const HISTORY_COMMANDS = ["poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel"];
 const forMarkets = make => Object.fromEntries(schema.MARKETS.map(market => [market, make(market)]));
 const stopped = () => forMarkets(() => false);
 const stoppedBooks = () => Object.fromEntries(schema.PAPER_ENVIRONMENTS.map(book => [book, stopped()]));
@@ -114,7 +116,8 @@ class TradingService {
       this.appSettings = new AppSettings(root);
       this.modelSettings = new ModelSettings(root, { legacy: () => this.appSettings.state.settings });
       this.strategyMemory = new StrategyMemory(root);
-      this.poloqEngine = new PoloqEngine(root, { now, WebSocketImpl });
+      this.poloqTrainer = new PoloqTrainer(root, { now });
+      this.poloqEngine = new PoloqEngine(root, { now, WebSocketImpl, trainer: this.poloqTrainer });
       this.strategyLearningFailed = false;
       const spotSettings = () => this.modelSettings.settingsFor("paper-auto", "spot");
       const futuresSettings = () => this.modelSettings.settingsFor("paper-futures", "futures");
@@ -329,6 +332,7 @@ class TradingService {
     if (FUTURES_COMMANDS.includes(command?.type)) return this.dispatchFutures(command);
     if (MODEL_COMMANDS.includes(command?.type)) return this.dispatchModelSettings(command);
     if (STRATEGY_COMMANDS.includes(command?.type)) return this.dispatchStrategySettings(command);
+    if (HISTORY_COMMANDS.includes(command?.type)) return this.dispatchPoloqTraining(command);
     if (EXCHANGE_COMMANDS.includes(command?.type)) {
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
       if (["exchangeStart", "exchangeClose"].includes(command.type) && command.environment === "demo-trading"
@@ -428,6 +432,23 @@ class TradingService {
     if (environment === AUTO_PAPER) return this.autoPaper.running;
     if (environment === "paper-futures") return this.futuresPaper.running;
     return this.exchangeTrading.isActive(environment, market);
+  }
+
+  dispatchPoloqTraining(command) {
+    if (!command || !HISTORY_COMMANDS.includes(command.type)
+        || Reflect.ownKeys(command).length !== (command.type === "poloqTrainStart" ? 2 : 1)
+        || (command.type === "poloqTrainStart" && !Object.hasOwn(command, "options"))) {
+      throw error("VALIDATION_ERROR", "Nieprawidłowa komenda treningu Poloq strategy.");
+    }
+    if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
+    if (command.type === "poloqTrainStart") {
+      if (["spot", "futures"].some(market => this.exchangeTrading.isActive("live-trading", market))) {
+        throw error("VALIDATION_ERROR", "Zatrzymaj automaty Live przed obciążającym treningiem archiwalnym.");
+      }
+      return this.poloqTrainer.start(command.options);
+    }
+    return command.type === "poloqTrainCancel"
+      ? this.poloqTrainer.cancel() : this.poloqTrainer.snapshot();
   }
 
   dispatchStrategySettings(command) {
@@ -543,6 +564,7 @@ class TradingService {
     this.modelSettings?.close();
     this.strategyMemory?.close();
     this.poloqEngine?.close();
+    this.poloqTrainer?.close();
     this.appSettings?.close();
     for (const store of Object.values(this.stores)) store.close();
     this.diagnostics?.close();
