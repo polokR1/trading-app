@@ -210,6 +210,7 @@
       if (!panel) return;
       panel.ready = context?.ready === true;
       panel.running = context?.running;
+      window.poloqpPoloqTraining?.update(prefix, context);
       if (!context) { panel.mode = null; return; }
       const key = context.environment + "/" + context.market;
       if (!panel.modes.has(key)) panel.modes.set(key, {
