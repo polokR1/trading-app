@@ -133,7 +133,7 @@ class FuturesPaper {
     } else if (this.running && (!market || !current || !recent(current.newsTime, this.now(), FEED_MAX_AGE_MS))) {
       status = "waiting";
       message = !market ? this.quoteProblem ?? "Pobieranie świeżych notowań Futures Bybit…"
-        : this.scanProblem ?? "Analiza zamkniętych świec Futures i komunikatów…";
+        : this.scanProblem ?? "Analiza przepływu rynku Futures, wybranych strategii i komunikatów…";
     } else if (this.running) {
       status = "running";
       message = candidates.some(candidate => candidate.eligible)
