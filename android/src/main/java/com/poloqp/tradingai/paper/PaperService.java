@@ -23,6 +23,7 @@ import com.caoccao.javet.enums.V8AwaitMode;
 import com.caoccao.javet.interop.NodeRuntime;
 import com.caoccao.javet.interop.V8Host;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -31,6 +32,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -86,15 +90,48 @@ public final class PaperService extends Service {
         }
     }
 
-    record Market(boolean running, String message, long time, int positions, int trades,
-                  double cash, double equity, double realized, String risk, String halt,
+    record Market(boolean running, String message, long time, List<Position> positions, List<Trade> trades,
+                  double cash, double equity, double realized, double fees, double funding,
+                  double drawdownPct, boolean fundingComplete, String risk, String halt,
                   boolean canStartNewRiskSession, ModelSettings settings) {
         static Market read(JSONObject json) throws JSONException {
             return new Market(json.getBoolean("running"), json.getString("message"),
-                json.optLong("time", 0), json.getInt("positions"), json.getInt("trades"),
+                json.optLong("time", 0), readRows(json.getJSONArray("openPositions"), Position::read),
+                readRows(json.getJSONArray("closedTrades"), Trade::read),
                 json.getDouble("cash"), json.optDouble("equity"), json.getDouble("realized"),
+                json.getDouble("fees"), json.optDouble("funding"), json.optDouble("drawdownPct"),
+                json.getBoolean("fundingComplete"),
                 json.getString("risk"), json.isNull("halt") ? null : json.getString("halt"),
                 json.getBoolean("canStartNewRiskSession"), ModelSettings.read(json.getJSONObject("settings")));
+        }
+    }
+
+    private interface RowReader<T> { T read(JSONObject json) throws JSONException; }
+
+    private static <T> List<T> readRows(JSONArray json, RowReader<T> reader) throws JSONException {
+        List<T> rows = new ArrayList<>(json.length());
+        for (int i = 0; i < json.length(); i++) rows.add(reader.read(json.getJSONObject(i)));
+        return Collections.unmodifiableList(rows);
+    }
+
+    record Position(String symbol, String side, double entry, double mark, double net, long openedAt,
+                    double stop, double take) {
+        static Position read(JSONObject json) throws JSONException {
+            return new Position(json.getString("symbol"), json.getString("side"), json.getDouble("entry"),
+                json.optDouble("mark"), json.optDouble("net"), json.getLong("openedAt"),
+                json.getDouble("stop"), json.getDouble("take"));
+        }
+    }
+
+    record Trade(String symbol, String side, double entry, double exit, long openedAt, long closedAt,
+                 double gross, double fees, double funding, boolean fundingComplete, double adjustment,
+                 double net, String reason) {
+        static Trade read(JSONObject json) throws JSONException {
+            return new Trade(json.getString("symbol"), json.getString("side"),
+                json.getDouble("entry"), json.getDouble("exit"), json.getLong("openedAt"), json.getLong("closedAt"),
+                json.getDouble("gross"), json.getDouble("fees"), json.optDouble("funding"),
+                json.getBoolean("fundingComplete"), json.getDouble("adjustment"),
+                json.getDouble("net"), json.getString("reason"));
         }
     }
 
@@ -367,7 +404,7 @@ public final class PaperService extends Service {
                 MAIN.post(() -> showStatus(active, request, report, error));
                 nextStatus = now + STATUS_INTERVAL_MS;
                 if (now >= nextLog) {
-                    Log.i(TAG, "Paper status " + json);
+                    Log.i(TAG, "Paper status Spot=" + report.spot().running() + " Futures=" + report.futures().running());
                     nextLog = now + LOG_INTERVAL_MS;
                 }
             }

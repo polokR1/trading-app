@@ -106,6 +106,22 @@ test("separate filter experiments share the same causal scan and do not change t
   assert.equal(report.growth.filteredSignals, 2);
 });
 
+test("breakout uses the last closed candle and news blocks entries only during the pause", async () => {
+  const data = dataset(2);
+  Object.assign(data[0].candles[399], { high: 100.3, close: 100.2 });
+  Object.assign(data[0].candles[400], { open: 100.2, high: 100.3, close: 100.2, low: 100.1 });
+  const variants = [
+    { name: "breakout", spreadBps: 6, filter: "breakout" },
+    { name: "news", spreadBps: 6, newsPause: true }
+  ];
+  const report = await replayMarket(data, "spot", { ...options, variants, newsAt: time => time === from },
+    { analyze: () => ready });
+  for (const result of Object.values(report)) {
+    assert.equal(result.opened, 1);
+    assert.equal(result.filteredSignals, 1);
+  }
+});
+
 test("the open-interest filter accepts prior growth and ignores a point at the decision timestamp", async () => {
   const hour = 60 * 60_000;
   const data = dataset(2, "linear");

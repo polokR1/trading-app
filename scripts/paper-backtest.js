@@ -94,6 +94,15 @@ function interestIncreased(points, time) {
   return earlier?.time === earlierTime && earlier.value > 0 && current.value > earlier.value;
 }
 
+function breaksOut(candles, index, side) {
+  const close = candles[index].close;
+  for (let offset = 1; offset <= 20; offset++) {
+    const previous = candles[index - offset];
+    if (side === "short" ? close >= previous.low : close <= previous.high) return false;
+  }
+  return true;
+}
+
 function settleFunding(state, tapes, time) {
   for (const { symbol, fundingCheckedAt } of state.positions) {
     const history = tapes.get(symbol).funding;
@@ -153,7 +162,7 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
   const portfolio = isFutures ? futures : spot;
   const scanner = isFutures ? futuresScanner : spotScanner;
   const model = isFutures ? futuresModel : spotModel;
-  const { from, to, risk, maxHoldMinutes, variants, settings = SCAN_DEFAULTS } = options;
+  const { from, to, risk, maxHoldMinutes, variants, settings = SCAN_DEFAULTS, newsAt } = options;
   const firstBar = data[0]?.candles[0]?.time;
   const start = (from - firstBar) / BAR_MS, end = (to - firstBar) / BAR_MS;
   if (!Number.isInteger(start) || start < HISTORY_BARS || !Number.isInteger(end) || end <= start
@@ -164,7 +173,8 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
   const tapes = new Map(data.map(series => [series.instrument.symbol, buildTapes(series)]));
   if (tapes.size !== data.length || !variants.length || new Set(variants.map(item => item.name)).size !== variants.length
       || variants.some(item => !Number.isFinite(item.spreadBps) || item.spreadBps < 0 || item.spreadBps > 1_000
-        || ![undefined, "trend", "interest"].includes(item.filter) || item.filter === "interest" && !isFutures)) {
+        || ![undefined, "trend", "interest", "breakout"].includes(item.filter) || item.filter === "interest" && !isFutures
+        || item.newsPause !== undefined && (item.newsPause !== true || typeof newsAt !== "function"))) {
     throw new Error("Nieprawidłowe warianty lub powtórzone pary.");
   }
   const groups = new Map();
@@ -183,6 +193,7 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
     const time = firstBar + i * BAR_MS;
     const closeTime = time + BAR_MS - 1;
     const direction = marketDirection(tapes, i);
+    const newsPause = newsAt?.(time) === true;
     const windows = new Map();
     const fits = new WeakMap();
     const quotes = new Map();
@@ -209,8 +220,10 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
         const closedAtOpen = close(portfolio, record, opening.tickers, time);
         if (!state.halt) {
           const allowed = signals.filter(candidate => {
+            if (record.newsPause && newsPause) return false;
             if (record.filter === "trend") return direction === (candidate.side ?? "long");
             if (record.filter === "interest") return interestIncreased(tapes.get(candidate.symbol).interest, time);
+            if (record.filter === "breakout") return breaksOut(tapes.get(candidate.symbol).candles, i - 1, candidate.side);
             return true;
           });
           record.filteredSignals += signals.length - allowed.length;
@@ -251,6 +264,7 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
       opened: record.opened, closed: trades.length, open: state.positions.length, wins: trades.filter(item => item.pnl > 0).length,
       signalBars: record.signalBars, filteredSignals: record.filteredSignals, trades, dailyEquity: record.dailyEquity
     };
+    if (record.newsPause) results[record.name].newsPause = true;
   }
   return results;
 }
@@ -302,4 +316,4 @@ if (require.main === module) main(process.argv.slice(2)).catch(error => {
   process.exitCode = 1;
 });
 
-module.exports = { replayMarket };
+module.exports = { replayMarket, SYMBOLS, dayAt };

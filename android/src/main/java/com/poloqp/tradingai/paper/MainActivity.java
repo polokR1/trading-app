@@ -43,10 +43,13 @@ public final class MainActivity extends Activity {
     private Button futuresAction;
     private Button spotSettings;
     private Button futuresSettings;
+    private Button spotResults;
+    private Button futuresResults;
     private boolean resumed;
     private boolean readingSettings;
     private String settingsReadError;
     private AlertDialog alertOptions;
+    private AlertDialog paperResults;
     private View alertPermissionStatus;
     private PaperService.State lastState;
     private final Runnable refresh = new Runnable() {
@@ -78,12 +81,16 @@ public final class MainActivity extends Activity {
         futuresAction = findViewById(R.id.futures_action);
         spotSettings = findViewById(R.id.spot_settings);
         futuresSettings = findViewById(R.id.futures_settings);
+        spotResults = findViewById(R.id.spot_results);
+        futuresResults = findViewById(R.id.futures_results);
         spotSettingsStatus = findViewById(R.id.spot_settings_status);
         futuresSettingsStatus = findViewById(R.id.futures_settings_status);
         spotAction.setOnClickListener(v -> toggle(PaperService.SPOT));
         futuresAction.setOnClickListener(v -> toggle(PaperService.FUTURES));
         spotSettings.setOnClickListener(v -> openSettings(PaperService.SPOT));
         futuresSettings.setOnClickListener(v -> openSettings(PaperService.FUTURES));
+        spotResults.setOnClickListener(v -> showResults(PaperService.SPOT));
+        futuresResults.setOnClickListener(v -> showResults(PaperService.FUTURES));
         findViewById(R.id.app_notification_options).setOnClickListener(v -> showAlertOptions());
         if (saved != null) {
             pendingMarket = saved.getInt(PENDING_MARKET);
@@ -108,6 +115,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (alertOptions != null) alertOptions.dismiss();
+        if (paperResults != null) paperResults.dismiss();
         super.onDestroy();
     }
 
@@ -265,6 +273,8 @@ public final class MainActivity extends Activity {
             ? R.string.futures_new_risk_session : R.string.start_futures);
         spotSettings.setEnabled(!readingSettings && canEdit(current, PaperService.SPOT));
         futuresSettings.setEnabled(!readingSettings && canEdit(current, PaperService.FUTURES));
+        spotResults.setEnabled(report != null);
+        futuresResults.setEnabled(report != null);
         spotSettings.setText(spot ? R.string.settings_pause_spot : R.string.settings_spot);
         futuresSettings.setText(futures ? R.string.settings_pause_futures : R.string.settings_futures);
         int phaseText = switch (phase) {
@@ -314,7 +324,14 @@ public final class MainActivity extends Activity {
             : getString(requested ? R.string.engine_starting : R.string.market_stopped);
         String time = market.time() > 0 ? clock.format(new Date(market.time())) : getString(R.string.no_quote);
         label.setText(getString(R.string.market_summary, message, money(market.equity()), money(market.cash()),
-            money(market.realized()), time, market.positions(), market.trades()));
+            money(market.realized()), time, market.positions().size(), market.trades().size()));
+    }
+
+    private void showResults(int marketId) {
+        var report = PaperService.state().report();
+        if (report != null) {
+            paperResults = new PaperResultsDialog(this, marketId, report.market(marketId)).show();
+        }
     }
 
     private String money(double value) {

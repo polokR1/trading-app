@@ -18,7 +18,7 @@
     <string name="engine_stopping">Zatrzymywanie i zamykanie lokalnego zapisu…</string>
     <string name="engine_failed">Silnik się zatrzymał po błędzie. Spróbuj uruchomić go ponownie.</string>
     <string name="start_failed">Android nie uruchomił automatu. Wróć do tego ekranu i spróbuj ponownie.</string>
-    <string name="market_summary">%1$s\nKapitał %2$s · Dostępne %3$s\nWynik zrealizowany %4$s\nNotowanie %5$s · Otwarte pozycje %6$d · Transakcje %7$d</string>
+    <string name="market_summary">%1$s\nKapitał %2$s · Dostępne %3$s\nWynik zrealizowany %4$s\nNotowanie %5$s · Otwarte pozycje %6$d · Zapisane zamknięcia %7$d</string>
     <string name="usdt">%1$s USDT</string>
     <string name="no_quote">—</string>
     <string name="notification_channel">Automat papierowy</string>

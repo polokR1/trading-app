@@ -247,17 +247,29 @@ test("the Android bridge drains genuine Paper close and drawdown events once wit
   const empty = { spotOpened: 0, spotClosed: 0, futuresOpened: 0, futuresClosed: 0, drawdown: false };
   paper = createPaperRuntime(root, { fetch, backend });
   assert.deepEqual(paper.drainAlerts(), empty);
+  const before = paper.snapshot().futures;
+  assert.equal(before.positions, 1);
+  assert.equal(before.openPositions[0].symbol, "BTCUSDT");
+  assert.equal(before.openPositions[0].mark, null);
+  assert.equal(before.openPositions[0].net, null);
+  assert.equal(before.fees, seeded.fees);
+  assert.equal(before.closedTrades.length, 0);
   paper.setMarkets(false, true);
   for (let i = 0; i < 20 && paper.snapshot().futures.halt !== "drawdown"; i++) {
     await new Promise(resolve => setImmediate(resolve));
     paper.tick();
   }
   assert.equal(paper.snapshot().futures.trades, 1);
+  const [closed] = paper.snapshot().futures.closedTrades;
+  assert.equal(closed.symbol, "BTCUSDT");
+  assert.equal(closed.side, "long");
+  assert.ok(Math.abs(closed.gross - closed.fees + closed.funding + closed.adjustment - closed.net) < 1e-8);
   assert.equal(paper.snapshot().futures.halt, "drawdown");
   assert.deepEqual(paper.drainAlerts(), { ...empty, futuresClosed: 1, drawdown: true });
   assert.deepEqual(paper.drainAlerts(), empty);
   paper.close();
   paper = createPaperRuntime(root, { fetch, backend });
   assert.equal(paper.snapshot().futures.trades, 1);
+  assert.deepEqual(paper.snapshot().futures.closedTrades, [closed]);
   assert.deepEqual(paper.drainAlerts(), empty);
 });

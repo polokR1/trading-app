@@ -44,6 +44,7 @@ function publicMarketFetch(fetch) {
 }
 
 function marketStatus(snapshot, settings) {
+  const isFutures = snapshot.environment === PAPER_MARKETS.futures.environment;
   return {
     running: snapshot.running,
     status: snapshot.status,
@@ -56,6 +57,28 @@ function marketStatus(snapshot, settings) {
     cash: snapshot.cash,
     equity: snapshot.equity,
     realized: snapshot.realized,
+    fees: snapshot.fees,
+    funding: snapshot.funding ?? null,
+    drawdownPct: snapshot.drawdownPct,
+    fundingComplete: snapshot.fundingComplete ?? true,
+    openPositions: snapshot.positions.map(({ symbol, side, entry, mark, net, openedAt, stop, take }) => ({
+      symbol, side: side ?? "long", entry, mark, net, openedAt, stop, take
+    })),
+    closedTrades: snapshot.trades.map(trade => ({
+      symbol: trade.symbol,
+      side: trade.side ?? "long",
+      entry: trade.entry,
+      exit: trade.exit,
+      openedAt: trade.openedAt,
+      closedAt: trade.closedAt,
+      gross: trade.grossPnl ?? trade.pnl + trade.fees,
+      fees: trade.fees,
+      funding: trade.funding ?? null,
+      fundingComplete: !isFutures || trade.fundingCheckedAt >= trade.closedAt,
+      adjustment: trade.liquidationShortfall ?? 0,
+      net: trade.pnl,
+      reason: trade.reason
+    })),
     revision: snapshot.revision,
     risk: snapshot.risk,
     halt: snapshot.halt ?? null,
