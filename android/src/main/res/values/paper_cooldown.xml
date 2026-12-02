@@ -1,0 +1,16 @@
+<resources>
+    <string name="paper_cooldown_heading">Porównanie Spot Paper</string>
+    <string name="paper_cooldown_description">Dwie równoległe próby na osobnych portfelach symulacji. Po zamknięciu pozycji przez stop loss wariant czeka 240 minut przed kolejnym wejściem na tę samą parę.</string>
+    <string name="paper_cooldown_start">Uruchom porównanie</string>
+    <string name="paper_cooldown_stop">Zatrzymaj porównanie</string>
+    <string name="paper_cooldown_stopped">Porównanie zatrzymane.</string>
+    <string name="paper_cooldown_waiting">Oczekiwanie na dane rynku…</string>
+    <string name="paper_cooldown_running">Porównanie działa.</string>
+    <string name="paper_cooldown_halted">Porównanie wstrzymane przez limit ryzyka.</string>
+    <string name="paper_cooldown_error">Wystąpił błąd zapisu wyników porównania.</string>
+    <string name="paper_cooldown_scan_time">%1$s · Ostatni skan %2$s</string>
+    <string name="paper_cooldown_compare_control">Próba kontrolna</string>
+    <string name="paper_cooldown_compare_variant">Wariant 240 min</string>
+    <string name="paper_cooldown_compare_metrics">Wynik netto %1$s · Zamknięte pozycje %2$d\nMaks. obsunięcie %3$s\nŚwiece z blokadą powrotu %4$d</string>
+    <string name="paper_cooldown_percent">%1$s%%</string>
+</resources>

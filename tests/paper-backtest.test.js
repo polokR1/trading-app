@@ -202,3 +202,30 @@ test("a tighter research stop closes a Spot long and a Futures short at their ow
     assert.ok(Math.abs(trade.exit / trade.entry - (market === "spot" ? 0.985 : 1.015)) < 1e-9);
   }
 });
+
+test("the replay blocks re-entry on the stopped symbol until the variant's cooldown expires", async () => {
+  const data = dataset(6);
+  Object.assign(data[0].candles[399], { low: 97 });
+  const variants = [...options.variants, { name: "cooldown", spreadBps: 6, cooldownMinutes: 60 }];
+  const result = await replayMarket(data, "spot", { ...options, to: from + 6 * BAR_MS, variants }, {
+    analyze: () => ready
+  });
+  assert.equal(result.baseline.trades[1].openedAt, from + BAR_MS);
+  assert.equal(result.cooldown.closed, 1);
+  assert.equal(result.cooldown.open, 1);
+  assert.equal(result.cooldown.opened, 2);
+  assert.equal(result.cooldown.cooldownRejections, 4);
+});
+
+test("forecast horizons are scored separately, while expiry and entry cadence are applied per portfolio", async () => {
+  const variants = [...options.variants,
+    { name: "slower", spreadBps: 6, horizonBars: 8, maxHoldMinutes: 120, entryCadenceBars: 2 }];
+  const horizons = [];
+  const result = await replayMarket(dataset(9), "spot", { ...options, to: from + 9 * BAR_MS, variants }, {
+    analyze: (_candles, { horizonBars }) => { horizons.push(horizonBars); return ready; }
+  });
+  assert.equal(horizons.filter(value => value === 4).length, 9);
+  assert.equal(horizons.filter(value => value === 8).length, 5);
+  assert.equal(result.baseline.trades[0].closedAt - from, 60 * 60_000);
+  assert.equal(result.slower.trades[0].closedAt - from, 120 * 60_000);
+});

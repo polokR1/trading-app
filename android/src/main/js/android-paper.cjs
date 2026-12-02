@@ -131,6 +131,7 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     const { environment } = paperMarket(market);
     return service.dispatch({ type: "modelSettings", environment, market }).settings;
   };
+  const spotStudy = type => service.dispatch({ type: "spotStudy" + type });
   let ticks = 0;
   const tick = () => {
     service.tick();
@@ -138,9 +139,16 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   };
 
   return {
-    setMarkets(runSpot, runFutures) {
-      if (runSpot !== command("spot", "Snapshot").running) command("spot", runSpot ? "Start" : "Stop");
-      if (runFutures !== command("futures", "Snapshot").running) command("futures", runFutures ? "Start" : "Stop");
+    setMarkets(runSpot, runFutures, runSpotCooldown) {
+      if (typeof runSpot === "boolean" && runSpot !== command("spot", "Snapshot").running) {
+        command("spot", runSpot ? "Start" : "Stop");
+      }
+      if (typeof runFutures === "boolean" && runFutures !== command("futures", "Snapshot").running) {
+        command("futures", runFutures ? "Start" : "Stop");
+      }
+      if (typeof runSpotCooldown === "boolean" && runSpotCooldown !== spotStudy("Snapshot").running) {
+        spotStudy(runSpotCooldown ? "Start" : "Stop");
+      }
       tick();
     },
     startNewFuturesRiskSession(confirmed) {
@@ -163,7 +171,8 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
       return {
         ticks,
         spot: marketStatus(command("spot", "Snapshot"), modelSettings("spot")),
-        futures: marketStatus(command("futures", "Snapshot"), modelSettings("futures"))
+        futures: marketStatus(command("futures", "Snapshot"), modelSettings("futures")),
+        spotCooldown: spotStudy("Snapshot")
       };
     },
     close() { service.close(); }

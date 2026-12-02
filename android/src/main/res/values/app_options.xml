@@ -1,7 +1,7 @@
 <resources>
     <string name="paper_alert_options">Powiadomienia</string>
     <string name="paper_alert_options_title">Powiadomienia Paper</string>
-    <string name="paper_alert_options_explanation">Wybierz alerty dla symulacji Spot i Futures. Powiadomienie o pracy automatu ma przycisk zatrzymujący oba rynki.</string>
+    <string name="paper_alert_options_explanation">Wybierz alerty dla automatów Spot i Futures. Powiadomienie o pracy silnika ma przycisk zatrzymujący wszystkie symulacje.</string>
     <string name="paper_alert_option_trades">Otwarcie i zamknięcie pozycji</string>
     <string name="paper_alert_option_drawdown">Osiągnięcie limitu obsunięcia</string>
     <string name="paper_alert_permission_off">Android blokuje powiadomienia aplikacji. Włącz je w ustawieniach, aby otrzymywać wybrane alerty.</string>

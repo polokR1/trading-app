@@ -1,8 +1,10 @@
 # PoloqP Trading AI na Androidzie
 
-Wersja testowa uruchamia automaty papierowe Spot i Futures na urządzeniu. Każdy rynek można włączyć i zatrzymać oddzielnie. Powiadomienie zawiera przycisk zatrzymujący oba automaty. Po uruchomieniu silnika ekran pokazuje ostatnie notowanie, symulowany kapitał, dostępne saldo, zrealizowany wynik oraz liczbę pozycji i transakcji.
+Wersja testowa uruchamia automaty papierowe Spot i Futures na urządzeniu. Każdy rynek można włączyć i zatrzymać oddzielnie. Powiadomienie zawiera przycisk zatrzymujący wszystkie symulacje. Po uruchomieniu silnika ekran pokazuje ostatnie notowanie, symulowany kapitał, dostępne saldo, zrealizowany wynik oraz liczbę pozycji i transakcji.
 
 Ekran pokazuje zapisany poziom ryzyka, minimalny obrót, maksymalny spread, liczbę par do analizy oraz limit czasu nowych pozycji dla każdego rynku. Spot ma też opcjonalny cel zysku w ciągu 24 godzin. Aby zmienić ustawienia, wystarczy zatrzymać wybrany automat. Poziom ryzyka i parametry mają osobne przyciski zapisu. Obie zmiany są zapisywane lokalnie przez wspólny silnik.
+
+Sekcja **Porównanie Spot Paper** uruchamia dwie próby na osobnych portfelach symulacji. Wariant 240 min blokuje powrót na tę samą parę przez cztery godziny po zamknięciu pozycji przez stop loss. Osobny przycisk zatrzymuje obie próby. Wynik netto, liczba zamkniętych pozycji, maksymalne obsunięcie i liczba świec z blokadą powrotu są widoczne osobno dla każdej próby.
 
 Wersja 0.2.2 dodaje przycisk **Powiadomienia** na głównym ekranie. Możesz osobno włączyć alerty o otwarciu lub zamknięciu symulowanej pozycji i alerty o osiągnięciu limitu obsunięcia. Obie opcje są domyślnie wyłączone, a wybór zapisuje się na urządzeniu. Alerty wymagają zgody Androida i włączonej kategorii powiadomień. Stałe powiadomienie pracującego silnika nadal zapewnia dostęp do przycisku **Zatrzymaj wszystkie**. [Uprawnienia do powiadomień](https://developer.android.com/develop/ui/views/notifications/notification-permission)
 

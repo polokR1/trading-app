@@ -6,6 +6,7 @@ const { DiagnosticLog, diagnosticErrorCode } = require("./diagnostic-log");
 const { FuturesPaper } = require("./futures-paper");
 const { performance } = require("node:perf_hooks");
 const { AutoPaper } = require("./auto-paper");
+const { SpotStudy } = require("./spot-study");
 const { ENVIRONMENT: AUTO_PAPER } = require("./auto-portfolio");
 const { Store } = require("./store");
 const { RequestSlot } = require("./request-slot");
@@ -24,6 +25,7 @@ const QUOTE_MAX_AGE_MS = 15000;
 const MAX_FUTURE_MS = 2000;
 const DEMO_INTERVAL_MS = 5000;
 const AUTO_COMMANDS = ["autoSnapshot", "autoConfigure", "autoStart", "autoStop"];
+const STUDY_COMMANDS = new Set(["spotStudySnapshot", "spotStudyStart", "spotStudyStop"]);
 const FUTURES_COMMANDS = ["futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop", "futuresAutoNewRiskSession"];
 const forMarkets = make => Object.fromEntries(schema.MARKETS.map(market => [market, make(market)]));
 const stopped = () => forMarkets(() => false);
@@ -126,6 +128,7 @@ class TradingService {
           return { ...settings, paperFuturesHoldMinutes: settings.maxHoldMinutes };
         },
         log: this.log });
+      this.spotStudy = new SpotStudy(root, { bybit: () => this.getBybit(), now, monotonicNow });
       this.appOperations = new AppOperations(this, { readAccountCredentials, manageCredentials });
       const language = () => this.appSettings.state.language;
       this.exchangeTrading = new ExchangeTrading(root, { bybit: () => this.getBybit(), now, monotonicNow,
@@ -218,6 +221,7 @@ class TradingService {
     this.demoSlot.cancel();
     this.autoPaper?.stop();
     this.futuresPaper?.stop();
+    this.spotStudy?.stop();
   }
 
   advance(next, market, quote) {
@@ -297,6 +301,13 @@ class TradingService {
   }
 
   dispatch(command) {
+    if (STUDY_COMMANDS.has(command?.type)) {
+      if (Reflect.ownKeys(command).length !== 1) throw error("VALIDATION_ERROR", "Nieprawidłowa operacja porównania Spot Paper.");
+      if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+      if (command.type === "spotStudyStart") return this.spotStudy.start();
+      if (command.type === "spotStudyStop") this.spotStudy.stop();
+      return this.spotStudy.snapshot();
+    }
     if (command?.type === "diagnosticsStatus") {
       if (Reflect.ownKeys(command).length !== 1) throw error("VALIDATION_ERROR", "Nieprawidłowy odczyt dziennika.");
       return this.diagnostics.status();
@@ -330,6 +341,7 @@ class TradingService {
       for (const book of schema.PAPER_ENVIRONMENTS) this.stopBook(book);
       this.autoPaper.emergencyStop();
       this.futuresPaper.emergencyStop();
+      this.spotStudy.stop();
       for (const book of schema.PAPER_ENVIRONMENTS) this.commit(book, { ...this.states[book], halted: true }, { type });
       return this.snapshot(environment);
     }
@@ -434,6 +446,7 @@ class TradingService {
     if (this.fault || this.closed) return;
     this.autoPaper.tick();
     this.futuresPaper.tick();
+    this.spotStudy.tick();
     this.exchangeTrading.tick();
     if (this.monotonicNow() >= this.nextHeartbeatAt) {
       this.nextHeartbeatAt = this.monotonicNow() + 60000;
@@ -481,6 +494,7 @@ class TradingService {
     this.stopAll();
     this.autoPaper?.close();
     this.futuresPaper?.close();
+    this.spotStudy?.close();
     this.appOperations?.close();
     this.demoOrders?.close();
     this.exchangeTrading?.close();

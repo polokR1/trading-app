@@ -93,6 +93,9 @@ fieldset:disabled { opacity: .65; }
 #auto-status[data-status="running"] { color: #75ebbb; }
 #auto-status[data-status="waiting"] { color: #f0d58f; }
 #auto-status[data-status="halted"] { color: #ffbebe; }
+#spot-study-status[data-status="running"] { color: #75ebbb; }
+#spot-study-status[data-status="waiting"] { color: #f0d58f; }
+#spot-study-status[data-status="halted"], #spot-study-status[data-status="error"] { color: #ffbebe; }
 .auto-pairs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .auto-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .auto-metrics > div { min-width: 0; }
