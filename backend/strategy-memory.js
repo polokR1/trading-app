@@ -2,7 +2,7 @@
 
 const { Store } = require("./store");
 const { utcSlot } = require("./market-calendar");
-const { STRATEGIES, DEFAULT_SELECTION, validSelection } = require("./strategy-policy");
+const { STRATEGIES, DEFAULT_SELECTION, validSelection, SIGNALS } = require("./strategy-policy");
 
 const ENVIRONMENT = "strategy-memory";
 const KEYS = Object.freeze([
@@ -27,7 +27,7 @@ const tradeId = (key, trade) => key + ":" + trade.symbol + ":" + trade.openedAt 
 const positionId = (key, position) => key + ":" + position.symbol + ":" + position.openedAt;
 
 function summary(records) {
-  const groups = new Map(), slots = new Map();
+  const groups = new Map(), strategies = new Map(), slots = new Map();
   for (const trade of records) {
     const label = trade.selection.join(" + ") || "nieprzypisane";
     const group = groups.get(label) ?? { selection: trade.selection, trades: 0, wins: 0, netUsdt: 0, feesUsdt: 0, fundingUsdt: 0 };
@@ -37,6 +37,17 @@ function summary(records) {
     group.feesUsdt += trade.feesUsdt;
     group.fundingUsdt += trade.fundingUsdt;
     groups.set(label, group);
+    if (SIGNALS.includes(trade.strategy)) {
+      const byStrategy = strategies.get(trade.strategy) ?? {
+        strategy: trade.strategy, trades: 0, wins: 0, netUsdt: 0, feesUsdt: 0, fundingUsdt: 0
+      };
+      byStrategy.trades++;
+      if (trade.netUsdt > 0) byStrategy.wins++;
+      byStrategy.netUsdt += trade.netUsdt;
+      byStrategy.feesUsdt += trade.feesUsdt;
+      byStrategy.fundingUsdt += trade.fundingUsdt;
+      strategies.set(trade.strategy, byStrategy);
+    }
     const hour = utcSlot(trade.openedAt).slot;
     const slot = slots.get(hour) ?? { slot: hour, dayUtc: Math.floor(hour / 24), hourUtc: hour % 24, trades: 0, wins: 0, netUsdt: 0 };
     slot.trades++;
@@ -51,6 +62,7 @@ function summary(records) {
   return {
     totalTrades: records.length,
     bySelection: [...groups.values()].map(compact).sort((a, b) => b.trades - a.trades),
+    byStrategy: [...strategies.values()].map(compact).sort((a, b) => b.trades - a.trades),
     byUtcHour: [...slots.values()].map(compact).sort((a, b) => a.slot - b.slot),
     note: "Wyniki wyłącznie lokalnych transakcji Paper przypisane do zapisanego zestawu strategii. Nie jest to dowód przewagi ani wynik giełdy Live."
   };
@@ -63,11 +75,13 @@ function checkState(state) {
       || Object.entries(state.profiles).some(([key, selection]) => !KEYS.includes(key) || !validSelection(selection))
       || Object.entries(state.active).length > 32
       || Object.entries(state.active).some(([id, entry]) => typeof id !== "string" || id.length > 120
-        || !plain(entry) || !validSelection(entry.selection) || !validTime(entry.openedAt))
+        || !plain(entry) || !validSelection(entry.selection) || !validTime(entry.openedAt)
+        || entry.strategy != null && !SIGNALS.includes(entry.strategy))
       || state.records.some(row => !plain(row) || typeof row.id !== "string" || row.id.length > 160
         || !KEYS.includes(row.key) || !validTime(row.openedAt) || !validTime(row.closedAt)
         || row.closedAt < row.openedAt || (!validSelection(row.selection)
           && !(Array.isArray(row.selection) && row.selection.length === 1 && row.selection[0] === "unattributed"))
+        || row.strategy != null && !SIGNALS.includes(row.strategy)
         || !finite(row.netUsdt) || !finite(row.feesUsdt) || !finite(row.fundingUsdt)
         || typeof row.symbol !== "string" || !/^[A-Z0-9]{2,30}USDT$/.test(row.symbol))) throw invalid();
 }
@@ -117,7 +131,7 @@ class StrategyMemory {
     this.state = next;
   }
 
-  observePaper(environment, market, state) {
+  observePaper(environment, market, state, lastEntry = null) {
     const key = keyOf(environment, market);
     if (!["paper-auto/spot", "paper-futures/futures"].includes(key)) throw invalid();
     const active = { ...this.state.active };
@@ -128,7 +142,13 @@ class StrategyMemory {
       const id = positionId(key, position);
       if (this.bootstrapOpen.has(id) || Object.hasOwn(active, id)) continue;
       if (!validTime(position.openedAt)) continue;
-      active[id] = { selection: this.selected(environment, market), openedAt: position.openedAt };
+      const selected = this.selected(environment, market);
+      const matching = lastEntry && lastEntry.symbol === position.symbol
+        && lastEntry.openedAt === position.openedAt
+        && (lastEntry.side ?? "long") === (position.side ?? "long")
+        && SIGNALS.includes(lastEntry.strategy) && selected.includes(lastEntry.strategy);
+      active[id] = { selection: selected, openedAt: position.openedAt,
+        strategy: matching ? lastEntry.strategy : null };
       changed = true;
     }
     for (const trade of state.trades) {
@@ -142,7 +162,8 @@ class StrategyMemory {
       const selection = active[owned]?.selection ?? ["unattributed"];
       if (Object.hasOwn(active, owned)) { delete active[owned]; changed = true; }
       records.push({ id, key, symbol: trade.symbol, openedAt: trade.openedAt, closedAt: trade.closedAt,
-        selection, netUsdt: trade.pnl, feesUsdt: trade.fees, fundingUsdt: trade.funding ?? 0 });
+        selection, strategy: active[owned]?.strategy ?? null,
+        netUsdt: trade.pnl, feesUsdt: trade.fees, fundingUsdt: trade.funding ?? 0 });
       seen.add(id);
       changed = true;
     }
