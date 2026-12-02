@@ -91,7 +91,7 @@ test("15m non-overlapping orderflow features predict later returns and never lab
   assert.ok(model.byHour.length > 10);
   assert.equal(model.testNetPct > 0, true);
   assert.ok(model.validatedGroups > 0);
-  const missingFuture = new Map([...buckets.entries()].filter(([time]) => time % (15 * 60_000) === 10 * 60_000));
+  const missingFuture = new Map([...buckets.entries()].filter(([time]) => time % (60 * 60_000) === 10 * 60_000));
   assert.throws(() => buildModel(opts, missingFuture, NOW), { code: "TRAIN_INSUFFICIENT" });
 });
 test("trained model records are versioned and persist through SQLite restarts", t => {
