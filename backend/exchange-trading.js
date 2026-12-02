@@ -220,6 +220,7 @@ class ExchangeBook {
   stopActivity({ protecting = false, finishSubmission = false } = {}) {
     const wasActive = this.running || this.closeRequested || (this.protecting && !protecting);
     this.running = this.closeRequested = this.readRequested = false;
+    this.scanner.poloqFlow?.unwatch?.(this.market);
     this.protecting = protecting;
     this.auth = this.runUid = null;
     if (!protecting) this.mark = null;
