@@ -40,8 +40,11 @@
         + ". Pozytywny wynik nie gwarantuje przyszłego zysku."
       : "Brak zapisanego modelu dla tej pary i rynku. Wybierz datę i uruchom trening.";
     const table = id(panel, "results");
-    const values = (model?.byHour ?? []).filter(row => row.trainSamples || row.testSamples);
-    const signature = JSON.stringify([symbol, panel.market, model?.generatedAt, values]);
+    const view = id(panel, "view").value;
+    const values = (view === "week-hour" ? model?.byWeekHour
+      : view === "period" ? model?.byTime : model?.byHour ?? [])
+      ?.filter(row => row.trainSamples || row.testSamples) ?? [];
+    const signature = JSON.stringify([symbol, panel.market, view, model?.generatedAt, values]);
     if (signature !== panel.drawn) {
       panel.drawn = signature;
       const body = table.tBodies[0];
@@ -49,16 +52,20 @@
       for (const item of values.slice(0, 200)) {
         const row = body.insertRow();
         for (const value of [
-          item.kind === "weekday" ? "Pon.–pt." : "Weekend",
+          item.kind.startsWith("day-")
+            ? ["Niedz.", "Pon.", "Wt.", "Śr.", "Czw.", "Pt.", "Sob."][Number(item.kind.slice(4))]
+            : item.kind === "weekday" ? "Pon.–pt." : "Weekend",
           String(item.hour).padStart(2, "0") + ":00",
           item.side === "long" ? "Kupujący" : "Sprzedający",
           item.strength === "high" ? "Duża" : "Umiarkowana",
           number(item.trainSamples), number(item.trainNetPct),
           number(item.testSamples), number(item.testNetPct),
+          number(item.priceChangePct), number(Number.isFinite(item.priceUpRate) ? item.priceUpRate * 100 : null),
           item.ready ? "Warunkowo dodatni" : "Brak potwierdzenia"
         ]) row.insertCell().textContent = value;
         row.cells[7].className = item.testNetPct < 0 ? "negative" : item.testNetPct > 0 ? "positive" : "";
-        row.cells[8].className = item.ready ? "positive" : "muted";
+        row.cells[8].className = item.priceChangePct < 0 ? "negative" : item.priceChangePct > 0 ? "positive" : "";
+        row.cells[10].className = item.ready ? "positive" : "muted";
       }
     }
     table.hidden = values.length === 0;
@@ -121,6 +128,7 @@
     id(panel, "stop").addEventListener("click", () => { void action(panel, "cancel"); });
     id(panel, "refresh").addEventListener("click", () => { void poll(true); });
     id(panel, "symbol").addEventListener("change", () => render(panel));
+    id(panel, "view").addEventListener("change", () => render(panel));
   }
   window.poloqpPoloqTraining = Object.freeze({
     update(prefix, context) {
