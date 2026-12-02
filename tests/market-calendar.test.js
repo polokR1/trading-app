@@ -66,7 +66,8 @@ test("UTC time filter blocks ONLY Paper entries, preserves the baseline and repo
     time: from + (n - 399) * BAR_MS, open: 100, high: 100.1, low: 99.9,
     close: 100, turnover: 200_000
   }));
-  const data = [{ instrument: { symbol: "BTCUSDT", base: "BTC", quote: "USDT" },
+  const data = [{ instrument: { symbol: "BTCUSDT", base: "BTC", quote: "USDT", settle: "USDT",
+    fundingIntervalMinutes: 60, qtyStep: 0.001, minOrderQty: 0.001, minNotional: 5 },
     candles, funding: [], interest: [] }];
   const ready = { grossPct: 1, netPct: 0.6, validationTrades: 10, validationNetPct: 0.3, ready: true };
   const report = await replayMarket(data, "spot", { from, to: from + 2 * BAR_MS, risk: "low",
