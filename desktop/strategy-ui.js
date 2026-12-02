@@ -82,6 +82,22 @@
       }
     }
     results.hidden = !groups.length;
+    const sources = byId(panel, "sources");
+    const actual = data?.summary?.byStrategy ?? [];
+    const signatureActual = JSON.stringify([i18n?.locale, actual]);
+    if (mode.renderedSource !== signatureActual) {
+      mode.renderedSource = signatureActual;
+      sources.tBodies[0].replaceChildren();
+      for (const item of actual) {
+        const row = sources.tBodies[0].insertRow();
+        for (const value of [
+          item.strategy, val(item.trades), val(item.wins), val(item.netUsdt), val(item.feesUsdt)
+        ]) row.insertCell().textContent = value;
+        row.cells[3].className = item.netUsdt < 0 ? "negative" : item.netUsdt > 0 ? "positive" : "";
+        row.cells[4].className = item.feesUsdt > 0 ? "negative" : "";
+      }
+    }
+    sources.hidden = !actual.length;
     const recommendation = data?.recommendation;
     byId(panel, "use-memory").disabled = !editable(panel) || !recommendation
       || !Array.isArray(recommendation.selection);
