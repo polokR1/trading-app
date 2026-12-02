@@ -1,5 +1,9 @@
 # PoloqP Trading AI na Androidzie
 
+Wersja 0.4.0 dodaje wybór strategii Paper oraz **Trening Poloq** z publicznych transakcji Bybit. Możesz wybrać Spot lub Futures, 1, 3, 7 albo 30 pełnych dni UTC oraz ruch po 15, 30 lub 60 minutach. Wyniki pozostają w SQLite i można przeglądać je według godzin i dni tygodnia UTC.
+
+Panel **Bybit Global Live** ma osobne od Paper limity i klucz handlowy zapisany z użyciem Android Keystore. Wybierz rynek, zapisz limity i ręcznie potwierdź zgodę na Poloq przy rozpoczęciu sesji. Automat po restarcie wymaga ponownego potwierdzenia. Wstrzymanie odcina nowe wejścia. Stop-loss i trailing-stop wymagają działającej aplikacji i połączenia z internetem. [Zasady działania Poloq](../docs/POLOQ-STRATEGY.md)
+
 Wersja testowa uruchamia automaty papierowe Spot i Futures na urządzeniu. Każdy rynek można włączyć i zatrzymać oddzielnie. Powiadomienie zawiera przycisk zatrzymujący wszystkie symulacje. Po uruchomieniu silnika ekran pokazuje ostatnie notowanie, symulowany kapitał, dostępne saldo, zrealizowany wynik oraz liczbę pozycji i transakcji.
 
 Ekran pokazuje zapisany poziom ryzyka, minimalny obrót, maksymalny spread, liczbę par do analizy oraz limit czasu nowych pozycji dla każdego rynku. Spot ma też opcjonalny cel zysku w ciągu 24 godzin. Aby zmienić ustawienia, wystarczy zatrzymać wybrany automat. Poziom ryzyka i parametry mają osobne przyciski zapisu. Obie zmiany są zapisywane lokalnie przez wspólny silnik.
@@ -25,7 +29,7 @@ Set-Location ..
 node --test android/tests/paper-runtime.test.cjs
 ```
 
-Wynik kompilacji to `android/build/outputs/apk/debug/PoloqP-Trading-AI-Paper-debug.apk`. Gotową paczkę z numerem wersji przechowuj w `dist/android-paper/0.3.0/`. APK jest podpisany kluczem debugowania. [Podział paczek według platformy](../docs/RELEASES.md)
+Wynik kompilacji trafia do `android/build/outputs/apk/debug/`. Paczka testowa wersji 0.4.0 ma nazwę `PoloqP-Trading-AI-0.4.0-debug.apk` w `dist/android/0.4.0/`. APK jest podpisany kluczem debugowania. [Podział paczek według platformy](../docs/RELEASES.md)
 
 Informacje licencyjne Javet, Node.js i V8 w `src/main/assets/notices/javet` pochodzą z archiwum Javet Android Node i18n w wersji 6.0.4.
 

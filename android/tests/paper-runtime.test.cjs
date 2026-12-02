@@ -5,8 +5,11 @@ const { mkdtempSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
-const { createPaperRuntime, publicMarketFetch } = require("../src/main/js/android-paper.cjs");
+const { EventEmitter } = require("node:events");
+const { createHmac } = require("node:crypto");
+const { createPaperRuntime, publicMarketFetch, liveMarketFetch } = require("../src/main/js/android-paper.cjs");
 const { Store } = require("../../backend/store");
+const { MODEL_VERSION } = require("../../backend/poloq-history");
 const { figures, initialize, openPosition, validate } = require("../../backend/futures-portfolio");
 const backend = join(__dirname, "../../backend");
 
@@ -33,6 +36,216 @@ test("the Android feed accepts public Bybit GET endpoints and refuses private or
     await assert.rejects(() => fetch(url, options), { code: "ENVIRONMENT_BLOCKED" });
   }
   assert.equal(requests.length, 1);
+});
+
+test("the Android Live transport restricts signed requests to the global venue and approved routes", async () => {
+  const requests = [];
+  const response = new Response("{}");
+  const fetch = liveMarketFetch((url, options) => {
+    requests.push({ url, options });
+    return response;
+  });
+  const host = "https://api.bybit.com";
+  const signed = { Accept: "application/json", "X-BAPI-API-KEY": "mock-key",
+    "X-BAPI-TIMESTAMP": "1796111400000", "X-BAPI-RECV-WINDOW": "5000", "X-BAPI-SIGN": "1".repeat(64) };
+  assert.equal(await fetch(host + "/v5/order/realtime", { method: "GET", headers: signed }), response);
+  const post = { method: "POST", headers: { ...signed, "Content-Type": "application/json" }, body: "{}" };
+  assert.equal(await fetch(host + "/v5/order/create", post), response);
+  for (const [url, options] of [
+    [host + "/v5/order/create", { method: "GET", headers: signed }],
+    [host + "/v5/asset/withdraw/create", post],
+    [host + "/v5/position/set-leverage", post],
+    [host + "/v5/order/cancel-all", post],
+    [host + "/v5/user/query-api", { method: "GET" }],
+    [host + "/v5/market/tickers", { method: "GET", headers: signed }],
+    [host + "/v5/order/history", { method: "GET", headers: { ...signed, authorization: "unexpected" } }],
+    ["https://api.bybit.eu/v5/order/create", post],
+    ["https://api-demo.bybit.com/v5/order/create", post],
+    ["https://example.com/v5/order/create", post]
+  ]) await assert.rejects(() => fetch(url, options), { code: "ENVIRONMENT_BLOCKED" });
+  assert.ok(requests.every(({ options }) => options.redirect === "error" && options.credentials === "omit"));
+  assert.equal(requests.length, 2);
+});
+
+test("Android Live requires a manual confirmation and volatile credentials for each market after restart", t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-live-"));
+  const runtimes = [];
+  t.after(() => {
+    for (const paper of runtimes) paper.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  let requests = 0;
+  const fetch = async () => { requests++; throw new Error("expected no HTTP calls"); };
+  const key = "test-key-not-for-storage";
+  const secret = "test-secret-not-for-storage";
+  const paper = createPaperRuntime(root, { fetch, backend });
+  runtimes.push(paper);
+  const config = { orderLimit: 25, exposureLimit: 30, dailyLossLimit: 1, slippageBps: 10,
+    stopLossPct: 2, trailActivationPct: 4, trailDistancePct: 1 };
+  const validate = { code: "VALIDATION_ERROR" };
+  assert.equal(paper.liveActive(), false);
+  assert.equal(paper.liveConfigure("spot", config).poloqSelected, true);
+  assert.equal(paper.liveSnapshot("futures").poloqSelected, false);
+  assert.deepEqual(paper.strategy("spot").selection, ["model"]);
+  assert.throws(() => paper.liveStart("spot", true, true), validate);
+  assert.throws(() => paper.liveRefresh("spot"), validate);
+  assert.throws(() => paper.setLiveCredentials(key, "invalid secret"), validate);
+  assert.doesNotMatch(JSON.stringify(paper.setLiveCredentials(key, secret)), /not-for-storage/);
+  assert.throws(() => paper.liveStart("spot", true, false), validate);
+  assert.throws(() => paper.liveStart("spot", 1, true), validate);
+  assert.throws(() => paper.liveStart("futures", true, true), validate);
+  assert.equal(paper.liveStart("spot", true, true).poloqArmed, true);
+  assert.equal(paper.liveActive(), true);
+  assert.equal(paper.liveSnapshot("futures").running, false);
+  assert.doesNotMatch(JSON.stringify(paper.liveSnapshot("spot")), /not-for-storage/);
+  assert.throws(() => paper.clearLiveCredentials(), validate);
+  assert.throws(() => paper.setLiveCredentials("different-key", secret), validate);
+  paper.liveStop("spot");
+  assert.equal(paper.liveActive(), false);
+  assert.equal(paper.liveSnapshot("spot").poloqArmed, false);
+  paper.close();
+  const reopened = createPaperRuntime(root, { fetch, backend });
+  runtimes.push(reopened);
+  assert.equal(reopened.liveSnapshot("spot").config.orderLimit, config.orderLimit);
+  assert.equal(reopened.liveSnapshot("spot").poloqSelected, true);
+  assert.equal(reopened.liveSnapshot("spot").poloqArmed, false);
+  assert.equal(reopened.liveSnapshot("spot").credentialsConfigured, false);
+  assert.equal(requests, 0);
+});
+
+test("Android Live read-only refresh uses scoped signed API calls without starting the market", async t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-live-refresh-"));
+  const key = "test-live-key";
+  const secret = "test-live-secret";
+  const requests = [];
+  const paper = createPaperRuntime(root, { backend, fetch: async (input, options) => {
+    const url = new URL(input);
+    const headers = new Headers(options.headers);
+    requests.push({ url, method: options.method, signed: headers.has("x-bapi-sign") });
+    const time = Date.now();
+    const payload = (result, retCode = 0) => Response.json({ retCode, result, time, retMsg: key + secret });
+    if (url.pathname === "/v5/user/query-api") {
+      const signature = createHmac("sha256", secret)
+        .update(headers.get("x-bapi-timestamp") + key + headers.get("x-bapi-recv-window") + url.search.slice(1)).digest("hex");
+      assert.equal(headers.get("x-bapi-api-key"), key);
+      assert.equal(headers.get("x-bapi-sign"), signature);
+      return payload({ userID: "123", permissions: { Spot: ["SpotTrade"] }, readOnly: 0 });
+    }
+    if (url.pathname === "/v5/account/wallet-balance") {
+      const coin = ["USDT", "BTC"].map(currency => ({
+        coin: currency, walletBalance: currency === "USDT" ? "100" : "0", locked: "0", bonus: "0",
+        spotBorrow: "0", borrowAmount: "0", accruedInterest: "0", totalOrderIM: "0", totalPositionIM: "0",
+        unrealisedPnl: "0", spotHedgingQty: "0"
+      }));
+      return payload({ list: [{ accountType: "UNIFIED", totalAvailableBalance: "100", coin }] });
+    }
+    if (url.pathname === "/v5/order/realtime") return payload({ category: "spot", list: [], nextPageCursor: "" });
+    if (url.pathname === "/v5/market/tickers") return payload({ category: "spot",
+      list: [{ symbol: "BTCUSDT", bid1Price: "100.01", ask1Price: "100.02", lastPrice: "100.02" }] });
+    if (url.pathname === "/v5/market/instruments-info") return payload({ category: "spot", list: [{
+      symbol: "BTCUSDT", baseCoin: "BTC", quoteCoin: "USDT", status: "Trading", symbolType: "",
+      lotSizeFilter: { basePrecision: "0.001", minOrderAmt: "5", maxLimitOrderQty: "100" },
+      priceFilter: { tickSize: "0.01" }
+    }] });
+    assert.fail("Unexpected Live refresh route");
+  } });
+  t.after(() => {
+    paper.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  paper.setLiveCredentials(key, secret);
+  assert.equal(paper.liveRefresh("spot").running, false);
+  assert.equal(paper.liveActive(), true, "refresh keeps foreground work active");
+  paper.tick();
+  for (let retries = 0; paper.liveActive() && retries < 20; retries++) {
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  const refreshed = paper.liveSnapshot("spot");
+  assert.equal(paper.liveActive(), false);
+  assert.equal(refreshed.reasonCode, "entry-read-ready");
+  assert.equal(refreshed.running, false);
+  assert.equal(refreshed.poloqArmed, false);
+  assert.doesNotMatch(JSON.stringify(refreshed), /test-live-key|test-live-secret/);
+  assert.deepEqual(requests.filter(({ signed }) => signed).map(({ url }) => url.pathname).sort(),
+    ["/v5/account/wallet-balance", "/v5/order/realtime", "/v5/user/query-api"]);
+  assert.ok(requests.every(({ url, method }) => method === "GET" && url.origin === "https://api.bybit.com"));
+  paper.clearLiveCredentials();
+  assert.equal(paper.liveSnapshot("spot").account, null);
+});
+
+test("the Android bridge persists strategy choices in the matching Paper market only", t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-strategy-"));
+  const runtimes = [];
+  t.after(() => {
+    for (const paper of runtimes) paper.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const fetch = async () => { throw new Error("no market requests expected"); };
+  const paper = createPaperRuntime(root, { fetch, backend });
+  runtimes.push(paper);
+  assert.ok(paper.strategy("spot").available.some(row => row.id === "poloq"));
+  assert.deepEqual(paper.saveStrategy("spot", ["poloq", "weekday"]).selection, ["poloq", "weekday"]);
+  assert.deepEqual(paper.strategy("futures").selection, ["model"]);
+  assert.throws(() => paper.saveStrategy("live-trading", ["poloq"]), { code: "ENVIRONMENT_BLOCKED" });
+  paper.close();
+  const reloaded = createPaperRuntime(root, { fetch, backend });
+  runtimes.push(reloaded);
+  assert.deepEqual(reloaded.strategy("spot").selection, ["poloq", "weekday"]);
+});
+
+test("Android history commands validate inputs, return scoped summaries and persist completed models", t => {
+  class TrainingWorker extends EventEmitter {
+    static current;
+    constructor(_path, { workerData }) {
+      super();
+      this.options = workerData.options;
+      TrainingWorker.current = this;
+    }
+    terminate() {
+      this.emit("exit", 0);
+      return Promise.resolve(0);
+    }
+  }
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-training-"));
+  const runtimes = [];
+  t.after(() => {
+    for (const paper of runtimes) paper.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const fetch = async () => { throw new Error("unexpected market request"); };
+  const paper = createPaperRuntime(root, { fetch, backend, trainingWorkerImpl: TrainingWorker });
+  runtimes.push(paper);
+  const endDate = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
+  const options = { market: "futures", symbol: "LTCUSDT", days: 3, endDate, horizonMinutes: 30, costPct: .2 };
+  assert.equal(paper.trainingRunning(), false);
+  assert.deepEqual(paper.trainingStatus().models, []);
+  assert.throws(() => paper.startTraining({ ...options, market: "live" }), { code: "ENVIRONMENT_BLOCKED" });
+  assert.throws(() => paper.startTraining({ ...options, symbol: "../LTCUSDT" }), { code: "VALIDATION_ERROR" });
+  assert.throws(() => paper.trainingStatus("spot", "../LTCUSDT"), { code: "VALIDATION_ERROR" });
+  assert.equal(paper.startTraining(options).state, "running");
+  assert.deepEqual(TrainingWorker.current.options, options);
+  assert.equal(paper.trainingRunning(), true);
+  assert.equal(paper.cancelTraining().state, "cancelled");
+  assert.equal(paper.trainingRunning(), false);
+  assert.equal(paper.startTraining(options).state, "running");
+  const worker = TrainingWorker.current;
+  const progress = { finished: 3, total: 3, date: endDate, rows: 50000 };
+  worker.emit("message", { kind: "progress", value: progress });
+  assert.deepEqual(paper.trainingStatus().progress, progress);
+  worker.emit("message", { kind: "complete", model: { ...options, version: MODEL_VERSION,
+    totalSamples: 100, trainSamples: 70, testSamples: 30, historicalTrades: 50000,
+    byTime: [], byHour: [], byWeekHour: [] } });
+  worker.emit("exit", 0);
+  assert.equal(paper.trainingStatus().state, "complete");
+  assert.equal(paper.trainingRunning(), false);
+  assert.equal(Object.hasOwn(paper.trainingStatus().models[0], "byTime"), false);
+  assert.deepEqual(paper.trainingStatus("spot", "LTCUSDT").models, []);
+  assert.deepEqual(paper.trainingStatus("futures", "LTCUSDT").models[0].byWeekHour, []);
+  paper.close();
+  const reloaded = createPaperRuntime(root, { fetch, backend, trainingWorkerImpl: TrainingWorker });
+  runtimes.push(reloaded);
+  assert.equal(reloaded.trainingStatus("futures", "LTCUSDT").models[0].historicalTrades, 50000);
+  assert.equal(reloaded.trainingRunning(), false);
 });
 
 test("the Android bridge runs the existing Paper models and reopens their SQLite state", async () => {

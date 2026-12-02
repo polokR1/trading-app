@@ -54,6 +54,8 @@ public final class MainActivity extends Activity {
     private String settingsReadError;
     private AlertDialog alertOptions;
     private AlertDialog paperResults;
+    private LiveDialog liveDialog;
+    private PoloqTrainingDialog trainingDialog;
     private View alertPermissionStatus;
     private PaperService.State lastState;
     private final Runnable refresh = new Runnable() {
@@ -101,6 +103,9 @@ public final class MainActivity extends Activity {
         spotResults.setOnClickListener(v -> showResults(PaperService.SPOT));
         futuresResults.setOnClickListener(v -> showResults(PaperService.FUTURES));
         findViewById(R.id.app_notification_options).setOnClickListener(v -> showAlertOptions());
+        findViewById(R.id.poloq_strategy).setOnClickListener(v -> PoloqTrainingDialog.showStrategies(this));
+        findViewById(R.id.poloq_training).setOnClickListener(v -> trainingDialog = new PoloqTrainingDialog(this));
+        findViewById(R.id.live_panel).setOnClickListener(v -> liveDialog = new LiveDialog(this));
         if (saved != null) {
             pendingMarket = saved.getInt(PENDING_MARKET);
             pendingRiskConfirmation = saved.getBoolean(PENDING_RISK_CONFIRMATION);
@@ -125,6 +130,8 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         if (alertOptions != null) alertOptions.dismiss();
         if (paperResults != null) paperResults.dismiss();
+        if (liveDialog != null) liveDialog.dismiss();
+        if (trainingDialog != null) trainingDialog.dismiss();
         super.onDestroy();
     }
 

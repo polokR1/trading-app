@@ -679,6 +679,7 @@
               <button id="exchange-stop" type="button" class="danger" disabled>Zatrzymaj</button>
             </div>
             <p id="exchange-start-note" class="exchange-start-note hint" role="status" data-i18n-skip hidden></p>
+            <p id="exchange-poloq-session" class="hint" role="status" data-i18n-skip hidden></p>
           </div>
         </div>
         <p id="exchange-operation" class="action-status" role="status" aria-live="polite" data-i18n-skip hidden></p>
@@ -1043,6 +1044,10 @@
       <p id="exchange-confirm-position" data-i18n-skip hidden></p>
       <p id="exchange-confirm-policy" class="muted" data-i18n-skip hidden></p>
       <p id="exchange-confirm-note" class="muted" data-i18n-skip></p>
+      <label id="exchange-confirm-poloq" class="toggle" hidden>
+        <input id="exchange-confirm-poloq-accept" type="checkbox">
+        <span>Zezwalam Poloq strategy na automatyczne otwieranie pozycji za rzeczywiste środki w tej sesji.</span>
+      </label>
       <div class="actions"><button id="exchange-confirm-back" type="button" autofocus>Wróć</button><button id="exchange-confirm-accept" class="danger" type="button" data-i18n-skip></button></div>
     </dialog>
     <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomione automaty mogą działać dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ aplikację i silnik” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji automaty wymagają ręcznego startu.</p></footer>

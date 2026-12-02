@@ -39,11 +39,16 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 public final class PaperService extends Service {
     static final String START = "com.poloqp.tradingai.paper.START";
     static final String STOP = "com.poloqp.tradingai.paper.STOP";
+    private static final String TRAIN = "com.poloqp.tradingai.paper.TRAIN";
+    private static final String TRAIN_OPTIONS = "trainOptions";
+    private static final String LIVE = "com.poloqp.tradingai.paper.LIVE";
+    private static final String LIVE_ACTION = "liveAction";
     static final String MARKET = "market";
     static final String CONFIRMED_FUTURES_RISK_SESSION = "confirmedFuturesRiskSession";
     static final int SPOT = 1;
@@ -64,11 +69,16 @@ public final class PaperService extends Service {
 
     private static final ExecutorService ENGINE = Executors.newSingleThreadExecutor();
     private static final ConcurrentLinkedQueue<SettingsRequest> SETTINGS = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<ResearchRequest> RESEARCH = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<LiveRequest> LIVE_SETTINGS = new ConcurrentLinkedQueue<>();
     private static final AtomicBoolean SETTINGS_DRAIN_SCHEDULED = new AtomicBoolean();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile State state = new State(Phase.IDLE, 0, null);
+    private static volatile TrainingOutcome trainingOutcome;
+    private static volatile String liveError = "";
     private PowerManager.WakeLock wakeLock;
     private Session session;
+    private int notificationText;
 
     enum Phase { IDLE, STARTING, RUNNING, STOPPING, FAILED }
     record State(Phase phase, int requestedMarkets, Report report) {}
@@ -167,6 +177,13 @@ public final class PaperService extends Service {
 
     private record SettingsRequest(String market, String risk, String settings, Consumer<String> done) {}
     private record SettingsResult(Report report, String error) {}
+    private enum ResearchAction { STRATEGY, SAVE, STATUS, START, CANCEL }
+    private record ResearchRequest(ResearchAction action, String market, String value, BiConsumer<JSONObject, String> done) {}
+    private record ResearchResult(JSONObject snapshot, String error) {}
+    private record TrainingOutcome(String state, String message) {}
+    enum LiveAction { SNAPSHOT, CONFIGURE, SAVE_KEY, REMOVE_KEY, START, STOP, REFRESH, CLOSE }
+    private record LiveRequest(LiveAction action, int market, String config, LiveCredentialStore.Credentials credentials,
+                               BiConsumer<JSONObject, String> done) {}
     private interface RuntimeTask<T> { T run(NodeRuntime runtime) throws Exception; }
 
     private static final class FuturesRiskConfirmation {}
@@ -174,6 +191,14 @@ public final class PaperService extends Service {
 
     private static final class Session {
         volatile MarketRequest request;
+        volatile boolean training;
+        volatile boolean stopTraining;
+        volatile boolean destroyed;
+        volatile boolean exiting;
+        volatile boolean live;
+        volatile boolean stopLive;
+        final ConcurrentLinkedQueue<String> trainingStarts = new ConcurrentLinkedQueue<>();
+        final ConcurrentLinkedQueue<LiveRequest> liveRequests = new ConcurrentLinkedQueue<>();
 
         Session(MarketRequest request) { this.request = request; }
     }
@@ -192,6 +217,45 @@ public final class PaperService extends Service {
         queueSettings(context, new SettingsRequest(marketName(market), "", settings.toString(), done));
     }
 
+    static void readStrategy(Context context, int market, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.STRATEGY, marketName(market), "", done));
+    }
+
+    static void saveStrategy(Context context, int market, JSONArray selection, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.SAVE, marketName(market), selection.toString(), done));
+    }
+
+    static void readTraining(Context context, int market, String symbol, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.STATUS, marketName(market), symbol, done));
+    }
+
+    static void startTraining(Context context, JSONObject options) {
+        context.startForegroundService(new Intent(context, PaperService.class).setAction(TRAIN)
+            .putExtra(TRAIN_OPTIONS, options.toString()));
+    }
+
+    static void cancelTraining(Context context, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.CANCEL, "", "", done));
+    }
+
+    static void liveSettings(Context context, LiveAction action, int market, JSONObject config,
+                             LiveCredentialStore.Credentials credentials, BiConsumer<JSONObject, String> done) {
+        if (action == LiveAction.START || action == LiveAction.STOP || action == LiveAction.REFRESH || action == LiveAction.CLOSE) {
+            throw new IllegalArgumentException("Live command requires foreground service");
+        }
+        LIVE_SETTINGS.add(new LiveRequest(action, market, config == null ? "" : config.toString(), credentials, done));
+        scheduleSettingsDrain(context.getApplicationContext());
+    }
+
+    static void liveCommand(Context context, LiveAction action, int market) {
+        if (action != LiveAction.START && action != LiveAction.STOP && action != LiveAction.REFRESH && action != LiveAction.CLOSE) {
+            throw new IllegalArgumentException("Unexpected foreground command");
+        }
+        marketName(market);
+        context.startForegroundService(new Intent(context, PaperService.class).setAction(LIVE)
+            .putExtra(LIVE_ACTION, action.name()).putExtra(MARKET, market));
+    }
+
     private static String marketName(int market) {
         return switch (market) {
             case SPOT -> "spot";
@@ -205,6 +269,11 @@ public final class PaperService extends Service {
         scheduleSettingsDrain(context.getApplicationContext());
     }
 
+    private static void queueResearch(Context context, ResearchRequest request) {
+        RESEARCH.add(request);
+        scheduleSettingsDrain(context.getApplicationContext());
+    }
+
     private static void scheduleSettingsDrain(Context app) {
         if (!SETTINGS_DRAIN_SCHEDULED.compareAndSet(false, true)) return;
         ENGINE.execute(() -> {
@@ -212,10 +281,14 @@ public final class PaperService extends Service {
                 // The running session consumes requests directly. This handles the idle queue and the end of a session.
                 SettingsRequest request;
                 while ((request = SETTINGS.poll()) != null) applyIdleSettings(app, request);
+                ResearchRequest research;
+                while ((research = RESEARCH.poll()) != null) applyIdleResearch(app, research);
+                LiveRequest live;
+                while ((live = LIVE_SETTINGS.poll()) != null) applyIdleLive(app, live);
             } finally {
                 SETTINGS_DRAIN_SCHEDULED.set(false);
                 // Catch requests queued just after the final poll while this drain was still marked scheduled.
-                if (!SETTINGS.isEmpty()) scheduleSettingsDrain(app);
+                if (!SETTINGS.isEmpty() || !RESEARCH.isEmpty() || !LIVE_SETTINGS.isEmpty()) scheduleSettingsDrain(app);
             }
         });
     }
@@ -266,12 +339,134 @@ public final class PaperService extends Service {
         });
     }
 
+    private static void applyIdleResearch(Context app, ResearchRequest request) {
+        ResearchResult result;
+        try {
+            result = withRuntime(app, false, runtime -> applyResearch(app, runtime, request));
+        } catch (Exception | LinkageError error) {
+            Log.e(TAG, "Cannot open Paper research", error);
+            result = new ResearchResult(null, app.getString(R.string.poloq_failed));
+        }
+        completeResearch(request, result);
+    }
+
+    private static ResearchResult applyResearch(Context context, NodeRuntime runtime, ResearchRequest request) {
+        try {
+            var globals = runtime.getGlobalObject();
+            globals.set("researchMarket", request.market());
+            globals.set("researchValue", request.value());
+            globals.set("researchAction", request.action().name());
+            var result = new JSONObject(runtime.getExecutor("""
+                (() => {
+                    try {
+                        let report;
+                        switch (researchAction) {
+                            case 'STRATEGY': report = paperRuntime.strategy(researchMarket); break;
+                            case 'SAVE': report = paperRuntime.saveStrategy(researchMarket, JSON.parse(researchValue)); break;
+                            case 'STATUS': report = researchValue ? paperRuntime.trainingStatus(researchMarket, researchValue)
+                                : paperRuntime.trainingStatus(); break;
+                            case 'START': report = paperRuntime.startTraining(JSON.parse(researchValue)); break;
+                            case 'CANCEL': report = paperRuntime.cancelTraining(); break;
+                        }
+                        return JSON.stringify({ report });
+                    } catch (error) {
+                        if (error?.code === 'VALIDATION_ERROR' || error?.code === 'STORAGE_ERROR')
+                            return JSON.stringify({ error: error.message });
+                        throw error;
+                    }
+                })()
+                """).executeString());
+            if (result.has("error")) return new ResearchResult(null, result.getString("error"));
+            JSONObject snapshot = result.getJSONObject("report");
+            TrainingOutcome previous = trainingOutcome;
+            if (request.action() == ResearchAction.STATUS && previous != null
+                    && "idle".equals(snapshot.optString("state"))) {
+                snapshot.put("state", previous.state()).put("message", previous.message());
+            }
+            return new ResearchResult(snapshot, null);
+        } catch (Exception | LinkageError error) {
+            Log.e(TAG, "Paper research operation failed", error);
+            return new ResearchResult(null, context.getString(R.string.poloq_failed));
+        }
+    }
+
+    private static void completeResearch(ResearchRequest request, ResearchResult result) {
+        MAIN.post(() -> request.done().accept(result.snapshot(), result.error()));
+    }
+
+    private static void applyIdleLive(Context context, LiveRequest request) {
+        ResearchResult result;
+        try { result = withRuntime(context, false, runtime -> applyLive(context, runtime, request)); }
+        catch (Exception | LinkageError error) { result = new ResearchResult(null, context.getString(R.string.live_failed)); }
+        completeLive(request, result);
+    }
+
+    private static void completeLive(LiveRequest request, ResearchResult result) {
+        if (request.done() == null) liveError = result.error() == null ? "" : result.error();
+        else MAIN.post(() -> request.done().accept(result.snapshot(), result.error()));
+    }
+
+    private static ResearchResult applyLive(Context context, NodeRuntime runtime, LiveRequest request) {
+        try {
+            var globals = runtime.getGlobalObject();
+            globals.set("liveMarket", marketName(request.market()));
+            globals.set("liveConfig", request.config());
+            globals.set("liveAction", request.action().name());
+            var credentials = switch (request.action()) {
+                case SAVE_KEY -> request.credentials();
+                case START, REFRESH, CLOSE -> LiveCredentialStore.read(context);
+                default -> null;
+            };
+            globals.set("liveKey", credentials == null ? null : credentials.key());
+            globals.set("liveSecret", credentials == null ? null : credentials.secret());
+            JSONObject reply;
+            try {
+                reply = new JSONObject(runtime.getExecutor("""
+                    (() => {
+                        try {
+                            if (liveKey && liveSecret) paperRuntime.setLiveCredentials(liveKey, liveSecret);
+                            switch (liveAction) {
+                                case 'CONFIGURE': paperRuntime.liveConfigure(liveMarket, JSON.parse(liveConfig)); break;
+                                case 'REMOVE_KEY': paperRuntime.clearLiveCredentials(); break;
+                                case 'START': paperRuntime.liveStart(liveMarket, true, true); break;
+                                case 'STOP': paperRuntime.liveStop(liveMarket); break;
+                                case 'REFRESH': paperRuntime.liveRefresh(liveMarket); break;
+                                case 'CLOSE': paperRuntime.liveClose(liveMarket, true); break;
+                            }
+                            return JSON.stringify({ report: paperRuntime.liveSnapshot(liveMarket) });
+                        } catch (error) {
+                            return JSON.stringify({ error: ['VALIDATION_ERROR', 'QUOTE_WAIT'].includes(error?.code)
+                                ? error.message : 'Operacja Live niedostępna.' });
+                        }
+                    })()
+                    """).executeString());
+            } finally {
+                globals.delete("liveKey");
+                globals.delete("liveSecret");
+            }
+            if (reply.has("error")) return new ResearchResult(null, reply.getString("error"));
+            if (request.action() == LiveAction.SAVE_KEY) LiveCredentialStore.save(context, credentials);
+            if (request.action() == LiveAction.REMOVE_KEY) LiveCredentialStore.remove(context);
+            JSONObject report = reply.getJSONObject("report");
+            report.put("credentialsConfigured", LiveCredentialStore.configured(context));
+            report.put("operationError", liveError);
+            return new ResearchResult(report, null);
+        } catch (Exception | LinkageError error) {
+            return new ResearchResult(null, context.getString(R.string.live_failed));
+        }
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (STOP.equals(action)) {
             if (session == null) stopSelf();
             else {
+                if (!intent.hasExtra(MARKET)) {
+                    session.trainingStarts.clear();
+                    session.stopTraining = true;
+                    session.stopLive = true;
+                }
                 var previous = session.request;
                 int markets = previous.markets() & ~intent.getIntExtra(MARKET, ALL_MARKETS);
                 requestMarkets(new MarketRequest(markets, (markets & FUTURES) == 0 ? null : previous.futuresConfirmation()));
@@ -280,30 +475,78 @@ public final class PaperService extends Service {
             int market = intent.getIntExtra(MARKET, 0) & ALL_MARKETS;
             boolean confirmed = market == FUTURES && intent.getBooleanExtra(CONFIRMED_FUTURES_RISK_SESSION, false);
             if (session == null) {
-                if (market != 0) start(new MarketRequest(market, confirmed ? new FuturesRiskConfirmation() : null));
+                if (market != 0) start(new MarketRequest(market, confirmed ? new FuturesRiskConfirmation() : null), null);
                 else stopSelf();
             } else {
                 var previous = session.request;
-                if (previous.markets() != 0 && (previous.markets() & market) == 0 && market != 0) {
+                if ((previous.markets() & market) == 0 && market != 0) {
                     requestMarkets(new MarketRequest(previous.markets() | market,
                         confirmed ? new FuturesRiskConfirmation() : previous.futuresConfirmation()));
                 }
             }
+        } else if (TRAIN.equals(action)) {
+            String options = intent.getStringExtra(TRAIN_OPTIONS);
+            if (options == null) {
+                if (session == null) stopSelf();
+            } else {
+                trainingOutcome = null;
+                Session active = session;
+                if (active == null || !enqueueTraining(active, options)) start(new MarketRequest(0, null), options);
+            }
+        } else if (LIVE.equals(action)) {
+            int market = intent.getIntExtra(MARKET, 0);
+            String operation = intent.getStringExtra(LIVE_ACTION);
+            if ((market == SPOT || market == FUTURES) && operation != null
+                && ("START".equals(operation) || "STOP".equals(operation) || "REFRESH".equals(operation) || "CLOSE".equals(operation))) {
+                var request = new LiveRequest(LiveAction.valueOf(operation), market, "", null, null);
+                Session active = session;
+                if (active == null || !enqueueLive(active, request)) start(new MarketRequest(0, null), null, request);
+            } else if (session == null) stopSelf();
         } else if (session == null) stopSelf();
         return START_NOT_STICKY;
     }
 
+    private static boolean enqueueTraining(Session active, String options) {
+        synchronized (active) {
+            if (active.exiting) return false;
+            active.trainingStarts.add(options);
+            return true;
+        }
+    }
+
+    private static boolean enqueueLive(Session active, LiveRequest request) {
+        synchronized (active) {
+            if (active.exiting) return false;
+            active.liveRequests.add(request);
+            return true;
+        }
+    }
+
     private void requestMarkets(MarketRequest request) {
-        if (session.request.equals(request)) return;
-        session.request = request;
+        Session active = session;
+        synchronized (active) {
+            if (active.exiting && request.markets() != 0) {
+                start(request, null);
+                return;
+            }
+            if (active.request.equals(request)) return;
+            active.request = request;
+        }
         int markets = request.markets();
-        Phase phase = markets == 0 ? Phase.STOPPING : state.phase();
+        Phase phase = markets == 0 && !active.live && active.liveRequests.isEmpty()
+            && !active.training && active.trainingStarts.isEmpty() ? Phase.STOPPING : state.phase();
         state = new State(phase, markets, state.report());
         if (phase == Phase.STOPPING) publishNotification(R.string.engine_stopping);
     }
 
-    private void start(MarketRequest request) {
+    private void start(MarketRequest request, String trainingOptions) {
+        start(request, trainingOptions, null);
+    }
+
+    private void start(MarketRequest request, String trainingOptions, LiveRequest liveRequest) {
         Session active = new Session(request);
+        if (trainingOptions != null) active.trainingStarts.add(trainingOptions);
+        if (liveRequest != null) active.liveRequests.add(liveRequest);
         session = active;
         state = new State(Phase.STARTING, request.markets(), state.report());
         try {
@@ -320,6 +563,8 @@ public final class PaperService extends Service {
             } else {
                 startForeground(NOTIFICATION_ID, notification);
             }
+            notificationText = R.string.engine_starting;
+            releaseWakeLock();
             PowerManager power = getSystemService(PowerManager.class);
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PoloqP:PaperAutomation");
             wakeLock.setReferenceCounted(false);
@@ -335,15 +580,16 @@ public final class PaperService extends Service {
         boolean failed = false;
         Report stopped = null;
         try {
-            if (active.request.markets() != 0) {
-                stopped = withRuntime(this, true, runtime -> {
-                    Log.i(TAG, "Engine started with Node " + runtime.getExecutor("process.version").executeString());
-                    return pump(runtime, active);
-                });
-            }
+            stopped = withRuntime(this, true, runtime -> {
+                Log.i(TAG, "Engine started with Node " + runtime.getExecutor("process.version").executeString());
+                return pump(runtime, active);
+            });
         } catch (Exception | LinkageError error) {
             Log.e(TAG, "Paper engine failed", error);
             failed = true;
+            if (active.training || !active.trainingStarts.isEmpty()) {
+                trainingOutcome = new TrainingOutcome("error", getString(R.string.poloq_failed));
+            }
         }
         boolean hadError = failed;
         Report finalReport = stopped;
@@ -391,15 +637,10 @@ public final class PaperService extends Service {
         long nextTick = 0;
         long nextStatus = 0;
         long nextLog = 0;
-        while (true) {
+        while (!active.destroyed) {
             runtime.await(V8AwaitMode.RunNoWait);
             var request = active.request;
             int requested = request.markets();
-            if (requested == 0) {
-                runtime.getExecutor("paperRuntime.setMarkets(false, false, false)").executeVoid();
-                drainAlerts(runtime, active);
-                return Report.read(new JSONObject(runtime.getExecutor("JSON.stringify(paperRuntime.snapshot())").executeString()));
-            }
             long now = SystemClock.elapsedRealtime();
             String validationError = "";
             if (request != appliedRequest) {
@@ -411,19 +652,33 @@ public final class PaperService extends Service {
                 appliedRequest = request;
                 nextTick = now + TICK_INTERVAL_MS;
                 nextStatus = nextLog = 0;
-            } else if (now >= nextTick) {
+            } else if ((requested != 0 || active.live) && now >= nextTick) {
                 runtime.getExecutor("""
                     if (globalThis.paperRuntimeError) throw paperRuntimeError;
                     paperRuntime.tick();
                     """).executeVoid();
                 nextTick = now + TICK_INTERVAL_MS;
             }
+            advanceTraining(runtime, active);
+            advanceLive(runtime, active);
+            synchronized (active) {
+                if (active.request == request && requested == 0 && !active.training && active.trainingStarts.isEmpty()
+                        && !active.live && active.liveRequests.isEmpty()) {
+                    active.exiting = true;
+                }
+            }
+            if (active.exiting) {
+                drainAlerts(runtime, active);
+                return Report.read(new JSONObject(runtime.getExecutor("JSON.stringify(paperRuntime.snapshot())").executeString()));
+            }
             if (now >= nextStatus) {
                 drainAlerts(runtime, active);
                 String json = runtime.getExecutor("JSON.stringify(paperRuntime.snapshot())").executeString();
                 Report report = Report.read(new JSONObject(json));
                 String error = validationError;
-                MAIN.post(() -> showStatus(active, request, report, error));
+                boolean training = active.training;
+                boolean live = active.live;
+                MAIN.post(() -> showStatus(active, request, report, training, live, error));
                 nextStatus = now + STATUS_INTERVAL_MS;
                 if (now >= nextLog) {
                     Log.i(TAG, "Paper status Spot=" + report.spot().running() + " Futures=" + report.futures().running()
@@ -435,7 +690,45 @@ public final class PaperService extends Service {
             }
             SettingsRequest settingsRequest = SETTINGS.poll();
             if (settingsRequest != null) completeSettings(settingsRequest, applySettings(this, runtime, settingsRequest));
+            ResearchRequest researchRequest = RESEARCH.poll();
+            if (researchRequest != null) completeResearch(researchRequest, applyResearch(this, runtime, researchRequest));
+            LiveRequest liveRequest = LIVE_SETTINGS.poll();
+            if (liveRequest != null) completeLive(liveRequest, applyLive(this, runtime, liveRequest));
             SystemClock.sleep(NODE_POLL_MS);
+        }
+        return null;
+    }
+
+    private void advanceLive(NodeRuntime runtime, Session active) throws Exception {
+        if (active.stopLive) {
+            active.stopLive = false;
+            active.liveRequests.removeIf(request -> request.action() == LiveAction.START);
+            runtime.getExecutor("paperRuntime.liveStop('spot'); paperRuntime.liveStop('futures');").executeVoid();
+        }
+        var request = active.liveRequests.poll();
+        if (request != null) {
+            var result = applyLive(this, runtime, request);
+            completeLive(request, result);
+            if (result.error() == null) active.live = true;
+        }
+        if (active.live) active.live = runtime.getExecutor("paperRuntime.liveActive()").executeBoolean();
+    }
+
+    private void advanceTraining(NodeRuntime runtime, Session active) throws Exception {
+        if (active.stopTraining) {
+            active.stopTraining = false;
+            if (active.training) runtime.getExecutor("paperRuntime.cancelTraining()").executeVoid();
+        }
+        String options = active.trainingStarts.poll();
+        if (options != null) {
+            var result = applyResearch(this, runtime, new ResearchRequest(ResearchAction.START, "", options, null));
+            if (result.error() != null) trainingOutcome = new TrainingOutcome("error", result.error());
+            else active.training = "running".equals(result.snapshot().optString("state"));
+        }
+        if (active.training && !runtime.getExecutor("paperRuntime.trainingRunning()").executeBoolean()) {
+            var outcome = new JSONObject(runtime.getExecutor("JSON.stringify(paperRuntime.trainingStatus())").executeString());
+            trainingOutcome = new TrainingOutcome(outcome.optString("state"), outcome.optString("message"));
+            active.training = false;
         }
     }
 
@@ -487,21 +780,20 @@ public final class PaperService extends Service {
         }
     }
 
-    private void showStatus(Session active, MarketRequest request, Report report, String error) {
+    private void showStatus(Session active, MarketRequest request, Report report, boolean training, boolean live, String error) {
         if (session != active || active.request != request) return;
         int markets = report.runningMarkets();
         if (markets != request.markets()) {
             active.request = new MarketRequest(markets, (markets & FUTURES) == 0 ? null : request.futuresConfirmation());
         }
         if (!error.isEmpty()) Toast.makeText(this, error, Toast.LENGTH_LONG).show();
-        if (markets == 0) {
+        if (markets == 0 && !live && active.liveRequests.isEmpty() && !training && active.trainingStarts.isEmpty()) {
             state = new State(Phase.STOPPING, 0, report);
             publishNotification(R.string.engine_stopping);
             return;
         }
-        boolean first = state.phase() == Phase.STARTING;
         state = new State(Phase.RUNNING, markets, report);
-        if (first) publishNotification(R.string.engine_running);
+        publishNotification(live ? R.string.live_notification : training ? R.string.poloq_training_notification : R.string.engine_running);
     }
 
     private void finish(Session active, boolean failed, Report report) {
@@ -520,6 +812,8 @@ public final class PaperService extends Service {
     }
 
     private void publishNotification(int text) {
+        if (notificationText == text) return;
+        notificationText = text;
         getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification(text));
     }
 
@@ -593,7 +887,7 @@ public final class PaperService extends Service {
     @Override
     public void onDestroy() {
         if (session != null) {
-            session.request = new MarketRequest(0, null);
+            session.destroyed = true;
             session = null;
             state = new State(Phase.IDLE, 0, state.report());
         }

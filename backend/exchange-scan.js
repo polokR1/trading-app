@@ -7,16 +7,18 @@ const SOURCES = {
 const QUOTE_MAX_AGE_MS = 15_000;
 
 class ExchangeScanner {
-  constructor({ environment, market, bybit, now = Date.now, scanSettings, strategySelection, poloqFlow }) {
+  constructor({ environment, market, bybit, now = Date.now, scanSettings, strategySelection, poloqFlow,
+    allowLivePoloq = () => false }) {
     if (!Object.hasOwn(SOURCES, market)) throw new RangeError("Nieprawidłowy rynek do skanowania.");
     this.source = SOURCES[market];
-    this.environment = environment;
+    this.observePoloq = () => environment === "live-trading" && allowLivePoloq() !== true;
     this.bybit = bybit;
     this.now = now;
     this.scanSettings = scanSettings;
     this.strategySelection = strategySelection;
+    const observePoloq = this.observePoloq;
     this.poloqFlow = poloqFlow ? {
-      observationOnly: environment === "live-trading",
+      get observationOnly() { return observePoloq(); },
       watch: (market, symbols) => poloqFlow.watch(market, symbols, environment + "/" + market),
       unwatch: market => poloqFlow.unwatch?.(market, environment + "/" + market),
       evaluate: (...args) => poloqFlow.evaluate(...args),
@@ -81,14 +83,11 @@ class ExchangeScanner {
         || analysis.bar < latestClosedBar(at)) return empty("Oczekiwanie na aktualną analizę sygnałów rynkowych.");
       if (!recent(analysis.newsTime, at, FEED_MAX_AGE_MS)) return empty("Brak aktualnego odczytu komunikatów Bybit.");
 
-      // Poloq strategy is research/Demo-only until the exchange holds
-      // independent protective orders; never let a statistical experiment
-      // initiate a new real-money entry on the current Live implementation.
       const rawRanked = model.rankCandidates(analysis, market, at, undefined, this.poloqFlow);
-      const ranked = this.environment === "live-trading" ? rawRanked.map(candidate =>
+      const ranked = this.observePoloq() ? rawRanked.map(candidate =>
         candidate.strategy === "poloq" && candidate.eligible
           ? { ...candidate, eligible: false,
-            reason: "Poloq strategy: Live tylko do podglądu; testuj w Paper i Demo przed udostępnieniem zleceń." }
+            reason: "Poloq strategy: Live tylko do podglądu w tej sesji." }
           : candidate) : rawRanked;
       // These are the pairs actually examined in this scan, not the entire exchange catalog.
       // The UI only receives bounded public assessment fields (no raw feed references).

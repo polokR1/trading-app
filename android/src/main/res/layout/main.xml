@@ -38,6 +38,13 @@
             android:text="@string/paper_alert_options"
             android:textAllCaps="false" />
 
+        <Button android:id="@+id/poloq_strategy" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:text="@string/poloq_strategy" android:textAllCaps="false" />
+        <Button android:id="@+id/poloq_training" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:text="@string/poloq_training" android:textAllCaps="false" />
+        <Button android:id="@+id/live_panel" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:text="@string/live_panel" android:textAllCaps="false" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

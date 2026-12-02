@@ -1,0 +1,270 @@
+package com.poloqp.tradingai.paper;
+
+import static com.poloqp.tradingai.paper.PoloqTrainingDialog.button;
+import static com.poloqp.tradingai.paper.PoloqTrainingDialog.column;
+import static com.poloqp.tradingai.paper.PoloqTrainingDialog.input;
+import static com.poloqp.tradingai.paper.PoloqTrainingDialog.label;
+import static com.poloqp.tradingai.paper.PoloqTrainingDialog.marketId;
+import static com.poloqp.tradingai.paper.PoloqTrainingDialog.scroll;
+import static com.poloqp.tradingai.paper.PoloqTrainingDialog.select;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+final class LiveDialog {
+    private record Limit(String field, String label) {}
+    private static final Limit[] LIMITS = {
+        new Limit("orderLimit", "Limit pojedynczego zlecenia (USDT)"),
+        new Limit("exposureLimit", "Limit ekspozycji (USDT)"),
+        new Limit("dailyLossLimit", "Dzienny limit straty (USDT)"),
+        new Limit("slippageBps", "Maks. poślizg zlecenia (b.p.)"),
+        new Limit("stopLossPct", "Stop-loss (%)"),
+        new Limit("trailActivationPct", "Zysk aktywujący trailing-stop (%)"),
+        new Limit("trailDistancePct", "Odległość trailing-stop (%)"),
+        new Limit("maxHoldMinutes", "Limit czasu przed aktywacją stopu (min)")
+    };
+    private static final String LOCAL_PROTECTION = "Stop-loss i trailing-stop wykonuje aplikacja podczas pracy i przy dostępie do internetu. "
+        + "Uśpienie, zatrzymanie procesu lub restart telefonu mogą przerwać ochronę.";
+
+    private final Activity activity;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final AlertDialog dialog;
+    private final Spinner market;
+    private final TextView state;
+    private final Button start, stop, refreshExchange, close, configure, removeKey;
+    private boolean reading;
+    private long busyUntil;
+    private int shownMarket = -1;
+    private PaperService.Phase lastPhase;
+    private JSONObject snapshot;
+
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (!dialog.isShowing()) return;
+            var phase = PaperService.state().phase();
+            if (shownMarket != currentMarket() || SystemClock.elapsedRealtime() < busyUntil
+                    || phase != lastPhase || phase != PaperService.Phase.IDLE) refresh();
+            handler.postDelayed(this, 1300);
+        }
+    };
+
+    LiveDialog(Activity activity) {
+        this.activity = activity;
+        var form = column(activity);
+        label(form, "Rzeczywiste pieniądze · Poloq strategy. " + LOCAL_PROTECTION);
+        label(form, "Spot bez pożyczki. Futures USDT wymaga trybu jednokierunkowego, izolowanego depozytu i dźwigni 1×.");
+        market = select(form, "Rynek", PoloqTrainingDialog.MARKETS);
+        state = label(form, "Odczytywanie stanu Live…");
+        button(form, "Dodaj lub zmień API Bybit Global", this::editKey);
+        removeKey = button(form, "Usuń klucz z telefonu", this::confirmKeyRemoval);
+        configure = button(form, "Ustaw limity Live", this::editLimits);
+        refreshExchange = button(form, "Odśwież stan giełdy", () -> command(PaperService.LiveAction.REFRESH, currentMarket()));
+        start = button(form, "Sprawdź start Live", this::confirmStart);
+        stop = button(form, "Wstrzymaj nowe wejścia", () -> command(PaperService.LiveAction.STOP, currentMarket()));
+        close = button(form, "Zamknij pozycję automatu", this::confirmClose);
+        for (Button button : new Button[]{start, stop, refreshExchange, close, configure, removeKey}) button.setEnabled(false);
+        dialog = new AlertDialog.Builder(activity).setTitle(R.string.live_panel).setView(scroll(form))
+            .setPositiveButton("Zamknij", null).create();
+        dialog.setOnDismissListener(ignored -> handler.removeCallbacks(poll));
+        dialog.show();
+        poll.run();
+    }
+
+    void dismiss() { dialog.dismiss(); }
+
+    private int currentMarket() { return marketId(market.getSelectedItemPosition()); }
+
+    private void refresh() {
+        if (reading || !dialog.isShowing()) return;
+        int selected = currentMarket();
+        if (shownMarket != selected) {
+            snapshot = null;
+            render();
+        }
+        reading = true;
+        var phase = PaperService.state().phase();
+        PaperService.liveSettings(activity, PaperService.LiveAction.SNAPSHOT, selected, null, null, (report, error) -> {
+            reading = false;
+            if (!dialog.isShowing() || selected != currentMarket()) return;
+            lastPhase = phase;
+            shownMarket = selected;
+            snapshot = report;
+            render();
+            if (error != null) state.setText(error);
+        });
+    }
+
+    private boolean running() { return snapshot != null && snapshot.optBoolean("running"); }
+
+    private void render() {
+        boolean available = snapshot != null;
+        boolean credentials = available && snapshot.optBoolean("credentialsConfigured");
+        boolean changing = SystemClock.elapsedRealtime() < busyUntil;
+        boolean protecting = available && snapshot.optBoolean("protecting");
+        boolean closing = available && snapshot.optBoolean("closing");
+        boolean pending = available && snapshot.optJSONObject("pending") != null;
+        boolean active = running() || protecting || closing;
+        JSONObject position = available ? snapshot.optJSONObject("position") : null;
+        start.setEnabled(credentials && !changing && !active && !pending && snapshot.optJSONObject("config") != null);
+        stop.setEnabled(available && (running() || closing));
+        close.setEnabled(credentials && !changing && !closing && !pending && position != null);
+        refreshExchange.setEnabled(credentials && !changing && !closing);
+        configure.setEnabled(available && !changing && !active);
+        removeKey.setEnabled(credentials && !changing && !active && !pending && position == null && !snapshot.optBoolean("fundingPending"));
+        if (!available) { state.setText("Odczytywanie stanu Live…"); return; }
+        String text = (running() ? "Live włączony" : protecting ? "Wejścia wstrzymane · ochrona pozycji działa" : "Live wstrzymany")
+            + (credentials ? " · klucz zapisany" : " · dodaj klucz handlowy Live")
+            + (snapshot.optJSONObject("config") == null ? "\nZapisz limity dla tego rynku." : "")
+            + "\n" + snapshot.optString("message");
+        if (pending) text += "\nZlecenie oczekuje na potwierdzenie Bybit.";
+        if (position != null) {
+            text += "\nPozycja: " + position.optString("symbol") + " · " + position.optString("side")
+                + " · ilość: " + position.optString("qty");
+            if (!active && !pending) text += "\nOchrona lokalna jest wstrzymana. Sprawdź pozycję w Bybit.";
+        }
+        String error = snapshot.optString("operationError");
+        if (!error.isBlank()) text += "\n" + error;
+        if (!text.contentEquals(state.getText())) state.setText(text);
+    }
+
+    private void command(PaperService.LiveAction action, int selectedMarket) {
+        try {
+            PaperService.liveCommand(activity, action, selectedMarket);
+            busyUntil = SystemClock.elapsedRealtime() + 1800;
+            render();
+            state.setText("Przekazano polecenie do silnika Live…");
+            handler.postDelayed(this::refresh, 350);
+        } catch (RuntimeException error) { state.setText(R.string.live_failed); }
+    }
+
+    private void confirmStart() {
+        JSONObject config = snapshot == null ? null : snapshot.optJSONObject("config");
+        if (config == null || !start.isEnabled()) return;
+        int selectedMarket = currentMarket();
+        var contents = column(activity);
+        label(contents, market.getSelectedItem() + " · Poloq strategy za rzeczywiste środki");
+        label(contents, "Zlecenie do " + config.optString("orderLimit") + " USDT · ekspozycja do "
+            + config.optString("exposureLimit") + " USDT · limit dzienny " + config.optString("dailyLossLimit") + " USDT");
+        label(contents, LOCAL_PROTECTION);
+        var consent = new CheckBox(activity);
+        consent.setText("Zezwalam Poloq strategy na automatyczne zlecenia w tej sesji.");
+        contents.addView(consent);
+        var review = new AlertDialog.Builder(activity).setTitle("Potwierdź start Bybit Live").setView(contents)
+            .setNegativeButton("Wróć", null).setPositiveButton("Uruchom Live", (ignored, which) -> {
+                JSONObject latest = snapshot == null ? null : snapshot.optJSONObject("config");
+                if (consent.isChecked() && selectedMarket == currentMarket() && start.isEnabled() && latest != null
+                    && config.toString().equals(latest.toString())) {
+                    command(PaperService.LiveAction.START, selectedMarket);
+                }
+            }).show();
+        review.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        consent.setOnCheckedChangeListener((box, checked) -> review.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(checked));
+    }
+
+    private void confirmClose() {
+        JSONObject position = snapshot == null ? null : snapshot.optJSONObject("position");
+        if (position == null || !close.isEnabled()) return;
+        int selectedMarket = currentMarket();
+        new AlertDialog.Builder(activity).setTitle("Zamknij pozycję Live")
+            .setMessage("Wstrzymaj nowe wejścia i zleć zamknięcie " + position.optString("symbol")
+                + " · " + position.optString("side") + " · " + position.optString("qty") + ". Wykonanie potwierdza Bybit.")
+            .setNegativeButton("Wróć", null).setPositiveButton("Zleć zamknięcie", (ignored, which) -> {
+                JSONObject current = snapshot == null ? null : snapshot.optJSONObject("position");
+                if (selectedMarket == currentMarket() && close.isEnabled() && current != null
+                    && position.optLong("openedAt") == current.optLong("openedAt")
+                    && position.optString("qty").equals(current.optString("qty"))
+                    && position.optString("symbol").equals(current.optString("symbol"))) {
+                    command(PaperService.LiveAction.CLOSE, selectedMarket);
+                }
+            }).show();
+    }
+
+    private void editLimits() {
+        int selectedMarket = currentMarket();
+        JSONObject config = snapshot.optJSONObject("config");
+        var form = column(activity);
+        var fields = new LinkedHashMap<String, EditText>();
+        for (Limit limit : LIMITS) {
+            String saved = config == null || config.isNull(limit.field()) ? "" : config.optString(limit.field());
+            fields.put(limit.field(), input(form, limit.label(), saved, InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL));
+        }
+        var feedback = label(form, "");
+        var editor = new AlertDialog.Builder(activity).setTitle("Limity Live · " + market.getSelectedItem()).setView(scroll(form))
+            .setNegativeButton("Wróć", null).setPositiveButton("Zapisz", null).show();
+        Button save = editor.getButton(AlertDialog.BUTTON_POSITIVE);
+        save.setOnClickListener(clicked -> {
+            try {
+                var values = new JSONObject();
+                for (Map.Entry<String, EditText> field : fields.entrySet()) {
+                    String text = field.getValue().getText().toString().trim().replace(',', '.');
+                    if (text.isEmpty() && "maxHoldMinutes".equals(field.getKey())) continue;
+                    values.put(field.getKey(), Double.parseDouble(text));
+                }
+                save.setEnabled(false);
+                PaperService.liveSettings(activity, PaperService.LiveAction.CONFIGURE, selectedMarket, values, null, (report, error) -> {
+                    if (!editor.isShowing()) return;
+                    if (error == null) { editor.dismiss(); refresh(); }
+                    else { feedback.setText(error); save.setEnabled(true); }
+                });
+            } catch (NumberFormatException | JSONException error) { feedback.setText("Wpisz poprawne wartości limitów."); }
+        });
+    }
+
+    private void editKey() {
+        var form = column(activity);
+        label(form, "Użyj klucza handlowego HMAC z Bybit Global. Klucz i sekret zapisuje magazyn Androida.");
+        int password = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+        EditText key = input(form, "Klucz API", "", password);
+        EditText secret = input(form, "Sekret API", "", password);
+        key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        secret.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        key.setSaveEnabled(false);
+        secret.setSaveEnabled(false);
+        var feedback = label(form, "");
+        var editor = new AlertDialog.Builder(activity).setTitle("Klucz Bybit Global Live").setView(form)
+            .setNegativeButton("Wróć", null).setPositiveButton("Zapisz klucz", null).create();
+        if (editor.getWindow() != null) editor.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        editor.show();
+        Button save = editor.getButton(AlertDialog.BUTTON_POSITIVE);
+        save.setOnClickListener(clicked -> {
+            String enteredKey = key.getText().toString().trim(), enteredSecret = secret.getText().toString().trim();
+            if (!enteredKey.matches("[!-~]{1,128}") || !enteredSecret.matches("[!-~]{1,128}")) {
+                feedback.setText("Wpisz klucz i sekret z Bybit Global."); return;
+            }
+            save.setEnabled(false);
+            PaperService.liveSettings(activity, PaperService.LiveAction.SAVE_KEY, currentMarket(), null,
+                new LiveCredentialStore.Credentials(enteredKey, enteredSecret), (report, error) -> {
+                    if (!editor.isShowing()) return;
+                    if (error == null) {
+                        key.getText().clear(); secret.getText().clear(); editor.dismiss(); refresh();
+                    } else { feedback.setText(error); save.setEnabled(true); }
+                });
+        });
+        editor.setOnDismissListener(ignored -> { key.getText().clear(); secret.getText().clear(); });
+    }
+
+    private void confirmKeyRemoval() {
+        new AlertDialog.Builder(activity).setTitle("Usuń klucz Live z telefonu")
+            .setMessage("Usunięcie klucza dotyczy obu rynków na tym urządzeniu.")
+            .setNegativeButton("Wróć", null).setPositiveButton("Usuń klucz", (ignored, which) ->
+                PaperService.liveSettings(activity, PaperService.LiveAction.REMOVE_KEY, currentMarket(), null, null,
+                    (report, error) -> { if (error == null) refresh(); else state.setText(error); })).show();
+    }
+}

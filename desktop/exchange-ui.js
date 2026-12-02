@@ -335,7 +335,7 @@
     }
   }
 
-  async function act(mode, action, value) {
+  async function act(mode, action, ...args) {
     const [method, pending, completed] = operations[action];
     const slot = action === "stop" ? "stopping" : action === "refresh" ? "refreshing" : "mutation";
     const generation = ++mode.generation;
@@ -343,7 +343,6 @@
     mode.feedback = { kind: "pending", text: pending };
     render();
     try {
-      const args = value === undefined ? [] : [value];
       const snapshot = await request(method, mode.environment, mode.market, ...args);
       if (mode.generation === generation) {
         acceptSnapshot(mode, snapshot, action === "configure");
@@ -584,7 +583,8 @@
   function matchesReview() {
     if (!review || review.mode !== current) return false;
     if (review.kind === "start") {
-      return canStart(current) && fieldEntries.every(([field]) => current.snapshot.config[field] === review.config[field]);
+      return canStart(current) && Boolean(current.snapshot.poloqSelected) === review.poloqSelected
+        && fieldEntries.every(([field]) => current.snapshot.config[field] === review.config[field]);
     }
     const currentPosition = current.snapshot?.position;
     return canClose(current) && ["symbol", "side", "qty", "openedAt"].every(field => currentPosition[field] === review.position[field]);
@@ -592,7 +592,7 @@
 
   function renderReview() {
     if (!review) return;
-    const { kind, mode, position, config } = review;
+    const { kind, mode, position, config, poloqSelected } = review;
     const starting = kind === "start";
     const realFunds = mode.environment === live;
     const valid = matchesReview();
@@ -610,10 +610,12 @@
     const newPositionPolicy = starting && policyText(config);
     showMessage("exchange-confirm-policy", newPositionPolicy ? t("Ustawienia nowych pozycji") + " · " + newPositionPolicy : "");
     write("exchange-confirm-note", t(!valid ? "Stan zmienił się. Wróć i sprawdź aktualne dane przed potwierdzeniem."
-      : starting ? "Potwierdzenie umożliwi składanie automatycznych zleceń za rzeczywiste środki na wybranym rynku."
+      : starting ? "Automat może składać zlecenia za rzeczywiste środki. Stop-loss i trailing-stop wykonuje aplikacja podczas pracy i przy dostępie do internetu."
         : "Potwierdzenie zatrzyma automat i zleci zamknięcie tej pozycji. Wykonanie potwierdza giełda."));
     write("exchange-confirm-accept", t(starting ? "Uruchom za prawdziwe pieniądze" : "Zleć zamknięcie pozycji"));
-    $("exchange-confirm-accept").disabled = !valid;
+    const poloqConsent = starting && realFunds && poloqSelected;
+    $("exchange-confirm-poloq").hidden = !poloqConsent;
+    $("exchange-confirm-accept").disabled = !valid || (poloqConsent && !$("exchange-confirm-poloq-accept").checked);
   }
 
   function render() {
@@ -650,6 +652,9 @@
     const blocker = startBlocker(mode);
     $("exchange-start").disabled = Boolean(blocker);
     showMessage("exchange-start-note", t(blocker));
+    showMessage("exchange-poloq-session", isLive && mode.snapshot?.poloqSelected
+      ? t(mode.snapshot.poloqArmed ? "Poloq ma zgodę na zlecenia Live w tej sesji."
+        : "Poloq wymaga osobnego potwierdzenia przy uruchomieniu Live.") : "");
     $("exchange-stop").disabled = !canStop(mode);
     $("exchange-refresh").disabled = !canRefresh(mode);
     $("exchange-close").disabled = !canClose(mode);
@@ -679,7 +684,9 @@
   }
 
   function showReview(kind, mode) {
-    review = { kind, mode, config: mode.snapshot.config, position: kind === "close" ? mode.snapshot.position : null };
+    review = { kind, mode, config: mode.snapshot.config, poloqSelected: Boolean(mode.snapshot.poloqSelected),
+      position: kind === "close" ? mode.snapshot.position : null };
+    $("exchange-confirm-poloq-accept").checked = false;
     renderReview();
     $("exchange-confirmation").showModal();
   }
@@ -741,11 +748,14 @@
   $("exchange-key-remove").addEventListener("click", () => { if (!$("exchange-key-remove").disabled) void connect(current.environment, "remove"); });
   $("exchange-confirm-back").addEventListener("click", cancelReview);
   $("exchange-confirmation").addEventListener("close", () => { if (!$("exchange-confirmation").open) review = null; });
+  $("exchange-confirm-poloq-accept").addEventListener("change", renderReview);
   $("exchange-confirm-accept").addEventListener("click", () => {
-    if (!$("exchange-confirmation").open || !matchesReview()) return;
-    const { kind, mode } = review;
+    if (!$("exchange-confirmation").open || $("exchange-confirm-accept").disabled || !matchesReview()) return;
+    const { kind, mode, poloqSelected } = review;
+    const poloqConsent = kind === "start" && mode.environment === live && poloqSelected;
     cancelReview();
-    void act(mode, kind, true);
+    if (poloqConsent) void act(mode, kind, true, true);
+    else void act(mode, kind, true);
   });
 
   window.poloqpExchange = Object.freeze({

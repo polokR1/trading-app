@@ -37,7 +37,7 @@ const STATUS_TEXT = Object.freeze({
   "funding-close": "Zbliża się rozliczenie funding. Wejście na tej parze czeka.",
   "funding-pending": "Oczekiwanie na potwierdzenie rozliczenia funding przez Bybit.",
   "no-edge": "Bieżąca cena, koszty i wybrany poślizg przekraczają przewagę sygnału.",
-  "poloq-observation-only": "Poloq strategy: Live tylko do podglądu.",
+  "poloq-observation-only": "Poloq strategy: Live tylko do podglądu w tej sesji.",
   "poloq-flow-stale": "Poloq strategy: sygnał wygasł lub strumień agresywnych transakcji został przerwany.",
   "order-minimum": "Wartość zlecenia po uwzględnieniu środków i limitów nie spełnia wymagań Bybit.",
   "spot-dust": "Pozostałość Spot jest poniżej minimum zlecenia. Ilość pozostaje na koncie, a jej koszt zapisano w historii.",
@@ -116,8 +116,10 @@ class ExchangeBook {
   constructor(root, { environment, market, bybit, now, monotonicNow, scanner, scanSettings, strategySelection, poloqFlow, readCredentials, log = () => {} }) {
     if (!EXCHANGE_PROFILES.includes(environment) || !EXCHANGE_MARKETS.includes(market)) throw commandError("Nieprawidłowy automat Bybit.");
     Object.assign(this, { environment, market, bybit, now, monotonicNow, poloqFlow, readCredentials, log });
+    this.strategySelection = () => strategySelection?.(environment, market);
+    this.poloqArmed = false;
     this.scanner = scanner ?? new ExchangeScanner({ environment, market, bybit, now, scanSettings: () => scanSettings?.(environment, market),
-      strategySelection: () => strategySelection?.(environment, market), poloqFlow });
+      strategySelection: this.strategySelection, poloqFlow, allowLivePoloq: () => this.allowsLivePoloq() });
     this.running = this.protecting = this.closed = this.closeRequested = this.readRequested = this.submitting = false;
     this.auth = this.account = this.job = this.controller = this.lastScan = this.lastReadFailure = this.mark = this.runUid = this.fatal = null;
     this.nextAt = this.nextScanAt = 0;
@@ -168,6 +170,10 @@ class ExchangeBook {
     return this.state.days[dayKey(this.now(), uid)] ?? { net: 0, locked: false };
   }
 
+  poloqSelected() { return this.strategySelection()?.includes("poloq") === true; }
+
+  allowsLivePoloq() { return this.running && this.poloqArmed && this.poloqSelected(); }
+
   snapshot() {
     const { config, pending, orders, position, fundingReview } = this.state;
     const { net, locked } = this.daily();
@@ -182,6 +188,7 @@ class ExchangeBook {
     return structuredClone({ environment: this.environment, market: this.market,
       config: config ? { maxHoldMinutes: DEFAULT_HOLD_MINUTES, ...config } : null,
       running: this.running, protecting: this.protecting, closing: this.closeRequested, status: this.status, reasonCode: this.reasonCode, message: STATUS_TEXT[this.reasonCode],
+      poloqSelected: this.poloqSelected(), poloqArmed: this.poloqArmed,
       account: this.account, performance, position: viewPosition, pending: orderView(pending), orders: orders.slice(0, 100).map(orderView),
       netToday: net, day: new Date(dayAt(this.now())).toISOString().slice(0, 10), dayLocked: locked,
       fundingPending: Boolean(fundingReview), lastScan: this.lastScan, lastReadFailure: this.lastReadFailure });
@@ -196,13 +203,17 @@ class ExchangeBook {
     return this.snapshot();
   }
 
-  start(confirmed) {
+  start(confirmed, poloqConfirmed = false) {
     if (this.fatal) throw this.fatal;
     if (confirmed !== true || !this.state.config) throw commandError("Zapisz limity i potwierdź uruchomienie automatu.");
     if (this.closeRequested) throw commandError("Zaczekaj na zakończenie zamykania pozycji.");
+    if (poloqConfirmed === true && (this.environment !== "live-trading" || !this.poloqSelected())) {
+      throw commandError("Wybierz Poloq strategy w ustawieniach tego rynku Live przed jej potwierdzeniem.");
+    }
     if (!this.running) {
       this.protecting = false;
       this.running = true;
+      this.poloqArmed = poloqConfirmed === true;
       this.auth = this.account = this.runUid = null;
       this.nextAt = this.nextScanAt = 0;
       this.transition("checking", "checking");
@@ -222,6 +233,7 @@ class ExchangeBook {
   stopActivity({ protecting = false, finishSubmission = false } = {}) {
     const wasActive = this.running || this.closeRequested || (this.protecting && !protecting);
     this.running = this.closeRequested = this.readRequested = false;
+    this.poloqArmed = false;
     this.scanner.poloqFlow?.unwatch?.(this.market);
     this.protecting = protecting;
     this.auth = this.runUid = null;
@@ -395,7 +407,9 @@ class ExchangeBook {
   }
 
   async checkEntry(client, auth, signal, candidate, time) {
-    if (this.environment === "live-trading" && candidate.strategy === "poloq") return "poloq-observation-only";
+    if (this.environment === "live-trading" && candidate.strategy === "poloq" && !this.allowsLivePoloq()) {
+      return "poloq-observation-only";
+    }
     if (!this.running || !timestamp(time) || time < this.now() - MAX_QUOTE_AGE
         || !match(candidate.symbol, SYMBOL) || !["long", "short"].includes(candidate.side)
         || (this.market === "spot" && candidate.side !== "long")) return "quote-stale";
@@ -432,15 +446,12 @@ class ExchangeBook {
     if (!ticket) return "order-minimum";
     if (this.market === "spot" && spotBelowMinimum(rules, Number(ticket.qty) * (1 - COST_BUFFER.spot),
       quote.bid * (1 - config.stopLossPct / 100 - config.slippageBps / 10_000))) return "order-minimum";
-    if (candidate.strategy === "poloq" && this.poloqFlow?.isFresh?.(this.market, symbol, side, this.now()) !== true) {
-      return "poloq-flow-stale";
-    }
     const attempts = { bar, symbols: [...(prior?.bar === bar ? prior.symbols : []), symbol] };
     this.lastScan.reason = null;
-    await this.submit(client, auth, signal, { kind: "open", direction: side, symbol, base: rules.base, ticket,
+    const blocked = await this.submit(client, auth, signal, { kind: "open", direction: side, symbol, base: rules.base, ticket,
       balanceBefore: this.market === "spot" ? marketBalance(account) : 0, fundingDue: this.market === "futures" ? quote.nextFundingAt : null,
-      reason: "signal", attempts });
-    return null;
+      reason: "signal", attempts, strategy: candidate.strategy });
+    return blocked ?? null;
   }
 
   async monitorPosition(client, auth, signal, refresh) {
@@ -511,6 +522,10 @@ class ExchangeBook {
     signal.throwIfAborted();
     if (!this.running && !(intent.kind === "close" && (this.closeRequested || this.protecting))) return;
     const { kind, direction, symbol, base, reason, ticket, balanceBefore, fundingDue, attempts } = intent;
+    if (kind === "open" && intent.strategy === "poloq") {
+      if (this.environment === "live-trading" && !this.allowsLivePoloq()) return "poloq-observation-only";
+      if (this.poloqFlow?.isFresh?.(this.market, symbol, direction, this.now()) !== true) return "poloq-flow-stale";
+    }
     const linkId = "px" + randomBytes(16).toString("hex");
     const pending = { uid: auth.uid, kind, direction, side: expectedSide(kind, direction), symbol, base,
       ...ticket, linkId, orderId: null, status: "sending", reason, balanceBefore, fundingDue, time: this.now(),
@@ -621,8 +636,12 @@ class ExchangeTrading {
 
   dispatch(command) {
     const { type, environment, market, action } = command;
+    const hasPoloqConfirmation = type === "exchangeStart" && Object.hasOwn(command, "poloqConfirmed");
     if (!EXCHANGE_PROFILES.includes(environment) || !Object.hasOwn(COMMAND_FIELDS, type)
-        || !fields(command, ["type", "environment", ...COMMAND_FIELDS[type]])) throw commandError("Nieprawidłowa operacja automatu Bybit.");
+        || !fields(command, ["type", "environment", ...COMMAND_FIELDS[type],
+          ...(hasPoloqConfirmation ? ["poloqConfirmed"] : [])])
+        || (hasPoloqConfirmation && (environment !== "live-trading" || command.confirmed !== true
+          || typeof command.poloqConfirmed !== "boolean"))) throw commandError("Nieprawidłowa operacja automatu Bybit.");
     if (type === "exchangeConnection") return this.connection(environment, action);
     const book = this.books.get(environment + market);
     if (!EXCHANGE_MARKETS.includes(market) || !book) throw commandError("Wybierz rynek Spot lub Futures.");
@@ -638,7 +657,7 @@ class ExchangeTrading {
           signalRules: { minNetPct: MIN_NET_PCT, minValidationTrades: MIN_VALIDATION_TRADES } };
       }
       case "exchangeConfigure": return book.configure(command.config);
-      case "exchangeStart": return book.start(command.confirmed);
+      case "exchangeStart": return book.start(command.confirmed, hasPoloqConfirmation && command.poloqConfirmed);
       case "exchangeStop": return book.stop();
       case "exchangeRefresh": return book.refresh();
       case "exchangeClose": return book.requestClose(command.confirmed);

@@ -85,6 +85,34 @@ test("historical training and confirmed Live starts are mutually exclusive", t =
   assert.throws(() => service.dispatch(train), { code: "VALIDATION_ERROR", message: /Zatrzymaj automaty Live/i });
 });
 
+test("only an explicitly confirmed Live start of the selected strategy can arm Poloq", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "poloqp-live-session-"));
+  const service = new TradingService(root);
+  t.after(() => {
+    service.close();
+    fs.rmSync(root, { force: true, recursive: true });
+  });
+  const mode = { environment: "live-trading", market: "spot" };
+  const start = { type: "exchangeStart", ...mode, confirmed: true, poloqConfirmed: true };
+  service.dispatch({ type: "exchangeConfigure", ...mode, config: {
+    orderLimit: 100, exposureLimit: 120, dailyLossLimit: 15, slippageBps: 10, stopLossPct: 2,
+    trailActivationPct: 4, trailDistancePct: 1
+  } });
+  assert.equal(service.dispatch({ type: "exchangeSnapshot", ...mode }).poloqSelected, false);
+  assert.throws(() => service.dispatch(start), { code: "VALIDATION_ERROR" });
+  service.dispatch({ type: "saveStrategySelection", ...mode, selection: ["poloq"] });
+  assert.equal(service.dispatch({ type: "exchangeSnapshot", ...mode }).poloqSelected, true);
+  assert.throws(() => service.dispatch({ ...start, environment: "demo-trading" }), { code: "VALIDATION_ERROR" });
+  assert.throws(() => service.dispatch({ ...start, confirmed: false }), { code: "VALIDATION_ERROR" });
+  assert.throws(() => service.dispatch({ ...start, poloqConfirmed: "true" }), { code: "VALIDATION_ERROR" });
+  assert.throws(() => service.dispatch({ type: "exchangeStop", ...mode, poloqConfirmed: true }),
+    { code: "VALIDATION_ERROR" });
+  assert.equal(service.dispatch(start).poloqArmed, true);
+  assert.equal(service.dispatch({ type: "exchangeSnapshot", ...mode, market: "futures" }).poloqArmed, false);
+  assert.equal(service.dispatch({ type: "exchangeStop", ...mode }).poloqArmed, false);
+  assert.equal(service.dispatch({ ...start, poloqConfirmed: false }).poloqArmed, false);
+});
+
 test("a corrupt historical training database leaves the existing trading engine available", t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "poloqp-corrupt-training-"));
   t.after(() => fs.rmSync(root, { force: true, recursive: true }));

@@ -51,7 +51,8 @@ if (process.isMainFrame) {
     exchangeSnapshot: (environment, market) => invoke("exchangeSnapshot", environment, market),
     exchangeRiskAdvice: (environment, market, config) => invoke("exchangeRiskAdvice", environment, market, config),
     exchangeConfigure: (environment, market, config) => invoke("exchangeConfigure", environment, market, config),
-    exchangeStart: (environment, market, confirmed) => invoke("exchangeStart", environment, market, confirmed),
+    exchangeStart: (environment, market, confirmed, poloqConfirmed) =>
+      invoke("exchangeStart", environment, market, confirmed, poloqConfirmed),
     exchangeStop: (environment, market) => invoke("exchangeStop", environment, market),
     exchangeRefresh: (environment, market) => invoke("exchangeRefresh", environment, market),
     exchangeClose: (environment, market, confirmed) => invoke("exchangeClose", environment, market, confirmed),

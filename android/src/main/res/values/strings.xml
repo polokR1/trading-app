@@ -10,7 +10,7 @@
     <string name="futures_new_risk_confirm">Rozpocznij nową sesję</string>
     <string name="stop_spot">Zatrzymaj Spot</string>
     <string name="stop_futures">Zatrzymaj Futures</string>
-    <string name="stop">Zatrzymaj wszystkie</string>
+    <string name="stop">Wstrzymaj wejścia i trening</string>
     <string name="engine_idle">Wszystkie symulacje są zatrzymane.</string>
     <string name="market_stopped">Automat zatrzymany.</string>
     <string name="engine_starting">Uruchamianie silnika na urządzeniu…</string>
@@ -21,8 +21,8 @@
     <string name="market_summary">%1$s\nKapitał %2$s · Dostępne %3$s\nWynik zrealizowany %4$s\nNotowanie %5$s · Otwarte pozycje %6$d · Zapisane zamknięcia %7$d</string>
     <string name="usdt">%1$s USDT</string>
     <string name="no_quote">—</string>
-    <string name="notification_channel">Automat papierowy</string>
-    <string name="notification_title">PoloqP · Handel papierowy</string>
+    <string name="notification_channel">Sesje automatu</string>
+    <string name="notification_title">PoloqP · Sesja automatu</string>
     <string name="notifications_disabled">Powiadomienia aplikacji są wyłączone w Androidzie.</string>
     <string name="settings_loading">Odczytywanie ustawień…</string>
     <string name="settings_failed">Nie udało się odczytać lub zapisać ustawień Paper. Spróbuj ponownie.</string>

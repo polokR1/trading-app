@@ -53,7 +53,10 @@ const commands = Object.freeze({
   exchangeSnapshot: (environment, market) => ({ type: "exchangeSnapshot", environment, market }),
   exchangeRiskAdvice: (environment, market, config) => ({ type: "exchangeRiskAdvice", environment, market, config }),
   exchangeConfigure: (environment, market, config) => ({ type: "exchangeConfigure", environment, market, config }),
-  exchangeStart: (environment, market, confirmed) => ({ type: "exchangeStart", environment, market, confirmed }),
+  exchangeStart: (environment, market, confirmed, poloqConfirmed) => ({
+    type: "exchangeStart", environment, market, confirmed,
+    ...(poloqConfirmed === undefined ? {} : { poloqConfirmed })
+  }),
   exchangeStop: (environment, market) => ({ type: "exchangeStop", environment, market }),
   exchangeRefresh: (environment, market) => ({ type: "exchangeRefresh", environment, market }),
   exchangeClose: (environment, market, confirmed) => ({ type: "exchangeClose", environment, market, confirmed }),

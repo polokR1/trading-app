@@ -28,7 +28,7 @@ function candles(time, movement) {
 }
 
 function fixture({ market = "spot", assets = ASSETS, analysisSize = 8, now = NOW,
-  environment, selection, poloqFlow } = {}) {
+  environment, selection, poloqFlow, allowLivePoloq } = {}) {
   const category = market === "spot" ? "spot" : "linear";
   const requests = [];
   const state = { time: now, quotes: {}, news: [], beforeCandles: () => {}, failure: null };
@@ -70,7 +70,7 @@ function fixture({ market = "spot", assets = ASSETS, analysisSize = 8, now = NOW
   } });
   return { scanner: new ExchangeScanner({ environment, market, bybit: () => bybit, now: () => state.time,
     scanSettings: () => ({ analysisSize, minTurnover: 1_000_000, maxSpreadPct: 0.2 }),
-    strategySelection: () => selection, poloqFlow }), state, requests };
+    strategySelection: () => selection, poloqFlow, allowLivePoloq }), state, requests };
 }
 
 test("Spot returns validated long candidates in net score order using only public reads", async () => {
@@ -192,7 +192,7 @@ test("cancellation discards the result and preserves the next symbols", async ()
 });
 
 
-test("Poloq research signals can be tested on Demo but cannot initiate real-money Live entries", async () => {
+test("Poloq signals require session permission to become eligible in Live", async () => {
   const flow = { watch() {}, isFresh() { return true; }, evaluate(market, symbol, side, mid, costPct, time) {
     return { strategy: "poloq", ready: true, grossPct: 1,
       netPct: 1 - costPct, validationTrades: 40, validationNetPct: .5,
@@ -201,7 +201,9 @@ test("Poloq research signals can be tested on Demo but cannot initiate real-mone
   } };
   const assets = [ASSETS[0]];
   const demo = fixture({ assets, environment: "demo-trading", selection: ["poloq"], poloqFlow: flow });
-  const live = fixture({ assets, environment: "live-trading", selection: ["poloq"], poloqFlow: flow });
+  let allowed = false;
+  const live = fixture({ assets, environment: "live-trading", selection: ["poloq"], poloqFlow: flow,
+    allowLivePoloq: () => allowed });
   const approved = await demo.scanner.scan();
   assert.equal(approved.candidates.length, 1);
   assert.equal(approved.candidates[0].strategy, "poloq");
@@ -211,6 +213,10 @@ test("Poloq research signals can be tested on Demo but cannot initiate real-mone
   assert.equal(blocked.reviewed[0].eligible, false);
   assert.equal(blocked.reviewed[0].strategy, "poloq");
   assert.match(blocked.reviewed[0].reason, /Live tylko do podglądu/);
+  allowed = true;
+  const armed = await live.scanner.scan();
+  assert.equal(armed.candidates.length, 1);
+  assert.equal(armed.candidates[0].strategy, "poloq");
 });
 
 test("mixed Live selection displays Poloq flow without displacing other strategies", async () => {

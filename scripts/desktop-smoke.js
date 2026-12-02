@@ -180,6 +180,24 @@ if (!process.versions.electron) {
     assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).running, false);
     const blocked = await page(window, "window.poloqp.exchangeStart('live-trading', 'futures', false)");
     assert.equal(blocked.error.code, "VALIDATION_ERROR");
+    const saved = await page(window, "window.poloqp.saveStrategySelection('live-trading','futures',['poloq'])");
+    assert.equal(saved.ok, true);
+    await until(window, "window.poloqp.exchangeSnapshot('live-trading','futures').then(r => r.snapshot?.poloqSelected === true)",
+      "Poloq selected for Live Futures");
+    await until(window, "!document.getElementById('exchange-poloq-session').hidden && !document.getElementById('exchange-start').disabled",
+      "Live confirmation refreshed with saved strategy");
+    await page(window, "document.getElementById('exchange-start').click()");
+    await until(window, "document.getElementById('exchange-confirmation').open && !document.getElementById('exchange-confirm-poloq').hidden",
+      "Poloq confirmation shown");
+    assert.equal(await page(window, "document.getElementById('exchange-confirm-accept').disabled"), true);
+    await page(window, "document.getElementById('exchange-confirm-poloq-accept').click()");
+    assert.equal(await page(window, "document.getElementById('exchange-confirm-accept').disabled"), false);
+    await page(window, "document.getElementById('exchange-confirm-back').click()");
+    assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).poloqArmed, false);
+    await page(window, "document.getElementById('exchange-start').click()");
+    await until(window, "document.getElementById('exchange-confirmation').open", "new Poloq confirmation shown");
+    assert.equal(await page(window, "document.getElementById('exchange-confirm-poloq-accept').checked"), false);
+    await page(window, "document.getElementById('exchange-confirm-back').click()");
     await capture(window, "desktop-exchange-live-smoke.png");
   }
   async function exerciseExchangeWallet(window, reads) {

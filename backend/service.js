@@ -78,6 +78,7 @@ function initialSnapshot(environment) {
 class TradingService {
   constructor(root, {
     bybit, now = Date.now, monotonicNow = () => performance.now(), diagnosticsLog, WebSocketImpl = globalThis.WebSocket,
+    trainingWorkerImpl,
     readCredentials = options => require("./windows-credentials").readDemoCredentials(options),
     readAccountCredentials = (environment, options) => require("./windows-credentials").readAccountCredentials(environment, options),
     manageCredentials = (environment, action, options) => require("./windows-credentials").manageCredentials(environment, action, options)
@@ -118,7 +119,7 @@ class TradingService {
       this.modelSettings = new ModelSettings(root, { legacy: () => this.appSettings.state.settings });
       this.strategyMemory = new StrategyMemory(root);
       this.poloqTrainer = null;
-      try { this.poloqTrainer = new PoloqTrainer(root, { now }); }
+      try { this.poloqTrainer = new PoloqTrainer(root, { now, WorkerImpl: trainingWorkerImpl }); }
       catch { this.log("operation-error", { operation: "poloq-history", errorCode: "STORAGE_ERROR", status: "error" }); }
       this.poloqEngine = new PoloqEngine(root, { now, WebSocketImpl, trainer: this.poloqTrainer });
       this.strategyLearningFailed = false;

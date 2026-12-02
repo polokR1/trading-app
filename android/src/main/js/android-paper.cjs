@@ -15,14 +15,34 @@ const MARKET_METHODS = [
   "spotTickers", "spotInstruments", "spotCandles", "spotNews",
   "linearTickers", "linearInstruments", "linearCandles", "linearFundingHistory"
 ];
+const LIVE_ORIGIN = "https://api.bybit.com";
+const LIVE_GET_PATHS = new Set([
+  "/v5/user/query-api", "/v5/account/wallet-balance", "/v5/account/info",
+  "/v5/account/transaction-log", "/v5/position/list",
+  "/v5/order/realtime", "/v5/order/history", "/v5/execution/list"
+]);
+const LIVE_AUTH_HEADERS = ["x-bapi-api-key", "x-bapi-timestamp", "x-bapi-recv-window", "x-bapi-sign"];
+const LIVE_METHODS = ["tradingIdentity", "tradingInstrument", "tradingQuote", "tradingAccount",
+  "tradingSubmit", "tradingFind", "tradingFunding"];
+const LIVE_ENVIRONMENT = "live-trading";
+const VALID_CREDENTIAL = /^[\x21-\x7e]{1,128}$/;
+const TRADE_STREAMS = new Set([
+  "wss://stream.bybit.com/v5/public/spot",
+  "wss://stream.bybit.com/v5/public/linear"
+]);
+const TRAINING_SYMBOL = /^[A-Z0-9]{2,30}USDT$/;
 const PAPER_MARKETS = Object.freeze({
   spot: { environment: "paper-auto", prefix: "auto" },
   futures: { environment: "paper-futures", prefix: "futuresAuto" }
 });
 
 function blocked() {
-  return Object.assign(new Error("Android obsługuje tylko publiczne dane dla handlu papierowego."),
+  return Object.assign(new Error("Android blokuje tę operację Bybit."),
     { code: "ENVIRONMENT_BLOCKED" });
+}
+
+function invalid(message) {
+  return Object.assign(new Error(message), { code: "VALIDATION_ERROR" });
 }
 
 function publicMarketFetch(fetch) {
@@ -41,6 +61,41 @@ function publicMarketFetch(fetch) {
       cache: "no-store"
     });
   };
+}
+
+function liveMarketFetch(fetch) {
+  const publicFetch = publicMarketFetch(fetch);
+  return async (input, options) => {
+    const url = new URL(input);
+    const headers = new Headers(options?.headers);
+    if (MARKET_PATHS.has(url.pathname)) return publicFetch(input, options);
+    const validGet = options?.method === "GET" && LIVE_GET_PATHS.has(url.pathname) && options.body === undefined;
+    const validPost = options?.method === "POST" && url.pathname === "/v5/order/create" && !url.search
+      && typeof options.body === "string" && headers.get("content-type") === "application/json";
+    if (url.origin !== LIVE_ORIGIN || url.username || url.password || url.hash
+        || (!validGet && !validPost)
+        || LIVE_AUTH_HEADERS.some(name => !headers.get(name))
+        || [...headers.keys()].some(name => name !== "accept" && !LIVE_AUTH_HEADERS.includes(name)
+          && !(name === "content-type" && validPost))) throw blocked();
+    return fetch(url.href, {
+      method: options.method,
+      headers,
+      ...(validPost ? { body: options.body } : {}),
+      signal: options.signal,
+      redirect: "error",
+      credentials: "omit",
+      cache: "no-store"
+    });
+  };
+}
+
+function PublicTradeSocket(url) {
+  if (!TRADE_STREAMS.has(url)) throw blocked();
+  return new globalThis.WebSocket(url);
+}
+
+function trainingSummary({ models, ...status }) {
+  return { ...status, models: models.map(({ byHour, byTime, byWeekHour, ...model }) => model) };
 }
 
 function marketStatus(snapshot, settings) {
@@ -87,12 +142,18 @@ function marketStatus(snapshot, settings) {
   };
 }
 
-function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__dirname, "backend") } = {}) {
+function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__dirname, "backend"),
+  trainingWorkerImpl } = {}) {
   const { BybitClient } = require(join(backend, "bybit.js"));
   const { DiagnosticLog } = require(join(backend, "diagnostic-log.js"));
   const { TradingService } = require(join(backend, "service.js"));
   const client = new BybitClient({ fetch: publicMarketFetch(fetch), timeoutMs: MARKET_REQUEST_TIMEOUT_MS });
-  const bybit = Object.fromEntries(MARKET_METHODS.map(name => [name, client[name].bind(client)]));
+  const liveClient = new BybitClient({ fetch: liveMarketFetch(fetch), timeoutMs: MARKET_REQUEST_TIMEOUT_MS });
+  const bybit = Object.fromEntries([
+    ...MARKET_METHODS.map(name => [name, client[name].bind(client)]),
+    ...LIVE_METHODS.map(name => [name, liveClient[name].bind(liveClient)])
+  ]);
+  let liveCredentials = null;
   const refuseCredentials = () => { throw blocked(); };
   const emptyAlerts = () => ({ spotOpened: 0, spotClosed: 0, futuresOpened: 0, futuresClosed: 0, drawdown: false });
   let alerts = emptyAlerts();
@@ -115,8 +176,10 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   const service = new TradingService(root, {
     bybit,
     diagnosticsLog,
+    WebSocketImpl: typeof globalThis.WebSocket === "function" ? PublicTradeSocket : null,
+    trainingWorkerImpl,
     readCredentials: refuseCredentials,
-    readAccountCredentials: refuseCredentials,
+    readAccountCredentials: environment => environment === LIVE_ENVIRONMENT ? liveCredentials : refuseCredentials(),
     manageCredentials: refuseCredentials
   });
   const paperMarket = market => {
@@ -126,6 +189,27 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   const command = (market, type, fields) => {
     const { environment, prefix } = paperMarket(market);
     return service.dispatch({ environment, type: prefix + type, ...fields });
+  };
+  const liveCommand = (market, type, fields) => {
+    paperMarket(market);
+    const snapshot = service.dispatch({ environment: LIVE_ENVIRONMENT, market, type: "exchange" + type, ...fields });
+    return { ...snapshot, credentialsConfigured: liveCredentials !== null };
+  };
+  const liveBooks = Object.keys(PAPER_MARKETS).map(market => service.exchangeTrading.books.get(LIVE_ENVIRONMENT + market));
+  const liveActivity = book => Boolean(book.running || book.protecting || book.closeRequested || book.readRequested || book.job);
+  const liveSettlement = book => Boolean(book.state.pending || book.state.fundingReview);
+  const changeLiveCredentials = (credentials, removing = false) => {
+    if (liveBooks.some(book => liveActivity(book) || (removing && (liveSettlement(book) || book.state.position)))) {
+      throw invalid("Poczekaj na zatrzymanie i rozliczenie pozycji lub zleceń Live przed zmianą klucza.");
+    }
+    liveCredentials = credentials;
+    for (const book of liveBooks) {
+      book.auth = book.account = null;
+      book.nextAt = 0;
+    }
+  };
+  const requireLiveCredentials = () => {
+    if (!liveCredentials) throw invalid("Dodaj klucz handlowy Live w ustawieniach Androida.");
   };
   const modelSettings = market => {
     const { environment } = paperMarket(market);
@@ -167,6 +251,71 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
       const { environment } = paperMarket(market);
       service.dispatch({ type: "saveModelSettings", environment, market, settings });
     },
+    strategy(market) {
+      const { environment } = paperMarket(market);
+      return service.dispatch({ type: "strategySnapshot", environment, market });
+    },
+    saveStrategy(market, selection) {
+      const { environment } = paperMarket(market);
+      return service.dispatch({ type: "saveStrategySelection", environment, market, selection });
+    },
+    trainingStatus(market, symbol) {
+      if (market === undefined && symbol === undefined) {
+        return trainingSummary(service.dispatch({ type: "poloqTrainStatus" }));
+      }
+      paperMarket(market);
+      if (typeof symbol !== "string" || !TRAINING_SYMBOL.test(symbol)) {
+        throw Object.assign(new Error("Wybierz prawidłową parę USDT."), { code: "VALIDATION_ERROR" });
+      }
+      const status = service.dispatch({ type: "poloqTrainStatus" });
+      return { ...status, models: status.models.filter(model => model.market === market && model.symbol === symbol) };
+    },
+    startTraining(options) {
+      paperMarket(options?.market);
+      return trainingSummary(service.dispatch({ type: "poloqTrainStart", options }));
+    },
+    cancelTraining() {
+      return trainingSummary(service.dispatch({ type: "poloqTrainCancel" }));
+    },
+    trainingRunning() {
+      return service.poloqTrainer?.status.state === "running";
+    },
+    setLiveCredentials(key, secret) {
+      if (typeof key !== "string" || typeof secret !== "string"
+          || !VALID_CREDENTIAL.test(key) || !VALID_CREDENTIAL.test(secret)) {
+        throw invalid("Klucz i sekret Live mają nieprawidłowy format.");
+      }
+      if (liveCredentials?.key === key && liveCredentials.secret === secret) return true;
+      changeLiveCredentials({ key, secret });
+      return true;
+    },
+    clearLiveCredentials() {
+      changeLiveCredentials(null, true);
+      return true;
+    },
+    liveSnapshot(market) { return liveCommand(market, "Snapshot"); },
+    liveConfigure(market, config) {
+      const saved = liveCommand(market, "Configure", { config });
+      if (!saved.poloqSelected) {
+        service.dispatch({ type: "saveStrategySelection", environment: LIVE_ENVIRONMENT, market, selection: ["poloq"] });
+      }
+      return liveCommand(market, "Snapshot");
+    },
+    liveStart(market, confirmed, poloqConfirmed) {
+      requireLiveCredentials();
+      if (confirmed !== true || poloqConfirmed !== true) throw invalid("Potwierdź uruchomienie Poloq strategy na żywo.");
+      return liveCommand(market, "Start", { confirmed, poloqConfirmed });
+    },
+    liveStop(market) { return liveCommand(market, "Stop"); },
+    liveRefresh(market) {
+      requireLiveCredentials();
+      return liveCommand(market, "Refresh");
+    },
+    liveClose(market, confirmed) {
+      requireLiveCredentials();
+      return liveCommand(market, "Close", { confirmed });
+    },
+    liveActive() { return liveBooks.some(book => liveActivity(book) || liveSettlement(book)); },
     snapshot() {
       return {
         ticks,
@@ -175,8 +324,11 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
         spotCooldown: spotStudy("Snapshot")
       };
     },
-    close() { service.close(); }
+    close() {
+      try { service.close(); }
+      finally { liveCredentials = null; }
+    }
   };
 }
 
-module.exports = { createPaperRuntime, publicMarketFetch };
+module.exports = { createPaperRuntime, publicMarketFetch, liveMarketFetch };

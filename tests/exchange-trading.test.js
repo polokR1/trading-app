@@ -77,6 +77,7 @@ function setup(t, { market = "spot", environment = "live-trading", strategy, pol
     tradingFunding: async () => []
   };
   const dependencies = { environment, market, bybit: () => bybit, now: () => now, monotonicNow: () => now, scanner, poloqFlow,
+    strategySelection: () => [strategy ?? "model"],
     readCredentials: async profile => { profiles.push(profile); return { key: "mock-key", secret: "mock-secret" }; } };
   const create = () => { const book = new ExchangeBook(root, dependencies); books.push(book); return book; };
   const book = create();
@@ -148,7 +149,7 @@ test("Live Spot persists its intent, observes fills and reconciles a fee paid in
   assert.equal(f.sent.length, 2, "does not re-enter the same symbol during the same bar");
 });
 
-test("Live order handling refuses Poloq even if the scanner passes it as an entry candidate", async t => {
+test("unarmed Live order handling refuses Poloq even if the scanner passes it as an entry candidate", async t => {
   for (const market of ["spot", "futures"]) {
     const f = setup(t, { market, strategy: "poloq" });
     const instrument = t.mock.method(f.bybit, "tradingInstrument");
@@ -161,6 +162,49 @@ test("Live order handling refuses Poloq even if the scanner passes it as an entr
     assert.equal(instrument.mock.callCount(), 0, market);
     assert.match(view.lastScan.reason, /Live tylko do podglądu/);
   }
+});
+
+test("manually armed Live Poloq submits only in that session and never re-arms after restart", async t => {
+  for (const market of ["spot", "futures"]) {
+    const f = setup(t, { market, strategy: "poloq", poloqFlow: { isFresh: () => true } });
+    f.book.configure(config);
+    assert.equal(f.book.snapshot().poloqSelected, true);
+    assert.equal(f.book.snapshot().poloqArmed, false);
+    f.book.start(true);
+    assert.equal(f.book.start(true, true).poloqArmed, false, "another start cannot upgrade a running session");
+    await f.book.tick();
+    assert.equal(f.sent.length, 0, "legacy start remains observational");
+    f.book.stop();
+    assert.equal(f.book.start(true, true).poloqArmed, true, market);
+    await f.book.tick();
+    assert.equal(f.sent.length, 1, market);
+    assert.equal(f.sent[0].target, "live-trading");
+    assert.equal(f.sent[0].category, market);
+    assert.equal(f.book.stop().poloqArmed, false);
+    f.book.close();
+    const reopened = f.create();
+    assert.equal(reopened.snapshot().poloqArmed, false);
+    assert.equal(reopened.snapshot().running, false);
+    assert.equal(reopened.snapshot().pending.linkId, f.sent[0].linkId);
+    await f.step(reopened);
+    assert.equal(f.sent.length, 1, "restart reconciles without resending");
+  }
+});
+
+test("armed Live Poloq blocks a signal that expires during preflight", async t => {
+  let fresh = true;
+  const f = setup(t, { strategy: "poloq", poloqFlow: { isFresh: () => fresh } });
+  const quote = f.bybit.tradingQuote;
+  f.bybit.tradingQuote = async (...args) => {
+    fresh = false;
+    return quote(...args);
+  };
+  f.book.configure(config);
+  f.book.start(true, true);
+  await f.book.tick();
+  assert.deepEqual(f.sent, []);
+  assert.equal(f.book.snapshot().pending, null);
+  assert.equal(f.book.snapshot().reasonCode, "poloq-flow-stale");
 });
 
 test("Demo rechecks Poloq flow after refreshing the execution quote", async t => {

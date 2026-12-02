@@ -29,7 +29,9 @@ W pamięci do 15 000 ostatnich obserwacji agregowane są również wyniki we wsz
 3. Nie traktuj danych z pierwszych minut jako sygnału. Przez okres gromadzenia obserwacji strategia będzie najczęściej blokować nowe wejścia, co jest zamierzone.
 4. Porównuj zapisane wyniki po kosztach, liczebność próbek, okresy referencyjne i późniejsze, a następnie przeprowadź niezależny test walk-forward oraz na giełdowym Demo.
 
-W obecnej wersji **Poloq strategy jest obserwacyjna na Live**: widać wartości przepływu i wyniki badania, ale jej własny sygnał nie może uruchomić rzeczywistego zlecenia. W Paper i Bybit Demo może otwierać symulowane/testowe wejścia, gdy ma wystarczająco dużo danych. To zabezpieczenie będzie można rozważyć do zmiany dopiero po niezależnych testach i wdrożeniu ochronnych zleceń giełdowych.
+**Bybit Global Live** może wykonać sygnał Poloq po ręcznym potwierdzeniu sesji i osobnej zgodzie na Poloq na danym rynku. Zgoda wygasa po wstrzymaniu lub zamknięciu procesu. Spot działa bez pożyczki. Futures wymaga trybu jednokierunkowego, izolowanego depozytu i dźwigni 1×. Limity zlecenia, ekspozycji i straty obowiązują przed wejściem. Silnik sprawdza aktualny przepływ ponownie przed wysłaniem zlecenia.
+
+Windows i Android przechowują oddzielne sesje i limity. Używaj jednego urządzenia na tym samym koncie i rynku w danej chwili, ponieważ blokady i dzienny limit aplikacji opierają się na lokalnej historii. Wstrzymanie odcina nowe wejścia, a aktywna aplikacja nadal może obsłużyć wyjście ochronne. Stop-loss i trailing-stop są wykonywane lokalnie podczas pracy i połączenia z internetem. Po wymuszonym zatrzymaniu lub restarcie sprawdź stan i otwarte zlecenia bezpośrednio w Bybit.
 
 Jeżeli wybrano wyłącznie Poloq strategy, skanery **nie żądają świec z API Bybit**. W przypadku wyboru wielu strategii pozostałe wybrane modele nadal mogą potrzebować świec do własnych sygnałów. Niezależnie od źródła sygnału obowiązują wcześniej istniejące filtry spreadu, płynności, wiadomości i ryzyka.
 
@@ -51,7 +53,7 @@ Próbki dzieli chronologicznie na około **70% do uczenia i 30% do późniejszeg
 
 Silnik preferuje najdłuższą dostępną i aktualną historię danej pary zamiast wybierać spośród kilku zakresów ten, który przypadkiem pokazał najwyższy wynik.
 
-Zapisany model historyczny może wspierać Poloq strategy w **Paper i Bybit Demo** od chwili zapisania wyniku treningu. Silnik wymaga archiwum zakończonego najwyżej 14 dni temu, profilu pasującego do kierunku i siły agresji oraz pełnego, świeżego okna transakcji z WebSocketu. Jednodniowe modele i zapisy pierwszej wersji pozostają dostępne jako raporty obserwacyjne. W zapisach pierwszej wersji kolumny ruchu ceny obejmują próbę testową. Poloq strategy na **Live nadal jest tylko obserwacyjna**.
+Zapisany model historyczny może wspierać sygnał Poloq w aktywnej sesji od chwili zapisania wyniku treningu. Silnik wymaga archiwum zakończonego najwyżej 14 dni temu, profilu pasującego do kierunku i siły agresji oraz pełnego, świeżego okna transakcji z WebSocketu. Jednodniowe modele i zapisy pierwszej wersji pozostają dostępne jako raporty obserwacyjne. W zapisach pierwszej wersji kolumny ruchu ceny obejmują próbę testową. Sam trening nie uruchamia sesji Live.
 
 Dłuższy zakres dostarcza więcej obserwacji tej samej godziny i dnia tygodnia, zależnie od aktywności pary. Wynik opiera się na archiwalnych cenach wykonania i szacowanych kosztach. Jego zastosowanie do symulacji całego zlecenia wymaga osobnego uwzględnienia opóźnień, poślizgu i likwidacji.
 
