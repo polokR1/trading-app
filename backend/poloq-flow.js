@@ -327,10 +327,11 @@ class PoloqResearch {
 }
 
 class PoloqEngine {
-  constructor(root, { now = Date.now, WebSocketImpl = globalThis.WebSocket } = {}) {
+  constructor(root, { now = Date.now, WebSocketImpl = globalThis.WebSocket, trainer = null } = {}) {
     this.now = now;
     this.flow = new PoloqFlow({ now, WebSocketImpl });
     this.research = new PoloqResearch(root);
+    this.trainer = trainer;
     this.storageFailed = false;
   }
   watch(market, symbols, owner = "default") { this.flow.watch(market, symbols, owner); }
@@ -344,19 +345,24 @@ class PoloqEngine {
         grade = this.research.grade(market, symbol, side, at);
       } catch { this.storageFailed = true; }
     }
+    // Historical model is learned only from verified Bybit trade archives and
+    // chronologically held-out days, never from candle return proxies.
+    const historical = snapshot.ready && !this.storageFailed
+      ? this.trainer?.grade(market, symbol, side, at, snapshot.imbalance, costPct) : null;
+    const evidence = historical?.ready ? historical : grade;
     const aligned = side === "long" ? snapshot.imbalance >= MIN_IMBALANCE : snapshot.imbalance <= -MIN_IMBALANCE;
-    const ready = snapshot.ready && aligned && grade.ready && !this.storageFailed;
-    const estimated = ready ? grade.edgeNetPct : null;
+    const ready = snapshot.ready && aligned && evidence.ready && !this.storageFailed;
+    const estimated = ready ? evidence.edgeNetPct : null;
     return { strategy: "poloq", ready, grossPct: estimated === null ? 0 : estimated + costPct,
-      netPct: estimated, validationTrades: grade.evaluationTrades ?? 0,
-      validationNetPct: grade.evaluationNet ?? null,
+      netPct: estimated, validationTrades: evidence.evaluationTrades ?? 0,
+      validationNetPct: evidence.evaluationNet ?? null,
       flow: { buyUsdt: snapshot.buyUsdt, sellUsdt: snapshot.sellUsdt,
         deltaUsdt: snapshot.deltaUsdt, imbalance: snapshot.imbalance, trades: snapshot.trades,
-        trainedSamples: grade.samples ?? 0, time: snapshot.time ?? null },
+        trainedSamples: evidence.samples ?? 0, source: historical?.ready ? "history" : "realtime", time: snapshot.time ?? null },
       reason: this.storageFailed ? "Poloq strategy: błąd zapisu wyników badania; wejścia zablokowane."
         : !snapshot.ready ? snapshot.reason : !aligned ? "Poloq strategy: brak wystarczającej agresji " +
           (side === "long" ? "kupujących." : "sprzedających.")
-          : grade.reason };
+          : evidence.reason };
   }
   isFresh(market, symbol, side, at = this.now()) {
     if (!MARKETS.includes(market) || !["long", "short"].includes(side)) return false;
