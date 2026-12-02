@@ -160,9 +160,10 @@ class StrategyMemory {
           || !finite(trade.pnl) || !finite(trade.fees)) continue;
       const owned = positionId(key, trade);
       const selection = active[owned]?.selection ?? ["unattributed"];
+      const originatingStrategy = active[owned]?.strategy ?? null;
       if (Object.hasOwn(active, owned)) { delete active[owned]; changed = true; }
       records.push({ id, key, symbol: trade.symbol, openedAt: trade.openedAt, closedAt: trade.closedAt,
-        selection, strategy: active[owned]?.strategy ?? null,
+        selection, strategy: originatingStrategy,
         netUsdt: trade.pnl, feesUsdt: trade.fees, fundingUsdt: trade.funding ?? 0 });
       seen.add(id);
       changed = true;
