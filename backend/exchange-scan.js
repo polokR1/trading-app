@@ -79,6 +79,7 @@ class ExchangeScanner {
       const reviewed = ranked.slice(0, 48).map(candidate => ({
         symbol: candidate.symbol, side: candidate.side ?? "long",
         score: Number.isFinite(candidate.netPct) ? candidate.netPct : null,
+        ...(typeof candidate.strategy === "string" ? { strategy: candidate.strategy } : {}),
         costPct: Number.isFinite(candidate.costPct) ? candidate.costPct : null,
         eligible: candidate.eligible === true,
         reason: typeof candidate.reason === "string" ? candidate.reason.slice(0, 240) : ""
