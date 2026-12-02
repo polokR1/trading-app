@@ -71,7 +71,7 @@ class ExchangeScanner {
       }
       if (!recent(market.time, at, QUOTE_MAX_AGE_MS)) return empty("Brak aktualnych notowań Bybit.");
       if (!recent(analysis.time, at, FEED_MAX_AGE_MS) || analysis.bar !== latestClosedBar(market.time)
-        || analysis.bar < latestClosedBar(at)) return empty("Oczekiwanie na aktualną analizę zamkniętych świec.");
+        || analysis.bar < latestClosedBar(at)) return empty("Oczekiwanie na aktualną analizę sygnałów rynkowych.");
       if (!recent(analysis.newsTime, at, FEED_MAX_AGE_MS)) return empty("Brak aktualnego odczytu komunikatów Bybit.");
 
       const ranked = model.rankCandidates(analysis, market, at);
