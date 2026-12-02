@@ -20,6 +20,13 @@ test("saved strategy is the actual signal source of Paper and exchange scanners,
     return service;
   };
   const a = create();
+  const training = a.dispatch({ type: "poloqTrainStatus" });
+  assert.equal(training.state, "idle");
+  assert.deepEqual(training.models, []);
+  assert.throws(() => a.dispatch({ type: "poloqTrainStart",
+    options: { market: "spot", symbol: "../BAD", days: 7,
+      endDate: "2026-11-30", horizonMinutes: 15, costPct: .3 } }), { code: "VALIDATION_ERROR" });
+  assert.equal(a.dispatch({ type: "poloqTrainCancel" }).state, "idle");
   const mode = (environment, market) => ({ environment, market });
   const read = (environment, market) => a.dispatch({ type: "strategySnapshot", ...mode(environment, market) });
   const save = (environment, market, selection) => a.dispatch({
