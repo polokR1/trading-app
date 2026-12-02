@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="desktop.css">
   <script defer src="i18n.js"></script>
+  <script defer src="financial-ui.js"></script>
   <script defer src="ui.js"></script>
   <script defer src="demo-orders-ui.js"></script>
   <script defer src="futures-ui.js"></script>
@@ -79,7 +80,7 @@
       <div class="actions"><button id="kill" type="button" class="danger" disabled>Zatrzymaj awaryjnie Paper</button><button id="arm" type="button" disabled>Wyłącz blokadę awaryjną</button></div>
     </section>
 
-    <section id="metrics" class="metrics" aria-label="Wynik symulowanego rachunku">
+    <section id="metrics" class="metrics financial-metrics" aria-label="Wynik symulowanego rachunku">
       <div><small>Saldo dostępne</small><strong id="cash">—</strong></div>
       <div><small>Wartość konta</small><strong id="equity">—</strong></div>
       <div><small>Zrealizowany P&amp;L netto</small><strong id="realized">—</strong></div>
@@ -113,7 +114,7 @@
           </div>
           <p id="demo-status" class="connection-state" role="status" data-status="idle">Brak odczytu konta</p>
           <p id="demo-message" class="muted hint"></p>
-          <div class="metrics exchange-performance-metrics" aria-label="Saldo konta i wyniki automatu">
+          <div class="metrics financial-metrics exchange-performance-metrics" aria-label="Saldo konta i wyniki automatu">
             <div><small>Wartość rachunku (USD) · Bybit</small><strong id="account-summary-equity">—</strong></div>
             <div><small>USDT w portfelu · Bybit</small><strong id="account-summary-usdt">—</strong></div>
             <div><small>Niezrealizowany Futures P&amp;L · Bybit</small><strong id="account-summary-unrealized">—</strong></div>
@@ -219,10 +220,11 @@
         <p class="muted hint footnote">Budżet straty jest częścią wartości rachunku i opiera się na planowanym stopie. Przy skoku ceny strata może być większa. Po zatrzymaniu pozycje pozostają zapisane do wznowienia automatu.</p>
       </div>
 
-      <section class="metrics auto-metrics" aria-label="Wynik rachunku Auto Paper">
+      <section class="metrics auto-metrics financial-metrics" aria-label="Wynik rachunku Auto Paper">
         <div><small>Dostępne środki</small><strong id="auto-cash">—</strong></div>
         <div><small>Wartość rachunku*</small><strong id="auto-equity">—</strong></div>
         <div><small>Zrealizowany wynik netto</small><strong id="auto-realized">—</strong></div>
+         <div><small>Wynik otwartych pozycji*</small><strong id="auto-unrealized">—</strong></div>
         <div><small>Naliczone prowizje</small><strong id="auto-fees">—</strong></div>
         <div><small>Bieżące obsunięcie*</small><strong id="auto-drawdown">—</strong></div>
       </section>
@@ -408,10 +410,11 @@
         <p id="futures-risk-description" class="muted hint footnote">Poziom ryzyka ustala budżet straty na pozycję, limity liczby pozycji i zaangażowania oraz próg obsunięcia.</p>
         <p class="muted footnote">Model depozytu izolowanego 1× uwzględnia umowną prowizję 0,06% od wykonania oraz depozyt utrzymania 0,5%. Kwotę fundingu wylicza z publicznych stawek Bybit i wartości pozycji przy otwarciu.</p>
       </section>
-      <section class="metrics auto-metrics futures-metrics" aria-label="Wynik rachunku Futures Paper">
+      <section class="metrics auto-metrics futures-metrics financial-metrics" aria-label="Wynik rachunku Futures Paper">
         <div><span>Dostępne środki</span><strong id="futures-cash">—</strong></div>
         <div><span>Wartość rachunku</span><strong id="futures-equity">—</strong></div>
         <div><span>Zrealizowany wynik netto</span><strong id="futures-realized">—</strong></div>
+         <div><small>Wynik otwartych pozycji*</small><strong id="futures-unrealized">—</strong></div>
         <div><span>Naliczone prowizje</span><strong id="futures-fees">—</strong></div>
         <div><span>Rozliczony funding</span><strong id="futures-funding">—</strong></div>
         <div><span>Bieżące obsunięcie</span><strong id="futures-drawdown">—</strong></div>
@@ -604,7 +607,7 @@
 
       <section class="panel exchange-card" aria-labelledby="exchange-performance-heading">
         <div class="panel-head"><h3 id="exchange-performance-heading">Wyniki automatu · Demo / Live</h3><span class="muted">Wybrany rynek</span></div>
-        <div class="metrics exchange-performance-metrics" aria-label="Wyniki wykonanych transakcji automatu">
+        <div class="metrics financial-metrics exchange-performance-metrics" aria-label="Wyniki wykonanych transakcji automatu">
           <div><small>Wynik zrealizowany netto</small><strong id="exchange-performance-realized" data-i18n-skip>—</strong></div>
           <div><small>Wynik otwartej pozycji*</small><strong id="exchange-performance-unrealized" data-i18n-skip>—</strong></div>
           <div><small>Wynik łączny szacunkowy*</small><strong id="exchange-performance-total" data-i18n-skip>—</strong></div>
