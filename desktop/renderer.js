@@ -680,6 +680,7 @@
     const exchange = activeEnvironment === exchangeBook;
     $("standard-dashboard").hidden = auto || activeEnvironment === futuresBook || exchange;
     $("auto-panel").hidden = !auto;
+    window.poloqpSpotStudy?.update(auto, ready());
     window.poloqpFutures?.update(activeEnvironment, snapshot, engineStatus);
     window.poloqpExchange?.update(exchange, engineStatus, accountPreview);
     window.poloqpModelSettings?.update("paper-spot-model", auto

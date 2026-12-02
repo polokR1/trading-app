@@ -23,6 +23,7 @@ import com.caoccao.javet.enums.V8AwaitMode;
 import com.caoccao.javet.interop.NodeRuntime;
 import com.caoccao.javet.interop.V8Host;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -31,6 +32,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,7 +48,8 @@ public final class PaperService extends Service {
     static final String CONFIRMED_FUTURES_RISK_SESSION = "confirmedFuturesRiskSession";
     static final int SPOT = 1;
     static final int FUTURES = 2;
-    private static final int ALL_MARKETS = SPOT | FUTURES;
+    static final int SPOT_COOLDOWN = 4;
+    private static final int ALL_MARKETS = SPOT | FUTURES | SPOT_COOLDOWN;
 
     private static final String TAG = "PoloqPPaper";
     private static final String CHANNEL = "paper-automation";
@@ -67,7 +72,7 @@ public final class PaperService extends Service {
 
     enum Phase { IDLE, STARTING, RUNNING, STOPPING, FAILED }
     record State(Phase phase, int requestedMarkets, Report report) {}
-    record Report(Market spot, Market futures) {
+    record Report(Market spot, Market futures, SpotCooldown spotCooldown) {
         Market market(int id) {
             return switch (id) {
                 case SPOT -> spot;
@@ -77,24 +82,77 @@ public final class PaperService extends Service {
         }
 
         int runningMarkets() {
-            return (spot.running() ? SPOT : 0) | (futures.running() ? FUTURES : 0);
+            return (spot.running() ? SPOT : 0) | (futures.running() ? FUTURES : 0)
+                | (spotCooldown.running() ? SPOT_COOLDOWN : 0);
         }
 
         static Report read(JSONObject json) throws JSONException {
             return new Report(Market.read(json.getJSONObject("spot")),
-                Market.read(json.getJSONObject("futures")));
+                Market.read(json.getJSONObject("futures")),
+                SpotCooldown.read(json.getJSONObject("spotCooldown")));
         }
     }
 
-    record Market(boolean running, String message, long time, int positions, int trades,
-                  double cash, double equity, double realized, String risk, String halt,
+    record SpotCooldown(boolean running, String status, long startedAt, long quoteAt, long scanAt,
+                        int cooldownMinutes, StudyMetrics control, StudyMetrics cooldown) {
+        static SpotCooldown read(JSONObject json) throws JSONException {
+            return new SpotCooldown(json.getBoolean("running"), json.getString("status"),
+                json.optLong("startedAt", 0), json.optLong("quoteAt", 0), json.optLong("scanAt", 0),
+                json.getInt("cooldownMinutes"), StudyMetrics.read(json.getJSONObject("control")),
+                StudyMetrics.read(json.getJSONObject("cooldown")));
+        }
+    }
+
+    record StudyMetrics(double net, double realized, long closed, int positions, double maxDrawdownPct,
+                        long blockedBars) {
+        static StudyMetrics read(JSONObject json) throws JSONException {
+            return new StudyMetrics(json.optDouble("net"), json.getDouble("realized"), json.getLong("closed"),
+                json.getInt("positions"), json.getDouble("maxDrawdownPct"), json.getLong("blockedBars"));
+        }
+    }
+
+    record Market(boolean running, String message, long time, List<Position> positions, List<Trade> trades,
+                  double cash, double equity, double realized, double fees, double funding,
+                  double drawdownPct, boolean fundingComplete, String risk, String halt,
                   boolean canStartNewRiskSession, ModelSettings settings) {
         static Market read(JSONObject json) throws JSONException {
             return new Market(json.getBoolean("running"), json.getString("message"),
-                json.optLong("time", 0), json.getInt("positions"), json.getInt("trades"),
+                json.optLong("time", 0), readRows(json.getJSONArray("openPositions"), Position::read),
+                readRows(json.getJSONArray("closedTrades"), Trade::read),
                 json.getDouble("cash"), json.optDouble("equity"), json.getDouble("realized"),
+                json.getDouble("fees"), json.optDouble("funding"), json.optDouble("drawdownPct"),
+                json.getBoolean("fundingComplete"),
                 json.getString("risk"), json.isNull("halt") ? null : json.getString("halt"),
                 json.getBoolean("canStartNewRiskSession"), ModelSettings.read(json.getJSONObject("settings")));
+        }
+    }
+
+    private interface RowReader<T> { T read(JSONObject json) throws JSONException; }
+
+    private static <T> List<T> readRows(JSONArray json, RowReader<T> reader) throws JSONException {
+        List<T> rows = new ArrayList<>(json.length());
+        for (int i = 0; i < json.length(); i++) rows.add(reader.read(json.getJSONObject(i)));
+        return Collections.unmodifiableList(rows);
+    }
+
+    record Position(String symbol, String side, double entry, double mark, double net, long openedAt,
+                    double stop, double take) {
+        static Position read(JSONObject json) throws JSONException {
+            return new Position(json.getString("symbol"), json.getString("side"), json.getDouble("entry"),
+                json.optDouble("mark"), json.optDouble("net"), json.getLong("openedAt"),
+                json.getDouble("stop"), json.getDouble("take"));
+        }
+    }
+
+    record Trade(String symbol, String side, double entry, double exit, long openedAt, long closedAt,
+                 double gross, double fees, double funding, boolean fundingComplete, double adjustment,
+                 double net, String reason) {
+        static Trade read(JSONObject json) throws JSONException {
+            return new Trade(json.getString("symbol"), json.getString("side"),
+                json.getDouble("entry"), json.getDouble("exit"), json.getLong("openedAt"), json.getLong("closedAt"),
+                json.getDouble("gross"), json.getDouble("fees"), json.optDouble("funding"),
+                json.getBoolean("fundingComplete"), json.getDouble("adjustment"),
+                json.getDouble("net"), json.getString("reason"));
         }
     }
 
@@ -338,7 +396,7 @@ public final class PaperService extends Service {
             var request = active.request;
             int requested = request.markets();
             if (requested == 0) {
-                runtime.getExecutor("paperRuntime.setMarkets(false, false)").executeVoid();
+                runtime.getExecutor("paperRuntime.setMarkets(false, false, false)").executeVoid();
                 drainAlerts(runtime, active);
                 return Report.read(new JSONObject(runtime.getExecutor("JSON.stringify(paperRuntime.snapshot())").executeString()));
             }
@@ -348,7 +406,8 @@ public final class PaperService extends Service {
                 var confirmation = request.futuresConfirmation();
                 boolean startNewRiskSession = confirmation != null && confirmation != appliedConfirmation;
                 if (startNewRiskSession) appliedConfirmation = confirmation;
-                validationError = applyMarketRequest(runtime, requested, startNewRiskSession);
+                int previous = appliedRequest == null ? 0 : appliedRequest.markets();
+                validationError = applyMarketRequest(runtime, requested, requested ^ previous, startNewRiskSession);
                 appliedRequest = request;
                 nextTick = now + TICK_INTERVAL_MS;
                 nextStatus = nextLog = 0;
@@ -367,7 +426,10 @@ public final class PaperService extends Service {
                 MAIN.post(() -> showStatus(active, request, report, error));
                 nextStatus = now + STATUS_INTERVAL_MS;
                 if (now >= nextLog) {
-                    Log.i(TAG, "Paper status " + json);
+                    Log.i(TAG, "Paper status Spot=" + report.spot().running() + " Futures=" + report.futures().running()
+                        + " SpotCooldown=" + report.spotCooldown().running()
+                        + " StudyQuoteAt=" + report.spotCooldown().quoteAt()
+                        + " StudyScanAt=" + report.spotCooldown().scanAt());
                     nextLog = now + LOG_INTERVAL_MS;
                 }
             }
@@ -377,10 +439,12 @@ public final class PaperService extends Service {
         }
     }
 
-    private static String applyMarketRequest(NodeRuntime runtime, int requested, boolean startNewRiskSession) throws Exception {
+    private static String applyMarketRequest(NodeRuntime runtime, int requested, int changed,
+                                             boolean startNewRiskSession) throws Exception {
         var globals = runtime.getGlobalObject();
-        globals.set("paperSpot", (requested & SPOT) != 0);
-        globals.set("paperFutures", (requested & FUTURES) != 0);
+        globals.set("paperSpot", requestedState(SPOT, requested, changed));
+        globals.set("paperFutures", requestedState(FUTURES, requested, changed));
+        globals.set("paperSpotCooldown", requestedState(SPOT_COOLDOWN, requested, changed));
         globals.set("paperNewRiskSession", startNewRiskSession);
         return runtime.getExecutor("""
             (() => {
@@ -394,10 +458,15 @@ public final class PaperService extends Service {
                         futures = paperRuntime.snapshot().futures.running;
                     }
                 }
-                paperRuntime.setMarkets(paperSpot, futures);
+                paperRuntime.setMarkets(paperSpot, futures, paperSpotCooldown);
                 return message;
             })()
             """).executeString();
+    }
+
+    private static Boolean requestedState(int market, int requested, int changed) {
+        // Leave other models alone if one of them halted between a tick and its next status update.
+        return (changed & market) == 0 ? null : (requested & market) != 0;
     }
 
     private static void copyAssets(AssetManager assets, String directory, File destination) throws IOException {

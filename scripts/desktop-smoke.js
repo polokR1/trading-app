@@ -276,6 +276,12 @@ if (!process.versions.electron) {
     assert.equal(initial.environment, "paper-auto");
     assert.equal(initial.cash, 10_000);
     assert.equal(initial.running, false);
+    await until(window, "!document.getElementById('spot-study-start').disabled", "Spot Paper comparison available");
+    const study = await page(window, "window.poloqp.spotStudySnapshot()");
+    assert.equal(study.ok, true);
+    assert.equal(study.snapshot.running, false);
+    assert.equal(study.snapshot.cooldownMinutes, 240);
+    assert.equal(await page(window, "document.getElementById('spot-study-stop').disabled"), true);
     await page(window, "const autoRisk = document.getElementById('auto-risk'); autoRisk.value = 'high'; autoRisk.dispatchEvent(new Event('change'));");
     await until(window, "document.getElementById('auto-risk').value === 'high' && !document.getElementById('auto-start').disabled", "Auto Paper risk changed");
     assert.equal((await autoSnapshot(window)).risk, "high");
@@ -337,7 +343,8 @@ if (!process.versions.electron) {
       "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "exchangeClose", "exchangeConfigure",
       "exchangeConnection", "exchangeRefresh", "exchangeRiskAdvice", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoNewRiskSession", "futuresAutoSnapshot",
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
-      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "snapshot", "status", "step", "suggestModelSettings"]);
+      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
+      "status", "step", "suggestModelSettings"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);

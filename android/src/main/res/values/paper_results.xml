@@ -1,0 +1,17 @@
+<resources>
+    <string name="results_title_spot">Wyniki Spot</string>
+    <string name="results_title_futures">Wyniki Futures</string>
+    <string name="results_snapshot">Stan przy otwarciu widoku · %1$s</string>
+    <string name="results_totals">Kapitał %1$s · Dostępne %2$s\nWynik zrealizowany %3$s\nProwizje zapłacone (również za otwarte pozycje) %4$s\nBieżące obsunięcie %5$s</string>
+    <string name="results_percent">%1$s%%</string>
+    <string name="results_funding">Naliczony funding %1$s</string>
+    <string name="results_funding_pending">rozliczenie w toku</string>
+    <string name="results_settlement_adjustment">Korekta rozliczenia %1$s</string>
+    <string name="results_positions">Otwarte pozycje (%1$d)</string>
+    <string name="results_trades">Zapisane zamknięcia (%1$d)</string>
+    <string name="results_buy">Kupno</string>
+    <string name="results_long">Long</string>
+    <string name="results_short">Short</string>
+    <string name="results_position_row">%1$s · %2$s\nOtwarcie %3$s\nCena wejścia %4$s · Wycena %5$s\nWynik po szacowanych kosztach %6$s\nStop loss %7$s · Take profit %8$s</string>
+    <string name="results_trade_row">%1$s · %2$s\nOtwarcie %3$s · Zamknięcie %4$s\nWejście %5$s · Wyjście %6$s\nPowód wyjścia %7$s\nBrutto %8$s · Prowizje %9$s\nWynik netto %10$s</string>
+</resources>

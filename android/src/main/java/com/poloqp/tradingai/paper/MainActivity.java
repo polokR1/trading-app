@@ -35,18 +35,25 @@ public final class MainActivity extends Activity {
     private boolean pendingRiskConfirmation;
     private TextView spotStatus;
     private TextView futuresStatus;
+    private TextView cooldownStatus;
+    private TextView controlMetrics;
+    private TextView cooldownMetrics;
     private TextView engineStatus;
     private TextView notificationStatus;
     private TextView spotSettingsStatus;
     private TextView futuresSettingsStatus;
     private Button spotAction;
     private Button futuresAction;
+    private Button cooldownAction;
     private Button spotSettings;
     private Button futuresSettings;
+    private Button spotResults;
+    private Button futuresResults;
     private boolean resumed;
     private boolean readingSettings;
     private String settingsReadError;
     private AlertDialog alertOptions;
+    private AlertDialog paperResults;
     private View alertPermissionStatus;
     private PaperService.State lastState;
     private final Runnable refresh = new Runnable() {
@@ -72,18 +79,27 @@ public final class MainActivity extends Activity {
         });
         spotStatus = findViewById(R.id.spot_status);
         futuresStatus = findViewById(R.id.futures_status);
+        cooldownStatus = findViewById(R.id.spot_cooldown_status);
+        controlMetrics = findViewById(R.id.spot_cooldown_control_metrics);
+        cooldownMetrics = findViewById(R.id.spot_cooldown_variant_metrics);
         engineStatus = findViewById(R.id.engine_status);
         notificationStatus = findViewById(R.id.notification_status);
         spotAction = findViewById(R.id.spot_action);
         futuresAction = findViewById(R.id.futures_action);
+        cooldownAction = findViewById(R.id.spot_cooldown_action);
         spotSettings = findViewById(R.id.spot_settings);
         futuresSettings = findViewById(R.id.futures_settings);
+        spotResults = findViewById(R.id.spot_results);
+        futuresResults = findViewById(R.id.futures_results);
         spotSettingsStatus = findViewById(R.id.spot_settings_status);
         futuresSettingsStatus = findViewById(R.id.futures_settings_status);
         spotAction.setOnClickListener(v -> toggle(PaperService.SPOT));
         futuresAction.setOnClickListener(v -> toggle(PaperService.FUTURES));
+        cooldownAction.setOnClickListener(v -> toggle(PaperService.SPOT_COOLDOWN));
         spotSettings.setOnClickListener(v -> openSettings(PaperService.SPOT));
         futuresSettings.setOnClickListener(v -> openSettings(PaperService.FUTURES));
+        spotResults.setOnClickListener(v -> showResults(PaperService.SPOT));
+        futuresResults.setOnClickListener(v -> showResults(PaperService.FUTURES));
         findViewById(R.id.app_notification_options).setOnClickListener(v -> showAlertOptions());
         if (saved != null) {
             pendingMarket = saved.getInt(PENDING_MARKET);
@@ -108,6 +124,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (alertOptions != null) alertOptions.dismiss();
+        if (paperResults != null) paperResults.dismiss();
         super.onDestroy();
     }
 
@@ -258,13 +275,17 @@ public final class MainActivity extends Activity {
         var report = current.report();
         boolean spot = (current.requestedMarkets() & PaperService.SPOT) != 0;
         boolean futures = (current.requestedMarkets() & PaperService.FUTURES) != 0;
+        boolean cooldown = (current.requestedMarkets() & PaperService.SPOT_COOLDOWN) != 0;
         spotAction.setEnabled(phase != PaperService.Phase.STOPPING);
         futuresAction.setEnabled(phase != PaperService.Phase.STOPPING);
         spotAction.setText(spot ? R.string.stop_spot : R.string.start_spot);
         futuresAction.setText(futures ? R.string.stop_futures : canStartNewRiskSession(current)
             ? R.string.futures_new_risk_session : R.string.start_futures);
+        cooldownAction.setText(cooldown ? R.string.paper_cooldown_stop : R.string.paper_cooldown_start);
         spotSettings.setEnabled(!readingSettings && canEdit(current, PaperService.SPOT));
         futuresSettings.setEnabled(!readingSettings && canEdit(current, PaperService.FUTURES));
+        spotResults.setEnabled(report != null);
+        futuresResults.setEnabled(report != null);
         spotSettings.setText(spot ? R.string.settings_pause_spot : R.string.settings_spot);
         futuresSettings.setText(futures ? R.string.settings_pause_futures : R.string.settings_futures);
         int phaseText = switch (phase) {
@@ -280,8 +301,44 @@ public final class MainActivity extends Activity {
         }
         renderMarket(spotStatus, report == null ? null : report.spot(), spot);
         renderMarket(futuresStatus, report == null ? null : report.futures(), futures);
+        var study = report == null ? null : report.spotCooldown();
+        boolean studyBlocked = study != null && ("error".equals(study.status()) || "halted".equals(study.status()));
+        cooldownAction.setEnabled(phase != PaperService.Phase.STOPPING && (cooldown || !studyBlocked));
+        renderCooldown(study, cooldown);
         renderSettings(spotSettingsStatus, report == null ? null : report.spot(), true);
         renderSettings(futuresSettingsStatus, report == null ? null : report.futures(), false);
+    }
+
+    private void renderCooldown(PaperService.SpotCooldown study, boolean requested) {
+        int status = R.string.paper_cooldown_stopped;
+        if (study != null && "error".equals(study.status())) {
+            status = R.string.paper_cooldown_error;
+        } else if (study != null && "halted".equals(study.status())) {
+            status = R.string.paper_cooldown_halted;
+        } else if (requested) {
+            status = study == null || !study.running() ? R.string.engine_starting
+                : "waiting".equals(study.status()) ? R.string.paper_cooldown_waiting
+                    : R.string.paper_cooldown_running;
+        }
+        String text = getString(status);
+        if (study != null && study.scanAt() > 0) {
+            text = getString(R.string.paper_cooldown_scan_time, text, clock.format(new Date(study.scanAt())));
+        }
+        cooldownStatus.setText(text);
+        renderStudyMetrics(controlMetrics, study == null ? null : study.control());
+        renderStudyMetrics(cooldownMetrics, study == null ? null : study.cooldown());
+    }
+
+    private void renderStudyMetrics(TextView label, PaperService.StudyMetrics metrics) {
+        if (metrics == null) {
+            label.setText(R.string.no_quote);
+            return;
+        }
+        double drawdown = metrics.maxDrawdownPct();
+        String percent = Double.isFinite(drawdown) ? getString(R.string.paper_cooldown_percent, amounts.format(drawdown))
+            : getString(R.string.no_quote);
+        label.setText(getString(R.string.paper_cooldown_compare_metrics, money(metrics.net()), metrics.closed(),
+            percent, metrics.blockedBars()));
     }
 
     private void renderSettings(TextView label, PaperService.Market market, boolean spot) {
@@ -306,15 +363,26 @@ public final class MainActivity extends Activity {
     }
 
     private void renderMarket(TextView label, PaperService.Market market, boolean requested) {
+        String message = marketMessage(market, requested);
         if (market == null) {
-            label.setText(requested ? R.string.engine_starting : R.string.market_stopped);
+            label.setText(message);
             return;
         }
-        String message = market.halt() != null || (requested && market.running()) ? market.message()
-            : getString(requested ? R.string.engine_starting : R.string.market_stopped);
         String time = market.time() > 0 ? clock.format(new Date(market.time())) : getString(R.string.no_quote);
         label.setText(getString(R.string.market_summary, message, money(market.equity()), money(market.cash()),
-            money(market.realized()), time, market.positions(), market.trades()));
+            money(market.realized()), time, market.positions().size(), market.trades().size()));
+    }
+
+    private void showResults(int marketId) {
+        var report = PaperService.state().report();
+        if (report != null) {
+            paperResults = new PaperResultsDialog(this, marketId, report.market(marketId)).show();
+        }
+    }
+
+    private String marketMessage(PaperService.Market market, boolean requested) {
+        if (market != null && (market.halt() != null || (requested && market.running()))) return market.message();
+        return getString(requested ? R.string.engine_starting : R.string.market_stopped);
     }
 
     private String money(double value) {

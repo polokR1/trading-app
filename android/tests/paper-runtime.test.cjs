@@ -247,17 +247,80 @@ test("the Android bridge drains genuine Paper close and drawdown events once wit
   const empty = { spotOpened: 0, spotClosed: 0, futuresOpened: 0, futuresClosed: 0, drawdown: false };
   paper = createPaperRuntime(root, { fetch, backend });
   assert.deepEqual(paper.drainAlerts(), empty);
+  const before = paper.snapshot().futures;
+  assert.equal(before.positions, 1);
+  assert.equal(before.openPositions[0].symbol, "BTCUSDT");
+  assert.equal(before.openPositions[0].mark, null);
+  assert.equal(before.openPositions[0].net, null);
+  assert.equal(before.fees, seeded.fees);
+  assert.equal(before.closedTrades.length, 0);
   paper.setMarkets(false, true);
   for (let i = 0; i < 20 && paper.snapshot().futures.halt !== "drawdown"; i++) {
     await new Promise(resolve => setImmediate(resolve));
     paper.tick();
   }
   assert.equal(paper.snapshot().futures.trades, 1);
+  const [closed] = paper.snapshot().futures.closedTrades;
+  assert.equal(closed.symbol, "BTCUSDT");
+  assert.equal(closed.side, "long");
+  assert.ok(Math.abs(closed.gross - closed.fees + closed.funding + closed.adjustment - closed.net) < 1e-8);
   assert.equal(paper.snapshot().futures.halt, "drawdown");
   assert.deepEqual(paper.drainAlerts(), { ...empty, futuresClosed: 1, drawdown: true });
   assert.deepEqual(paper.drainAlerts(), empty);
   paper.close();
   paper = createPaperRuntime(root, { fetch, backend });
   assert.equal(paper.snapshot().futures.trades, 1);
+  assert.deepEqual(paper.snapshot().futures.closedTrades, [closed]);
   assert.deepEqual(paper.drainAlerts(), empty);
+});
+
+test("the Android bridge runs the paired Spot cooldown study independently and never resumes it on reopen", async t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-cooldown-"));
+  const requests = [];
+  const fetch = async input => {
+    requests.push(new URL(input));
+    throw new Error("offline");
+  };
+  let paper = createPaperRuntime(root, { fetch, backend });
+  t.after(() => {
+    paper.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const initial = paper.snapshot();
+  assert.equal(initial.spotCooldown.running, false);
+  assert.equal(initial.spotCooldown.cooldownMinutes, 240);
+  assert.equal(initial.spotCooldown.control.closed, 0);
+  assert.equal(initial.spotCooldown.cooldown.closed, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, []);
+
+  paper.setMarkets(false, false, true);
+  const running = paper.snapshot();
+  assert.equal(running.spotCooldown.running, true);
+  assert.deepEqual(running.spot, initial.spot);
+  assert.deepEqual(running.futures, initial.futures);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(requests.some(url => url.searchParams.get("category") === "spot"));
+  assert.ok(requests.every(url => url.searchParams.get("category") !== "linear"));
+
+  paper.setMarkets(true, true);
+  const combined = paper.snapshot();
+  assert.ok(combined.spot.running && combined.futures.running && combined.spotCooldown.running);
+  paper.setMarkets(null, null, false);
+  const stopped = paper.snapshot();
+  assert.equal(stopped.spotCooldown.running, false);
+  assert.ok(stopped.spot.running && stopped.futures.running);
+
+  paper.setMarkets(false, false, true);
+  assert.equal(paper.snapshot().spotCooldown.running, true);
+  paper.close();
+  paper = createPaperRuntime(root, { fetch, backend });
+  const reopened = paper.snapshot();
+  assert.equal(reopened.spotCooldown.running, false);
+  assert.equal(reopened.spotCooldown.startedAt, stopped.spotCooldown.startedAt);
+  assert.deepEqual(reopened.spotCooldown.control, stopped.spotCooldown.control);
+  assert.deepEqual(reopened.spotCooldown.cooldown, stopped.spotCooldown.cooldown);
+  assert.deepEqual(paper.drainAlerts(), {
+    spotOpened: 0, spotClosed: 0, futuresOpened: 0, futuresClosed: 0, drawdown: false
+  });
 });

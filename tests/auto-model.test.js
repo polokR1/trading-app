@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { analyzePair } = require("../backend/auto-model");
+const { analyzePair, fitClosedCandles, grossReturn, HORIZON, HOLD_MS, DEFAULT_PAPER_RULES } = require("../backend/auto-model");
 
 const INTERVAL = 15 * 60 * 1000;
 const FIRST_OPEN = 1_760_400_000_000;
@@ -92,4 +92,42 @@ test("short, discontinuous, corrupted, or invalidly priced histories cannot trig
     assert.equal(analyzePair(full, { costPct }), null);
   }
   assert.equal(analyzePair(series(() => 0), { costPct: COST }).ready, false);
+});
+
+test("research horizons change Spot labels and nonoverlapping validation without changing the default", () => {
+  const candles = series(() => 0.003);
+  assert.equal(HORIZON, 4);
+  assert.equal(HOLD_MS, 60 * 60_000);
+  assert.deepEqual(Object.keys(DEFAULT_PAPER_RULES).sort(), ["minNetPct", "minValidationTrades", "stopLossPct"]);
+  assert.deepEqual(analyzePair(candles, { costPct: COST }), analyzePair(candles, { costPct: COST, horizonBars: 4 }));
+  for (const [horizonBars, count] of [[2, 39], [4, 19], [8, 9]]) {
+    const fit = fitClosedCandles(candles, horizonBars);
+    assert.equal(fit.horizonBars, horizonBars);
+    const result = analyzePair(candles, { costPct: COST, horizonBars }, fit);
+    const expectedGross = 100 * (1.003 ** horizonBars - 1);
+    const expectedNet = (100 + expectedGross) * (1 - COST / 100) - 100;
+    assert.ok(Math.abs(grossReturn(candles, 100, horizonBars) - expectedGross) < 1e-9);
+    assert.ok(Math.abs(result.grossPct - expectedGross) < 1e-9);
+    assert.ok(Math.abs(result.validationNetPct - expectedNet) < 1e-9);
+    assert.equal(result.validationTrades, count);
+    assert.equal(result.ready, true);
+  }
+});
+
+test("every research horizon purges held-out labels and rejects incompatible fits", () => {
+  const candles = series(() => 0.003);
+  const changed = candles.with(280, { ...candles[280], close: candles[280].close * 1.08, high: candles[280].high * 1.08 });
+  for (const horizonBars of [2, 4, 8]) {
+    const originalFit = fitClosedCandles(candles, horizonBars);
+    const changedFit = fitClosedCandles(changed, horizonBars);
+    assert.equal(originalFit.holdoutStart, 280);
+    assert.ok(Math.abs(originalFit.predictAt(359) - changedFit.predictAt(359)) < 1e-12);
+    const mismatched = { ...originalFit, horizonBars: horizonBars === 2 ? 4 : 2 };
+    assert.equal(analyzePair(candles, { costPct: COST, horizonBars }, mismatched), null);
+  }
+  for (const horizonBars of [null, 0, 1, 3, 16, "4", NaN, Infinity]) {
+    assert.equal(fitClosedCandles(candles, horizonBars), null);
+    assert.equal(analyzePair(candles, { costPct: COST, horizonBars }), null);
+  }
+  assert.equal(analyzePair(candles, { costPct: COST }, fitClosedCandles(candles, 2)), null);
 });

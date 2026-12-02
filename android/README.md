@@ -1,10 +1,14 @@
 # PoloqP Trading AI na Androidzie
 
-Wersja testowa uruchamia automaty papierowe Spot i Futures na urządzeniu. Każdy rynek można włączyć i zatrzymać oddzielnie. Powiadomienie zawiera przycisk zatrzymujący oba automaty. Po uruchomieniu silnika ekran pokazuje ostatnie notowanie, symulowany kapitał, dostępne saldo, zrealizowany wynik oraz liczbę pozycji i transakcji.
+Wersja testowa uruchamia automaty papierowe Spot i Futures na urządzeniu. Każdy rynek można włączyć i zatrzymać oddzielnie. Powiadomienie zawiera przycisk zatrzymujący wszystkie symulacje. Po uruchomieniu silnika ekran pokazuje ostatnie notowanie, symulowany kapitał, dostępne saldo, zrealizowany wynik oraz liczbę pozycji i transakcji.
 
 Ekran pokazuje zapisany poziom ryzyka, minimalny obrót, maksymalny spread, liczbę par do analizy oraz limit czasu nowych pozycji dla każdego rynku. Spot ma też opcjonalny cel zysku w ciągu 24 godzin. Aby zmienić ustawienia, wystarczy zatrzymać wybrany automat. Poziom ryzyka i parametry mają osobne przyciski zapisu. Obie zmiany są zapisywane lokalnie przez wspólny silnik.
 
+Sekcja **Porównanie Spot Paper** uruchamia dwie próby na osobnych portfelach symulacji. Wariant 240 min blokuje powrót na tę samą parę przez cztery godziny po zamknięciu pozycji przez stop loss. Osobny przycisk zatrzymuje obie próby. Wynik netto, liczba zamkniętych pozycji, maksymalne obsunięcie i liczba świec z blokadą powrotu są widoczne osobno dla każdej próby.
+
 Wersja 0.2.2 dodaje przycisk **Powiadomienia** na głównym ekranie. Możesz osobno włączyć alerty o otwarciu lub zamknięciu symulowanej pozycji i alerty o osiągnięciu limitu obsunięcia. Obie opcje są domyślnie wyłączone, a wybór zapisuje się na urządzeniu. Alerty wymagają zgody Androida i włączonej kategorii powiadomień. Stałe powiadomienie pracującego silnika nadal zapewnia dostęp do przycisku **Zatrzymaj wszystkie**. [Uprawnienia do powiadomień](https://developer.android.com/develop/ui/views/notifications/notification-permission)
+
+Wersja 0.3.0 udostępnia **Wyniki Spot** i **Wyniki Futures**. Każdy widok pokazuje stan z chwili otwarcia, bieżące pozycje i historię do 250 zapisanych zamknięć. Historia obejmuje ceny wejścia i wyjścia, powód wyjścia oraz rozbicie wyniku na wynik brutto, prowizje i funding w Futures. Oczekujące rozliczenia fundingu są oznaczone także przy zamkniętej pozycji.
 
 Android uruchamia wspólny silnik `TradingService` i pobiera publiczne notowania, świece, dane o kontraktach i komunikaty Bybit przez HTTPS. Aplikacja zapisuje stan modeli w prywatnym katalogu SQLite. Po zamknięciu procesu lub restarcie urządzenia można ręcznie wznowić automat z zapisanym stanem. APK zawiera środowisko Node dla `arm64-v8a` i `x86_64`, w wariancie Javet z obsługą Unicode. [Javet dla Androida](https://www.caoccao.com/Javet/tutorial/basic/installation.html#dependencies-android).
 
@@ -21,7 +25,7 @@ Set-Location ..
 node --test android/tests/paper-runtime.test.cjs
 ```
 
-Wynik kompilacji to `android/build/outputs/apk/debug/PoloqP-Trading-AI-Paper-debug.apk`. APK jest podpisany kluczem debugowania.
+Wynik kompilacji to `android/build/outputs/apk/debug/PoloqP-Trading-AI-Paper-debug.apk`. Gotową paczkę z numerem wersji przechowuj w `dist/android-paper/0.3.0/`. APK jest podpisany kluczem debugowania. [Podział paczek według platformy](../docs/RELEASES.md)
 
 Informacje licencyjne Javet, Node.js i V8 w `src/main/assets/notices/javet` pochodzą z archiwum Javet Android Node i18n w wersji 6.0.4.
 

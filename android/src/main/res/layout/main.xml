@@ -57,6 +57,15 @@
             android:textSize="15sp" />
 
         <Button
+            android:id="@+id/spot_results"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:enabled="false"
+            android:text="@string/results_title_spot"
+            android:textAllCaps="false" />
+
+        <Button
             android:id="@+id/spot_action"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -104,6 +113,15 @@
             android:textSize="15sp" />
 
         <Button
+            android:id="@+id/futures_results"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:enabled="false"
+            android:text="@string/results_title_futures"
+            android:textAllCaps="false" />
+
+        <Button
             android:id="@+id/futures_action"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -131,6 +149,80 @@
             android:minHeight="48dp"
             android:text="@string/settings_futures"
             android:textAllCaps="false" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:text="@string/paper_cooldown_heading"
+            android:textColor="#F2F6F7"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/paper_cooldown_description"
+            android:textColor="#C5D2D7"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/spot_cooldown_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/paper_cooldown_stopped"
+            android:textColor="#C5D2D7"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/spot_cooldown_action"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="52dp"
+            android:text="@string/paper_cooldown_start"
+            android:textAllCaps="false"
+            android:textColor="#F2F6F7"
+            android:textSize="16sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/paper_cooldown_compare_control"
+            android:textColor="#F2F6F7"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/spot_cooldown_control_metrics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/no_quote"
+            android:textColor="#C5D2D7"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/paper_cooldown_compare_variant"
+            android:textColor="#F2F6F7"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/spot_cooldown_variant_metrics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/no_quote"
+            android:textColor="#C5D2D7"
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/engine_status"

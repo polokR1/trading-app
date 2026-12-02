@@ -9,13 +9,14 @@ const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 const HISTORY_BARS = 399;
 const ORIGIN = "https://api.bybit.com";
+const MIRROR_ORIGIN = "https://api.bytick.com";
 const SYMBOL = /^[A-Z0-9]{1,32}USDT$/;
 const positive = n => Number.isFinite(n) && n > 0;
 
-function createRequester() {
+function createRequester({ mirror = false } = {}) {
   let nextRequest = 0;
   return async (endpoint, parameters) => {
-    const url = new URL("/v5/market/" + endpoint, ORIGIN);
+    const url = new URL("/v5/market/" + endpoint, mirror ? MIRROR_ORIGIN : ORIGIN);
     url.search = new URLSearchParams(parameters);
     for (let attempt = 0; attempt < 3; attempt++) {
       await delay(Math.max(0, nextRequest - Date.now()));

@@ -13,6 +13,7 @@
   <script defer src="futures-ui.js"></script>
   <script defer src="model-settings-ui.js"></script>
   <script defer src="exchange-ui.js"></script>
+  <script defer src="spot-study-ui.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body>
@@ -223,6 +224,31 @@
         <div><small>Zrealizowany wynik netto</small><strong id="auto-realized">—</strong></div>
         <div><small>Naliczone prowizje</small><strong id="auto-fees">—</strong></div>
         <div><small>Bieżące obsunięcie*</small><strong id="auto-drawdown">—</strong></div>
+      </section>
+
+      <section class="panel auto-section" aria-labelledby="spot-study-heading">
+        <div class="panel-head">
+          <h3 id="spot-study-heading">Porównanie Spot Paper</h3>
+          <div class="actions">
+            <button type="button" class="primary" id="spot-study-start" disabled>Uruchom porównanie</button>
+            <button type="button" id="spot-study-stop" disabled>Zatrzymaj porównanie</button>
+          </div>
+        </div>
+        <p class="muted hint">Dwie równoległe próby na osobnych portfelach symulacji. Po zamknięciu pozycji przez stop loss wariant czeka 240 minut przed kolejnym wejściem na tę samą parę.</p>
+        <p id="spot-study-status" class="connection-state hint" role="status" data-i18n-skip></p>
+        <p id="spot-study-error" class="action-status error" role="alert" data-i18n-skip hidden></p>
+        <div class="table-wrap">
+          <table aria-labelledby="spot-study-heading">
+            <thead>
+              <tr><th scope="col">Model</th><th scope="col">Wynik netto (USDT)</th><th scope="col">Zamknięte pozycje</th><th scope="col">Maksymalne obsunięcie</th><th scope="col">Świece z blokadą powrotu</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Próba kontrolna</th><td id="spot-study-control-net">—</td><td id="spot-study-control-closed">—</td><td id="spot-study-control-drawdown">—</td><td id="spot-study-control-blocked">—</td></tr>
+              <tr><th scope="row">Wariant 240 min</th><td id="spot-study-cooldown-net">—</td><td id="spot-study-cooldown-closed">—</td><td id="spot-study-cooldown-drawdown">—</td><td id="spot-study-cooldown-blocked">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted hint">Ostatni skan <time id="spot-study-scan" data-i18n-skip>—</time></p>
       </section>
 
       <section id="auto-daily-goal" class="panel auto-section daily-goal-card" aria-labelledby="auto-goal-heading">
