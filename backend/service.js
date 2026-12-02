@@ -440,10 +440,11 @@ class TradingService {
     if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
     const { environment, market } = command;
     const active = this.isModelActive(environment, market);
-    if (command.type === "saveStrategySelection") {
-      return this.strategyMemory.save(environment, market, command.selection, active);
-    }
-    return { ...this.strategyMemory.snapshot(environment, market, active), learningError: this.strategyLearningFailed };
+    const snapshot = command.type === "saveStrategySelection"
+      ? this.strategyMemory.save(environment, market, command.selection, active)
+      : this.strategyMemory.snapshot(environment, market, active);
+    return { ...snapshot, learningError: this.strategyLearningFailed,
+      poloqResearch: this.poloqEngine.summary(market), poloqStorageError: this.poloqEngine.storageFailed };
   }
 
   dispatchModelSettings(command) {
