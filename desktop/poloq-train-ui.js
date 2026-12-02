@@ -27,7 +27,10 @@
         + "/" + number(progress.total) + " · transakcje: " + number(progress.rows) : "");
     id(panel, "status").classList.toggle("negative", Boolean(error || state?.state === "error"));
     const symbol = id(panel, "symbol").value.trim().toUpperCase();
-    const model = state?.models?.find(row => row.market === panel.market && row.symbol === symbol);
+    const saved = (state?.models ?? []).filter(row => row.market === panel.market && row.symbol === symbol)
+      .sort((a, b) => b.days - a.days || b.horizonMinutes - a.horizonMinutes);
+    const model = saved.find(row => row.days === Number(id(panel, "days").value)
+      && row.horizonMinutes === Number(id(panel, "horizon").value));
     id(panel, "summary").textContent = model
       ? "Ostatni zapisany model " + panel.market.toUpperCase() + " " + symbol
         + " · " + model.days + " dni do " + model.endDate + " UTC · ruch po "
@@ -38,7 +41,24 @@
         + " · średni wynik testu: " + number(model.testNetPct)
         + "% po kosztach · zweryfikowane grupy czasu: " + number(model.validatedGroups)
         + ". Pozytywny wynik nie gwarantuje przyszłego zysku."
-      : "Brak zapisanego modelu dla tej pary i rynku. Wybierz datę i uruchom trening.";
+      : "Brak zapisanego modelu dla wybranej pary, okresu i horyzontu. Możesz uruchomić trening.";
+    const modelsTable = id(panel, "models");
+    const modelsSignature = JSON.stringify([symbol, panel.market, saved]);
+    if (modelsSignature !== panel.drawnModels) {
+      panel.drawnModels = modelsSignature;
+      const body = modelsTable.tBodies[0];
+      body.replaceChildren();
+      for (const entry of saved) {
+        const row = body.insertRow();
+        for (const value of [
+          entry.days + " dni", entry.horizonMinutes + " min", entry.endDate,
+          number(entry.trainSamples), number(entry.testSamples),
+          number(entry.testNetPct), number(entry.validatedGroups)
+        ]) row.insertCell().textContent = value;
+        row.cells[5].className = entry.testNetPct < 0 ? "negative" : entry.testNetPct > 0 ? "positive" : "";
+      }
+    }
+    modelsTable.hidden = !saved.length;
     const table = id(panel, "results");
     const view = id(panel, "view").value;
     const selectedDay = id(panel, "weekday").value;
@@ -131,6 +151,8 @@
     id(panel, "stop").addEventListener("click", () => { void action(panel, "cancel"); });
     id(panel, "refresh").addEventListener("click", () => { void poll(true); });
     id(panel, "symbol").addEventListener("change", () => render(panel));
+    id(panel, "days").addEventListener("change", () => render(panel));
+    id(panel, "horizon").addEventListener("change", () => render(panel));
     id(panel, "view").addEventListener("change", () => render(panel));
     id(panel, "weekday").addEventListener("change", () => render(panel));
   }
