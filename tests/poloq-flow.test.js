@@ -152,7 +152,7 @@ test("research learns only from future quotes in stored 15m windows and stays av
     book.observe("spot", "BTCUSDT", flow, 100, 0.2, at);
     book.observe("spot", "BTCUSDT", { ready: false }, 101, 0.2, at + BAR);
   }
-  const checkAt = Date.parse("2027-05-01T14:00:00Z");
+  const checkAt = Date.parse("2027-06-01T14:00:00Z");
   const grade = book.grade("spot", "BTCUSDT", "long", checkAt);
   assert.equal(grade.samples, 30);
   assert.equal(grade.ready, true);
