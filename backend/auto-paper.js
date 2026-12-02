@@ -123,6 +123,7 @@ class AutoPaper {
   stop() {
     const wasRunning = this.running;
     this.running = false;
+    this.poloqFlow?.unwatch?.("spot", "paper-auto/spot");
     this.quotes.cancel();
     this.scanner.cancel();
     this.market = null;
