@@ -558,6 +558,9 @@
          percent(Number.isFinite(item.flow?.imbalance) ? 100 * item.flow.imbalance : null), percent(item.score), percent(item.costPct),
         t(label), t(item.reason || "")]) row.insertCell().textContent = value;
       row.cells[8].className = item.eligible ? "positive" : "muted";
+      window.poloqpFinancial?.tone(row.cells[5], item.flow?.imbalance);
+      window.poloqpFinancial?.tone(row.cells[6], item.score);
+      window.poloqpFinancial?.tone(row.cells[7], item.costPct, "cost");
     }
   }
 
