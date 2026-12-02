@@ -42,7 +42,8 @@ test("Paper trade outcomes persist and report a fee-inclusive net result without
   const { create } = fixture(t);
   const a = create();
   a.save("paper-auto", "spot", ["trend"], false);
-  assert.equal(a.observePaper("paper-auto", "spot", state({ positions: [base] })), true);
+  assert.equal(a.observePaper("paper-auto", "spot", state({ positions: [base] }),
+    { symbol: "ETHUSDT", side: "long", openedAt: FROM, strategy: "trend" }), true);
   assert.equal(a.observePaper("paper-auto", "spot", state({ positions: [base] })), false);
   const trade = { ...base, closedAt: FROM + 3_600_000, pnl: 2.5, fees: 0.27 };
   assert.equal(a.observePaper("paper-auto", "spot", state({ trades: [trade] })), true);
@@ -53,6 +54,9 @@ test("Paper trade outcomes persist and report a fee-inclusive net result without
   assert.equal(snapshot.summary.bySelection[0].netUsdt, 2.5);
   assert.equal(snapshot.summary.bySelection[0].feesUsdt, 0.27);
   assert.deepEqual(snapshot.recent[0].selection, ["trend"]);
+  assert.equal(snapshot.recent[0].strategy, "trend");
+  assert.equal(snapshot.summary.byStrategy[0].strategy, "trend");
+  assert.equal(snapshot.summary.byStrategy[0].netUsdt, 2.5);
   assert.deepEqual(snapshot.summary.byUtcHour.map(x => [x.dayUtc, x.hourUtc, x.netUsdt]), [[0, 14, 2.5]]);
   assert.equal(a.snapshot("demo-trading", "spot", false).recorded, 0);
   a.close();
@@ -63,7 +67,8 @@ test("an already open Paper position keeps the originally selected strategy afte
   const { create } = fixture(t);
   const a = create();
   a.save("paper-auto", "spot", ["trend"], false);
-  a.observePaper("paper-auto", "spot", state({ positions: [base] }));
+  a.observePaper("paper-auto", "spot", state({ positions: [base] }),
+    { symbol: "ETHUSDT", side: "long", openedAt: FROM, strategy: "trend" });
   a.close();
   const b = create();
   b.excludeExisting("paper-auto", "spot", state({ positions: [base] }));
@@ -71,6 +76,7 @@ test("an already open Paper position keeps the originally selected strategy afte
   b.observePaper("paper-auto", "spot", state({ trades: [{ ...base, closedAt: FROM + 900_000,
     pnl: -1.5, fees: 0.12 }] }));
   assert.deepEqual(b.snapshot("paper-auto", "spot", false).recent[0].selection, ["trend"]);
+  assert.equal(b.snapshot("paper-auto", "spot", false).recent[0].strategy, "trend");
 });
 
 test("pre-existing historical trades are not re-labeled as newly learned strategy evidence", t => {
