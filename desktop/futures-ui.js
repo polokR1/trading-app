@@ -107,7 +107,7 @@
     write("futures-market-analyzed", format(market?.analyzed));
     rows("futures-positions", last?.positions, p => [symbol(p.symbol), side(p.side), format(p.qty), format(p.entry),
       format(p.mark), format(p.stop), format(p.take), format(p.liquidationPrice), format(p.net), format(p.funding), date(p.openedAt)], 3);
-    rows("futures-candidates", last?.candidates, p => [symbol(p.symbol), side(p.side), percent(p.netPct), percent(p.costPct),
+    rows("futures-candidates", last?.candidates, p => [symbol(p.symbol), side(p.side), p.strategy || "—", percent(p.netPct), percent(p.costPct),
       format(p.validationTrades), percent(p.validationNetPct), reasons.has(p.reason) ? t(p.reason) : unavailable()], 48);
     rows("futures-trades", last?.trades, p => [symbol(p.symbol), side(p.side), format(p.entry), format(p.exit),
       format(p.grossPnl), format(p.fees), format(p.funding),
