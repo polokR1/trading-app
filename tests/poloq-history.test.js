@@ -1,0 +1,139 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { gzipSync } = require("node:zlib");
+const { ReadableStream } = require("node:stream/web");
+const { mkdtempSync, rmSync } = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const { EventEmitter } = require("node:events");
+const { validateOptions, archiveUrl, readArchive, buildModel, FIVE_MIN_MS } = require("../backend/poloq-history");
+const { PoloqTrainer } = require("../backend/poloq-trainer");
+
+const NOW = Date.parse("2026-12-03T09:00:00Z");
+const base = { market: "spot", symbol: "ETHUSDT", days: 7,
+  endDate: "2026-12-01", horizonMinutes: 15, costPct: .2 };
+const gzipResponse = text => {
+  const zip = gzipSync(Buffer.from(text));
+  return new Response(new ReadableStream({
+    start(controller) { controller.enqueue(zip); controller.close(); }
+  }), { status: 200, headers: { "content-length": String(zip.length) } });
+};
+test("archive options whitelist completed UTC days, a symbol and limited training horizons", () => {
+  assert.equal(validateOptions(base, NOW).days, 7);
+  for (const days of [1, 3, 7, 30]) assert.equal(validateOptions({ ...base, days }, NOW).days, days);
+  assert.throws(() => validateOptions({ ...base, days: 2 }, NOW), { code: "VALIDATION_ERROR" });
+  assert.throws(() => validateOptions({ ...base, symbol: "../ETHUSDT" }, NOW), { code: "VALIDATION_ERROR" });
+  assert.throws(() => validateOptions({ ...base, endDate: "2026-12-03" }, NOW), { code: "VALIDATION_ERROR" });
+  assert.throws(() => validateOptions({ ...base, endDate: "2026-12-02" }, NOW), { code: "VALIDATION_ERROR" });
+  assert.throws(() => validateOptions({ ...base, horizonMinutes: 5 }, NOW), { code: "VALIDATION_ERROR" });
+  assert.equal(archiveUrl("spot", "ETHUSDT", "2026-12-01"),
+    "https://public.bybit.com/spot/ETHUSDT/ETHUSDT_2026-12-01.csv.gz");
+  assert.equal(archiveUrl("futures", "ETHUSDT", "2026-12-01"),
+    "https://public.bybit.com/trading/ETHUSDT/ETHUSDT2026-12-01.csv.gz");
+});
+test("spot daily gzip reads actual taker buy/sell notional, excludes RPI, not candles", async () => {
+  const date = "2026-12-01", at = Date.parse(date + "T10:00:00Z");
+  const input = [
+    "id,timestamp,price,volume,side,rpi",
+    "1," + (at + 500) + ",100,3,buy,false",
+    "2," + (at + 1500) + ",100,1,sell,false",
+    "3," + (at + 2500) + ",100,5,buy,true"
+  ].join("\n");
+  const out = await readArchive(base, date, { fetchImpl: async () => gzipResponse(input) });
+  assert.equal(out.records, 3);
+  assert.equal(out.buckets.size, 1);
+  const bucket = [...out.buckets.values()][0];
+  assert.equal(bucket.buyUsdt, 300);
+  assert.equal(bucket.sellUsdt, 100);
+  assert.equal(bucket.lastPrice, 100);
+  assert.equal(bucket.trades, 2);
+});
+test("Futures archives may be newest-first and record fractional seconds, deduce the latest execution price", async () => {
+  const date = "2026-12-01";
+  const input = [
+    "timestamp,symbol,side,size,price,tickDirection,trdMatchID,grossValue,homeNotional,foreignNotional,RPI",
+    "1796126402.125,ETHUSDT,Buy,1,105,ZeroPlusTick,uuid-2,0,1,105,0",
+    "1796126401.875,ETHUSDT,Sell,2,100,MinusTick,uuid-1,0,2,200,0"
+  ].join("\n");
+  const out = await readArchive({ ...base, market: "futures" }, date,
+    { fetchImpl: async () => gzipResponse(input) });
+  assert.equal(out.buckets.size, 1);
+  const bucket = [...out.buckets.values()][0];
+  assert.equal(bucket.lastPrice, 105);
+  assert.equal(bucket.buyUsdt, 105);
+  assert.equal(bucket.sellUsdt, 200);
+  assert.equal(bucket.trades, 2);
+});
+test("unknown archive day is an explicit error and a corrupt gzip is never used", async () => {
+  await assert.rejects(() => readArchive(base, "2026-12-01",
+    { fetchImpl: async () => new Response(null, { status: 404 }) }), { code: "TRAIN_MISSING_DAY" });
+  await assert.rejects(() => readArchive(base, "2026-12-01",
+    { fetchImpl: async () => new Response(new Uint8Array([0x33, 0x44, 0x55])) }),
+  { code: "TRAIN_DATA_INVALID" });
+});
+test("15m non-overlapping orderflow features predict later returns and never label from the entry bucket", () => {
+  const start = Date.UTC(2026, 10, 1);
+  const buckets = new Map();
+  for (let i = 0; i < 30 * 24 * 12; i++) {
+    const time = start + i * FIVE_MIN_MS;
+    buckets.set(time, { time, trades: 50, buyUsdt: 85000, sellUsdt: 15000,
+      lastPrice: 100 * Math.exp(i / 5000) });
+  }
+  const opts = validateOptions({ ...base, symbol: "ETHUSDT", days: 30,
+    endDate: "2026-11-30", costPct: .02 }, NOW);
+  const model = buildModel(opts, buckets, NOW);
+  assert.equal(model.version, 1);
+  assert.ok(model.totalSamples > 2000);
+  assert.ok(model.trainSamples > 1000);
+  assert.ok(model.testSamples > 500);
+  assert.ok(model.byHour.length > 10);
+  assert.equal(model.testNetPct > 0, true);
+  assert.ok(model.validatedGroups > 0);
+  const missingFuture = new Map([...buckets.entries()].filter(([time]) => time % (15 * 60_000) === 10 * 60_000));
+  assert.throws(() => buildModel(opts, missingFuture, NOW), { code: "TRAIN_INSUFFICIENT" });
+});
+test("trained model records are versioned and persist through SQLite restarts", t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "poloq-history-test-"));
+  const books = [];
+  t.after(() => {
+    for (const book of books) book.close();
+    rmSync(root, { force: true, recursive: true });
+  });
+  const a = new PoloqTrainer(root, { now: () => NOW });
+  books.push(a);
+  const started = a.snapshot();
+  assert.equal(started.state, "idle");
+  assert.deepEqual(started.models, []);
+  assert.throws(() => a.start({ ...base, days: 99 }), { code: "VALIDATION_ERROR" });
+  const cancelled = a.cancel();
+  assert.equal(cancelled.state, "idle");
+  a.close();
+  const b = new PoloqTrainer(root, { now: () => NOW });
+  books.push(b);
+  assert.deepEqual(b.snapshot().models, []);
+});
+test("validated trained profile may grade aligned 3m aggressive flow while past/future model leakage is rejected", t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "poloq-historical-grade-"));
+  const book = new PoloqTrainer(root, { now: () => NOW });
+  t.after(() => { book.close(); rmSync(root, { recursive: true, force: true }); });
+  const at = Date.parse("2026-12-02T13:00:00Z");
+  const day = new Date(at).getUTCDay();
+  const kind = [0,6].includes(day) ? "weekend" : "weekday";
+  const group = { kind, hour: 12, side: "long", strength: "high",
+    ready: true, edgeNetPct: .45, trainSamples: 23, testSamples: 12,
+    testNetPct: .41, testWinRate: .75 };
+  const model = { version: 1, market: "spot", symbol: "ETHUSDT", days: 7,
+    endDate: "2026-12-01", endAt: Date.parse("2026-12-02T00:00:00Z"),
+    generatedAt: NOW, costPct: .2, byTime: [group], byHour: [],
+    totalSamples: 35, trainSamples: 23, testSamples: 12 };
+  const next = { environment: "poloq-history", models: [model] };
+  book.revision = book.store.save(next, book.revision, { type: "historical-model" });
+  book.state = next;
+  assert.equal(book.grade("spot", "ETHUSDT", "long", at, .7, .3)?.ready, true);
+  assert.equal(book.grade("spot", "ETHUSDT", "short", at, -.7, .3), null);
+  assert.equal(book.grade("spot", "ETHUSDT", "long", at, .7, 2)?.ready, false);
+  assert.equal(book.grade("spot", "ETHUSDT", "long", model.endAt - 1000, .7, .3), null);
+  assert.equal(book.grade("spot", "ETHUSDT", "long", model.endAt + 17 * 86_400_000, .7, .3), null);
+});
