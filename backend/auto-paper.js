@@ -318,15 +318,20 @@ class AutoPaper {
     const closed = closePositions(next, market.tickers, market.time,
       dailyPaused && view.equity !== null ? EXIT_REASONS.dailyGoal : null);
     const analysis = this.freshAnalysis(market);
-    let opened = false;
+    let opened = false, entrySignal = null;
     if (!closed && !next.halt && !dailyPaused && analysis && (next.lastEntryBar === null || next.lastEntryBar < analysis.bar)) {
       const candidate = rankCandidates(analysis, market, this.now())
         .find(item => item.eligible && !next.positions.some(position => position.symbol === item.symbol));
-      if (candidate) opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time,
-        this.scanSettings?.()?.paperSpotHoldMinutes);
+      if (candidate) {
+        opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time,
+          this.scanSettings?.()?.paperSpotHoldMinutes);
+        if (opened) entrySignal = { symbol: candidate.symbol, side: "long",
+          openedAt: market.time, strategy: candidate.strategy ?? "model" };
+      }
     }
     if (changed || closed || opened) this.commit(next, next.halt ? "risk-limit" : dailyPaused ? "daily-goal"
       : closed ? "sell" : opened ? "buy" : "valuation-peak");
+    if (opened) this.lastEntryStrategy = entrySignal;
     if (this.state.halt === "drawdown" && this.state.positions.length === 0) this.stop();
   }
 
