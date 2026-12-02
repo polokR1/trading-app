@@ -7,9 +7,10 @@ const SOURCES = {
 const QUOTE_MAX_AGE_MS = 15_000;
 
 class ExchangeScanner {
-  constructor({ market, bybit, now = Date.now, scanSettings, strategySelection, poloqFlow }) {
+  constructor({ environment, market, bybit, now = Date.now, scanSettings, strategySelection, poloqFlow }) {
     if (!Object.hasOwn(SOURCES, market)) throw new RangeError("Nieprawidłowy rynek do skanowania.");
     this.source = SOURCES[market];
+    this.environment = environment;
     this.bybit = bybit;
     this.now = now;
     this.scanSettings = scanSettings;
@@ -74,7 +75,15 @@ class ExchangeScanner {
         || analysis.bar < latestClosedBar(at)) return empty("Oczekiwanie na aktualną analizę sygnałów rynkowych.");
       if (!recent(analysis.newsTime, at, FEED_MAX_AGE_MS)) return empty("Brak aktualnego odczytu komunikatów Bybit.");
 
-      const ranked = model.rankCandidates(analysis, market, at);
+      // Poloq strategy is research/Demo-only until the exchange holds
+      // independent protective orders; never let a statistical experiment
+      // initiate a new real-money entry on the current Live implementation.
+      const rawRanked = model.rankCandidates(analysis, market, at);
+      const ranked = this.environment === "live-trading" ? rawRanked.map(candidate =>
+        candidate.strategy === "poloq" && candidate.eligible
+          ? { ...candidate, eligible: false,
+            reason: "Poloq strategy: Live tylko do podglądu; testuj w Paper i Demo przed udostępnieniem zleceń." }
+          : candidate) : rawRanked;
       // These are the pairs actually examined in this scan, not the entire exchange catalog.
       // The UI only receives bounded public assessment fields (no raw feed references).
       const reviewed = ranked.slice(0, 48).map(candidate => ({
