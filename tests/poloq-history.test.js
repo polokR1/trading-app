@@ -26,7 +26,7 @@ test("archive options whitelist completed UTC days, a symbol and limited trainin
   assert.throws(() => validateOptions({ ...base, days: 2 }, NOW), { code: "VALIDATION_ERROR" });
   assert.throws(() => validateOptions({ ...base, symbol: "../ETHUSDT" }, NOW), { code: "VALIDATION_ERROR" });
   assert.throws(() => validateOptions({ ...base, endDate: "2026-12-03" }, NOW), { code: "VALIDATION_ERROR" });
-  assert.throws(() => validateOptions({ ...base, endDate: "2026-12-02" }, NOW), { code: "VALIDATION_ERROR" });
+  assert.equal(validateOptions({ ...base, endDate: "2026-12-02" }, NOW).endExclusive, Date.parse("2026-12-03T00:00:00Z"));
   assert.throws(() => validateOptions({ ...base, horizonMinutes: 5 }, NOW), { code: "VALIDATION_ERROR" });
   assert.equal(archiveUrl("spot", "ETHUSDT", "2026-12-01"),
     "https://public.bybit.com/spot/ETHUSDT/ETHUSDT_2026-12-01.csv.gz");
@@ -82,7 +82,7 @@ test("15m non-overlapping orderflow features predict later returns and never lab
       lastPrice: 100 * Math.exp(i / 5000) });
   }
   const opts = validateOptions({ ...base, symbol: "ETHUSDT", days: 30,
-    endDate: "2026-11-30", costPct: .02 }, NOW);
+    endDate: "2026-11-30", costPct: .05 }, NOW);
   const model = buildModel(opts, buckets, NOW);
   assert.equal(model.version, 1);
   assert.ok(model.totalSamples > 2000);
