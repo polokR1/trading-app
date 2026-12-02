@@ -18,8 +18,8 @@ const errorCode = (error, fallback) => FIXED_CODES.has(error?.code) ? error.code
 const commandError = message => Object.assign(new Error(message), { code: "VALIDATION_ERROR" });
 
 class FuturesPaper {
-  constructor(root, { bybit, now, monotonicNow, scanSettings, analyze, log = () => {} }) {
-    Object.assign(this, { bybit, now, monotonicNow, scanSettings, analyze, log });
+  constructor(root, { bybit, now, monotonicNow, scanSettings, analyze, strategySelection, log = () => {} }) {
+    Object.assign(this, { bybit, now, monotonicNow, scanSettings, analyze, strategySelection, log });
     this.quotes = new RequestSlot();
     this.scanner = new RequestSlot();
     this.fundingReader = new RequestSlot();
@@ -305,7 +305,8 @@ class FuturesPaper {
       });
     }
     if (!this.state.halt) this.startRequest(this.scanner, SCAN_INTERVAL_MS,
-      signal => scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.(), this.visitedSymbols));
+      signal => scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.(), this.visitedSymbols,
+         this.strategySelection?.()));
   }
 }
 
