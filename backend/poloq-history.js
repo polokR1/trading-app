@@ -202,15 +202,16 @@ function tableFor(train, test, grouping) {
     || a.side.localeCompare(b.side) || a.strength.localeCompare(b.strength));
 }
 
-// A 15-minute sampling stride avoids overlapping 15min labels; horizons up to
-// 60 minutes use a chronological embargo at the train/validation boundary.
+// A sampling stride equal to the chosen 15/30/60-minute outcome horizon
+// avoids overlapping position windows. A chronological embargo also separates
+// the train and validation regimes.
 function buildModel(options, allBuckets, generatedAt = Date.now()) {
   const hours = options.horizonMinutes / 5;
   const buckets = new Map([...allBuckets].sort(([a], [b]) => a - b));
   const keys = [...buckets.keys()];
   const samples = [];
   for (const time of keys) {
-    if (Math.floor(time / FIVE_MIN_MS) % 3 !== 2) continue;
+    if (Math.floor(time / FIVE_MIN_MS) % hours !== hours - 1) continue;
     const current = buckets.get(time), future = buckets.get(time + hours * FIVE_MIN_MS);
     if (!future || current.trades < 36 || current.buyUsdt + current.sellUsdt < 10_000
         || !current.lastPrice || !future.lastPrice) continue;
