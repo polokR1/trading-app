@@ -118,7 +118,7 @@ class FuturesPaper {
   snapshot() {
     const market = this.freshMarket(), view = figures(this.state, market?.tickers, market?.time ?? this.now());
     const current = this.freshAnalysis(market), analysis = this.analysis;
-    const candidates = analysis ? rankCandidates(analysis, current ? market : null, this.now()) : [];
+    const candidates = analysis ? rankCandidates(analysis, current ? market : null, this.now(), undefined, this.poloqFlow) : [];
     let status = "stopped", message = "Futures Paper wstrzymany. Pozycje i rozliczenia pozostają zapisane.";
     if (this.state.halt) {
       status = "halted";
@@ -178,7 +178,7 @@ class FuturesPaper {
     this.visitedSymbols = nextVisitedSymbols;
     this.analysis = { ...analysis, expires: this.monotonicNow() + FEED_MAX_AGE_MS };
     this.scanProblem = null;
-    const candidates = rankCandidates(this.analysis, this.freshMarket(), this.now());
+    const candidates = rankCandidates(this.analysis, this.freshMarket(), this.now(), undefined, this.poloqFlow);
     const qualified = candidates.filter(candidate => candidate.eligible).length;
     this.emit("scan-complete", { total: this.analysis.total, filtered: this.analysis.eligible,
       scanned: this.analysis.scanned, analyzed: this.analysis.analyzed,
@@ -245,7 +245,7 @@ class FuturesPaper {
     const analysis = this.freshAnalysis(market);
     let opened = false, entrySignal = null;
     if (!closed && !next.halt && view.fundingComplete && analysis && (next.lastEntryBar === null || next.lastEntryBar < analysis.bar)) {
-      const candidate = rankCandidates(analysis, market, this.now()).find(item => item.eligible
+      const candidate = rankCandidates(analysis, market, this.now(), undefined, this.poloqFlow).find(item => item.eligible
         && !next.positions.some(p => p.symbol === item.symbol));
       if (candidate) {
         const raw = analysis.candidates.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
