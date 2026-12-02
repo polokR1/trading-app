@@ -1,0 +1,262 @@
+"use strict";
+
+const { Readable, Transform, PassThrough } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
+const { createGunzip } = require("node:zlib");
+const readline = require("node:readline");
+
+const DAY_MS = 86_400_000;
+const FIVE_MIN_MS = 300_000;
+const SUPPORTED_DAYS = Object.freeze([1, 3, 7, 30]);
+const SUPPORTED_HORIZONS = Object.freeze([15, 30, 60]);
+const MAX_ARCHIVE_COMPRESSED = 512 * 1024 * 1024;
+const MAX_ARCHIVE_EXPANDED = 3 * 1024 * 1024 * 1024;
+const MAX_ROWS_PER_DAY = 12_000_000;
+const MAX_SAMPLES = 3000;
+const SYMBOL = /^[A-Z0-9]{2,30}USDT$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const plain = x => Boolean(x) && typeof x === "object" && !Array.isArray(x);
+const finite = n => typeof n === "number" && Number.isFinite(n);
+const fail = (code, message) => Object.assign(new Error(message), { code });
+const safeNumber = str => typeof str === "string" && str.length <= 40
+  && /^(?:0|[1-9]\d*)(?:\.\d{1,15})?(?:[eE][+-]?\d{1,3})?$/.test(str)
+  && finite(Number(str)) ? Number(str) : null;
+
+function validateOptions(input, now = Date.now()) {
+  if (!plain(input) || Reflect.ownKeys(input).length !== 6
+      || !["market", "symbol", "days", "endDate", "horizonMinutes", "costPct"]
+        .every(k => Object.hasOwn(input, k))
+      || !["spot", "futures"].includes(input.market)
+      || typeof input.symbol !== "string" || !SYMBOL.test(input.symbol)
+      || !SUPPORTED_DAYS.includes(input.days) || !SUPPORTED_HORIZONS.includes(input.horizonMinutes)
+      || !finite(input.costPct) || input.costPct < .05 || input.costPct > 3
+      || typeof input.endDate !== "string" || !DATE.test(input.endDate)) {
+    throw fail("VALIDATION_ERROR", "Sprawdź parę, datę zakończenia, okres, horyzont i koszt transakcji.");
+  }
+  const timestamp = Date.parse(input.endDate + "T00:00:00Z");
+  if (!Number.isSafeInteger(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== input.endDate
+      || timestamp < Date.UTC(2022, 0, 1)
+      || timestamp + DAY_MS > Math.floor(now / DAY_MS) * DAY_MS
+      || timestamp < now - 370 * DAY_MS) {
+    throw fail("VALIDATION_ERROR", "Wybierz ostatni zakończony dzień UTC w ciągu minionego roku.");
+  }
+  const start = timestamp - (input.days - 1) * DAY_MS;
+  if (start < Date.UTC(2022, 0, 1)) throw fail("VALIDATION_ERROR", "Za mało danych dla wybranego okresu.");
+  return Object.freeze({ ...input, costPct: Number(input.costPct), start, endExclusive: timestamp + DAY_MS });
+}
+
+function archiveUrl(market, symbol, date) {
+  if (!["spot", "futures"].includes(market) || !SYMBOL.test(symbol) || !DATE.test(date)) {
+    throw fail("VALIDATION_ERROR", "Nieprawidłowy symbol archiwalny.");
+  }
+  const file = market === "spot" ? symbol + "_" + date + ".csv.gz" : symbol + date + ".csv.gz";
+  const category = market === "spot" ? "spot" : "trading";
+  return "https://public.bybit.com/" + category + "/" + symbol + "/" + file;
+}
+
+function schema(header, market) {
+  const names = header.toLowerCase().split(",").map(x => x.trim());
+  if (names.length > 20 || names.length < 5 || new Set(names).size !== names.length) {
+    throw fail("TRAIN_DATA_INVALID", "Archiwum ma nieobsługiwane kolumny.");
+  }
+  const required = market === "spot" ? ["timestamp", "price", "volume", "side", "id"]
+    : ["timestamp", "price", "size", "side", "symbol", "trdmatchid"];
+  if (required.some(x => !names.includes(x))) {
+    throw fail("TRAIN_DATA_INVALID", "Archiwum nie zawiera wymaganych danych o wykonanych transakcjach.");
+  }
+  return Object.fromEntries([...required, "rpi"].map(x => [x, names.indexOf(x)]));
+}
+
+function parseRow(line, columns, market, symbol, start, end) {
+  if (line.length > 4096) throw fail("TRAIN_DATA_INVALID", "Archiwum zawiera zbyt długi rekord.");
+  const parts = line.split(",");
+  const at = market === "spot" ? safeNumber(parts[columns.timestamp])
+    : safeNumber(parts[columns.timestamp]) * 1000;
+  const time = Math.round(at);
+  if (!Number.isSafeInteger(time) || time < start - 1000 || time >= end + 1000) {
+    throw fail("TRAIN_DATA_INVALID", "Archiwum zawiera czas spoza daty lub nieprawidłowy znacznik.");
+  }
+  if (columns.rpi >= 0 && ["1", "true"].includes((parts[columns.rpi] ?? "").toLowerCase())) return null;
+  if (market === "futures" && parts[columns.symbol] !== symbol) {
+    throw fail("TRAIN_DATA_INVALID", "Archiwum zawiera inny symbol.");
+  }
+  const side = parts[columns.side]?.trim().toLowerCase();
+  const price = safeNumber(parts[columns.price]);
+  const volume = safeNumber(parts[market === "spot" ? columns.volume : columns.size]);
+  if (!["buy", "sell"].includes(side) || !price || !volume
+      || price * volume > 1e14 || price * volume < 1e-10) {
+    throw fail("TRAIN_DATA_INVALID", "Archiwum zawiera nieprawidłową transakcję.");
+  }
+  return { time, side, price, notional: price * volume };
+}
+
+function addRow(buckets, row) {
+  const stamp = Math.floor(row.time / FIVE_MIN_MS) * FIVE_MIN_MS;
+  let bucket = buckets.get(stamp);
+  if (!bucket) {
+    bucket = { time: stamp, trades: 0, buyUsdt: 0, sellUsdt: 0, lastAt: -1, lastPrice: null };
+    buckets.set(stamp, bucket);
+  }
+  bucket.trades++;
+  if (row.side === "buy") bucket.buyUsdt += row.notional;
+  else bucket.sellUsdt += row.notional;
+  // Some archived Bybit Futures files are ordered newest first.
+  if (row.time >= bucket.lastAt) {
+    bucket.lastAt = row.time;
+    bucket.lastPrice = row.price;
+  }
+}
+
+function limiter(max) {
+  let total = 0;
+  return new Transform({
+    transform(chunk, _encoding, callback) {
+      total += chunk.byteLength;
+      if (total > max) callback(fail("TRAIN_LIMIT", "Plik jest zbyt duży do bezpiecznego lokalnego przetwarzania."));
+      else callback(null, chunk);
+    }
+  });
+}
+
+async function readArchive(options, date, { fetchImpl = globalThis.fetch, signal } = {}) {
+  const url = archiveUrl(options.market, options.symbol, date);
+  let response;
+  try { response = await fetchImpl(url, { signal, redirect: "error", cache: "no-store" }); }
+  catch {
+    if (signal?.aborted) throw fail("TRAIN_CANCELLED", "Przerwano pobieranie.");
+    throw fail("TRAIN_NETWORK", "Nie można pobrać publicznego archiwum Bybit.");
+  }
+  if (response.status === 404) throw fail("TRAIN_MISSING_DAY", "Brak kompletnego archiwum Bybit dla dnia " + date + ".");
+  if (!response.ok || !response.body) throw fail("TRAIN_NETWORK", "Bybit nie udostępnia archiwum dla dnia " + date + ".");
+  if (Number(response.headers.get("content-length")) > MAX_ARCHIVE_COMPRESSED) {
+    try { await response.body.cancel(); } catch { /* no retry */ }
+    throw fail("TRAIN_LIMIT", "Archiwum dnia " + date + " przekracza limit 512 MB; wybierz mniej aktywną parę.");
+  }
+
+  const buckets = new Map(), start = Date.parse(date + "T00:00:00Z"), end = start + DAY_MS;
+  const source = Readable.fromWeb(response.body);
+  const decoded = new PassThrough({ highWaterMark: 64 * 1024 });
+  const task = pipeline(source, limiter(MAX_ARCHIVE_COMPRESSED), createGunzip(),
+    limiter(MAX_ARCHIVE_EXPANDED), decoded, { signal });
+  const lines = readline.createInterface({ input: decoded, crlfDelay: Infinity });
+  let columns = null, count = 0;
+  try {
+    for await (const line of lines) {
+      if (!columns) { columns = schema(line.replace(/^\uFEFF/, ""), options.market); continue; }
+      if (!line) continue;
+      if (++count > MAX_ROWS_PER_DAY) throw fail("TRAIN_LIMIT", "Dzienny limit liczby transakcji został przekroczony.");
+      const row = parseRow(line, columns, options.market, options.symbol, start, end);
+      if (row) addRow(buckets, row);
+    }
+    await task;
+  } catch (error) {
+    decoded.destroy(error);
+    await task.catch(() => {});
+    if (signal?.aborted) throw fail("TRAIN_CANCELLED", "Przerwano pobieranie.");
+    if (error.code === "TRAIN_DATA_INVALID" || error.code === "TRAIN_LIMIT") throw error;
+    throw fail("TRAIN_DATA_INVALID", "Uszkodzone lub niekompletne archiwum dzienne: " + date + ".");
+  } finally { lines.close(); }
+  if (!columns || !count || !buckets.size) throw fail("TRAIN_DATA_INVALID", "Puste archiwum dnia " + date + ".");
+  return { buckets, records: count };
+}
+
+function mean(rows) {
+  return rows.length ? rows.reduce((sum, row) => sum + row.netPct, 0) / rows.length : null;
+}
+function featureGroup(sample, hourly = false) {
+  const date = new Date(sample.time);
+  const weekday = date.getUTCDay();
+  const weekend = weekday === 0 || weekday === 6 ? "weekend" : "weekday";
+  const hour = date.getUTCHours();
+  const time = hourly ? hour : Math.floor(hour / 6) * 6;
+  return [weekend, time, sample.side, sample.strength].join("/");
+}
+function tableFor(train, test, hourly) {
+  const groups = new Map();
+  for (const [source, list] of [["train", train], ["test", test]]) {
+    for (const sample of list) {
+      const key = featureGroup(sample, hourly);
+      const item = groups.get(key) ?? { key, kind: key.split("/")[0],
+        hour: Number(key.split("/")[1]), side: sample.side, strength: sample.strength,
+        training: [], validation: [] };
+      item[source === "train" ? "training" : "validation"].push(sample);
+      groups.set(key, item);
+    }
+  }
+  return [...groups.values()].map(({ training, validation, ...item }) => {
+    const trainNetPct = mean(training), testNetPct = mean(validation);
+    const wins = validation.filter(row => row.netPct > 0).length;
+    const valid = training.length >= (hourly ? 6 : 12)
+      && validation.length >= (hourly ? 4 : 8) && trainNetPct > 0 && testNetPct > 0
+      && wins / validation.length > .55;
+    return { ...item, trainSamples: training.length, testSamples: validation.length,
+      trainNetPct, testNetPct, testWins: wins, testWinRate: validation.length ? wins / validation.length : null,
+      ready: valid, edgeNetPct: valid ? Math.min(trainNetPct, testNetPct, 2) : null };
+  }).sort((a, b) => a.kind.localeCompare(b.kind) || a.hour - b.hour
+    || a.side.localeCompare(b.side) || a.strength.localeCompare(b.strength));
+}
+
+// A 15-minute sampling stride avoids overlapping 15min labels; horizons up to
+// 60 minutes use a chronological embargo at the train/validation boundary.
+function buildModel(options, allBuckets, generatedAt = Date.now()) {
+  const hours = options.horizonMinutes / 5;
+  const buckets = new Map([...allBuckets].sort(([a], [b]) => a - b));
+  const keys = [...buckets.keys()];
+  const samples = [];
+  for (const time of keys) {
+    if (Math.floor(time / FIVE_MIN_MS) % 3 !== 2) continue;
+    const current = buckets.get(time), future = buckets.get(time + hours * FIVE_MIN_MS);
+    if (!future || current.trades < 36 || current.buyUsdt + current.sellUsdt < 10_000
+        || !current.lastPrice || !future.lastPrice) continue;
+    const imbalance = (current.buyUsdt - current.sellUsdt) / (current.buyUsdt + current.sellUsdt);
+    if (Math.abs(imbalance) < .3) continue;
+    const side = imbalance > 0 ? "long" : "short";
+    const movementPct = 100 * (future.lastPrice / current.lastPrice - 1);
+    const netPct = (side === "long" ? movementPct : -movementPct) - options.costPct;
+    samples.push({ time, side, strength: Math.abs(imbalance) >= .6 ? "high" : "medium", netPct, movementPct });
+    if (samples.length > MAX_SAMPLES) throw fail("TRAIN_LIMIT", "Zbyt dużo obserwacji w modelu.");
+  }
+  if (samples.length < 18) throw fail("TRAIN_INSUFFICIENT",
+    "Za mało niezależnych sygnałów historycznych po uwzględnieniu filtrów.");
+  const split = Math.floor(samples.length * .7);
+  const test = samples.slice(split);
+  const train = samples.slice(0, split)
+    .filter(row => row.time + options.horizonMinutes * 60_000 < test[0].time);
+  const byTime = tableFor(train, test, false);
+  const byHour = tableFor(train, test, true);
+  const validGroups = byTime.filter(group => group.ready).length;
+  return {
+    version: 1, market: options.market, symbol: options.symbol, days: options.days,
+    endDate: options.endDate, horizonMinutes: options.horizonMinutes, costPct: options.costPct,
+    generatedAt, startAt: options.start, endAt: options.endExclusive,
+    totalSamples: samples.length, trainSamples: train.length, testSamples: test.length,
+    trainNetPct: mean(train), testNetPct: mean(test),
+    testWinRate: test.filter(x => x.netPct > 0).length / test.length,
+    validatedGroups: validGroups, byTime, byHour,
+    note: "Model obserwacyjny na podstawie agresywnych transakcji. Podział chronologiczny z embargo nie eliminuje ryzyka przeuczenia."
+  };
+}
+
+async function downloadAndTrain(input, { fetchImpl = globalThis.fetch, signal, progress = () => {}, now = Date.now() } = {}) {
+  const options = validateOptions(input, now);
+  const all = new Map();
+  let totalRows = 0;
+  for (let i = 0; i < options.days; i++) {
+    if (signal?.aborted) throw fail("TRAIN_CANCELLED", "Trening przerwany.");
+    const date = new Date(options.start + i * DAY_MS).toISOString().slice(0, 10);
+    progress({ finished: i, total: options.days, date, rows: totalRows });
+    const batch = await readArchive(options, date, { fetchImpl, signal });
+    for (const [key, value] of batch.buckets) {
+      if (all.has(key)) throw fail("TRAIN_DATA_INVALID", "Powtarzające się przedziały czasowe archiwum.");
+      all.set(key, value);
+    }
+    totalRows += batch.records;
+    progress({ finished: i + 1, total: options.days, date, rows: totalRows });
+  }
+  const model = buildModel(options, all, now);
+  model.historicalTrades = totalRows;
+  return model;
+}
+
+module.exports = { validateOptions, archiveUrl, parseRow, schema, addRow, readArchive, buildModel,
+  downloadAndTrain, SUPPORTED_DAYS, SUPPORTED_HORIZONS, FIVE_MIN_MS, DAY_MS };
