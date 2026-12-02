@@ -16,8 +16,8 @@ const MIN_WINDOW_DAYS = 7;
 
 const TECHNICAL = [
   { id: "baseline", label: "Model bazowy" },
-  { id: "trend", label: "Model z filtrem trendu BTC i ETH", filter: "trend" },
-  { id: "breakout", label: "Model z filtrem wybicia z 20 świec", filter: "breakout" }
+  { id: "trend", label: "Podążanie za trendem", entryRule: "trend", filter: "trend" },
+  { id: "breakout", label: "Wybicie z 20 świec", entryRule: "breakout" }
 ];
 const STRATEGIES = [
   ...TECHNICAL,
@@ -134,8 +134,8 @@ async function main([start, split, validate, end, newsFile, output, ...extra]) {
   const data = await downloadDataset({ request: createRequester({ mirror }), directory: path.join(directory, "data"),
     symbols: SYMBOLS, from: dates[0], to: dates[3],
     onProgress: (market, symbol, series) => console.log(market, symbol, series.candles.length, "świec") });
-  const variants = STRATEGIES.flatMap(({ id, filter, newsPause }) =>
-    SPREADS.map(spreadBps => ({ name: key({ id }, spreadBps), filter, newsPause, spreadBps })));
+  const variants = STRATEGIES.flatMap(({ id, filter, entryRule, newsPause }) =>
+    SPREADS.map(spreadBps => ({ name: key({ id }, spreadBps), filter, entryRule, newsPause, spreadBps })));
   const report = {
     symbols: SYMBOLS, risk: RISK, maxHoldMinutes: MAX_HOLD_MINUTES, settings: SCAN_DEFAULTS,
     marketSource: mirror ? "https://api.bytick.com" : "https://api.bybit.com",

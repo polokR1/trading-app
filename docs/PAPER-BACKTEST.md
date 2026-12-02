@@ -49,7 +49,7 @@ node scripts/paper-news-archive.js 2026-10-01 2026-11-26 wiadomosci.json
 node scripts/paper-strategy-selection.js 2026-10-01 2026-10-19 2026-11-07 2026-11-26 wiadomosci.json .runtime/paper-strategies
 ```
 
-Wybierz cztery daty UTC z co najmniej siedmioma dniami na każdy okres. Opcja `--mirror` pobiera publiczne dane rynku z drugiego oficjalnego adresu Bybit Global. Skrypt testuje model bazowy, filtr trendu BTC i ETH oraz filtr wybicia ostatniej zamkniętej świecy ponad maksimum lub pod minimum wcześniejszych 20 świec. Każdy wariant ma wersję z pauzą na wiadomości. W czasie pauzy symulacja obsługuje wyjścia z istniejących pozycji.
+Wybierz cztery daty UTC z co najmniej siedmioma dniami na każdy okres. Opcja `--mirror` pobiera publiczne dane rynku z drugiego oficjalnego adresu Bybit Global. Skrypt testuje trzy reguły wejścia. Model bazowy używa regresji. Strategia trendu używa średnich z 16 i 48 świec oraz wymaga zgodności z kierunkiem BTC i ETH. Strategia wybicia sprawdza zamknięcie ponad maksimum lub pod minimum wcześniejszych 20 świec. W dwóch strategiach technicznych próg kosztów jest porównywany z ruchem szacowanym z zakresu ostatnich 16 zamkniętych świec. Każdy wariant ma wersję z pauzą na wiadomości. W czasie pauzy symulacja obsługuje wyjścia z istniejących pozycji.
 
 Archiwum GDELT przeszukuje ostatnie 85 dni pod kątem wiadomości o wymienionych bankach centralnych i kryptowalutach. Używa listy domen i fraz zapisanej w skrypcie. Przyjmuje godzinę pauzy zaczynającą się 15 minut po czasie zarejestrowania artykułu przez GDELT. Opóźnienie jest założeniem testowym. Frazy i domeny ograniczają zakres wiadomości. [GDELT DOC 2.0](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/)
 

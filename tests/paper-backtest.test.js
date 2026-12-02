@@ -108,18 +108,21 @@ test("separate filter experiments share the same causal scan and do not change t
 
 test("breakout uses the last closed candle and news blocks entries only during the pause", async () => {
   const data = dataset(2);
-  Object.assign(data[0].candles[399], { high: 100.3, close: 100.2 });
-  Object.assign(data[0].candles[400], { open: 100.2, high: 100.3, close: 100.2, low: 100.1 });
+  for (const candle of data[0].candles) Object.assign(candle, { high: 100.25, low: 99.75 });
+  Object.assign(data[0].candles[399], { high: 100.4, close: 100.3 });
+  Object.assign(data[0].candles[400], { open: 100.3, high: 100.4, close: 100.3 });
   const variants = [
-    { name: "breakout", spreadBps: 6, filter: "breakout" },
+    { name: "breakout", spreadBps: 6, entryRule: "breakout" },
     { name: "news", spreadBps: 6, newsPause: true }
   ];
   const report = await replayMarket(data, "spot", { ...options, variants, newsAt: time => time === from },
     { analyze: () => ready });
-  for (const result of Object.values(report)) {
-    assert.equal(result.opened, 1);
-    assert.equal(result.filteredSignals, 1);
-  }
+  const firstBar = await replayMarket(data, "spot", { ...options, to: from + BAR_MS, variants: [variants[0]] });
+  assert.equal(firstBar.breakout.opened, 0);
+  assert.equal(report.breakout.opened, 1);
+  assert.equal(report.breakout.signalBars, 1);
+  assert.equal(report.news.opened, 1);
+  assert.equal(report.news.filteredSignals, 1);
 });
 
 test("the open-interest filter accepts prior growth and ignores a point at the decision timestamp", async () => {
