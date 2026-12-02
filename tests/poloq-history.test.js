@@ -89,6 +89,9 @@ test("15m non-overlapping orderflow features predict later returns and never lab
   assert.ok(model.trainSamples > 1000);
   assert.ok(model.testSamples > 500);
   assert.ok(model.byHour.length > 10);
+  assert.ok(model.byWeekHour.length > 20);
+  assert.ok(model.byWeekHour.every(row => Number.isInteger(Number(row.kind.slice(4)))
+    && ["day-0", "day-1", "day-2", "day-3", "day-4", "day-5", "day-6"].includes(row.kind)));
   assert.equal(model.testNetPct > 0, true);
   assert.ok(model.validatedGroups > 0);
   const missingFuture = new Map([...buckets.entries()].filter(([time]) => time % (60 * 60_000) === 10 * 60_000));
@@ -126,7 +129,7 @@ test("validated trained profile may grade aligned 3m aggressive flow while past/
     testNetPct: .41, testWinRate: .75 };
   const model = { version: 1, market: "spot", symbol: "ETHUSDT", days: 7,
     endDate: "2026-12-01", endAt: Date.parse("2026-12-02T00:00:00Z"),
-    generatedAt: NOW, costPct: .2, byTime: [group], byHour: [],
+    generatedAt: NOW, costPct: .2, byTime: [group], byHour: [], byWeekHour: [],
     totalSamples: 35, trainSamples: 23, testSamples: 12 };
   const next = { environment: "poloq-history", models: [model] };
   book.revision = book.store.save(next, book.revision, { type: "historical-model" });
