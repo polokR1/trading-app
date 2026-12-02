@@ -554,9 +554,10 @@
     for (const item of reviewed) {
       const row = body.insertRow();
       const label = item.eligible ? "Sygnał spełnia warunki" : "Odrzucono";
-      for (const value of [item.symbol || "—", side(item.side, mode.market), item.strategy || "—", percent(item.score), percent(item.costPct),
+      for (const value of [item.symbol || "—", side(item.side, mode.market), item.strategy || "—", number(item.flow?.buyUsdt), number(item.flow?.sellUsdt),
+         percent(Number.isFinite(item.flow?.imbalance) ? 100 * item.flow.imbalance : null), percent(item.score), percent(item.costPct),
         t(label), t(item.reason || "")]) row.insertCell().textContent = value;
-      row.cells[5].className = item.eligible ? "positive" : "muted";
+      row.cells[8].className = item.eligible ? "positive" : "muted";
     }
   }
 
