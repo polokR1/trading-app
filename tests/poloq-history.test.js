@@ -190,12 +190,19 @@ test("worker progress saves versioned history only after complete and keeps prio
   w2.emit("exit", 1);
   assert.equal(a.snapshot().state, "error");
   assert.equal(a.snapshot().models.length, 1, "failed job must not overwrite previously saved model");
+  assert.equal(a.start({ ...base, days: 3 }).state, "running");
+  const w3 = FakeWorker.latest;
+  w3.emit("message", { kind: "complete", model: { ...model, days: 3,
+    totalSamples: 40, trainSamples: 26, testSamples: 12, historicalTrades: 210000 } });
+  w3.emit("exit", 0);
+  assert.equal(a.snapshot().models.length, 2, "3- and 7-day models remain separately available");
   a.start({ ...base, days: 1 });
   assert.equal(a.cancel().state, "cancelled");
-  assert.equal(a.snapshot().models.length, 1, "cancellation never erases a trained model");
+  assert.equal(a.snapshot().models.length, 2, "cancellation never erases trained models");
   a.close();
   const b = new PoloqTrainer(root, { now: () => NOW });
   books.push(b);
-  assert.equal(b.snapshot().models.length, 1);
+  assert.equal(b.snapshot().models.length, 2);
+  assert.deepEqual(b.snapshot().models.map(m => m.days), [7, 3]);
   assert.equal(b.snapshot().models[0].historicalTrades, 500000);
 });
