@@ -53,7 +53,9 @@
       : mode.error ? mode.error
         : data?.learningError ? "Zapisywanie historii nauki nie działa. Sprawdź lokalną bazę."
           : !hasSignal ? "Wybierz strategię tworzącą sygnały: Poloq strategy, Model, Trend albo Wybicie."
-            : mode.message || "Zapisz wybrane strategie — będą używane do wyznaczania nowych sygnałów wejścia.";
+            : data?.environment === "live-trading" && mode.selected.has("poloq")
+              ? "Poloq strategy na Live działa tylko w podglądzie — nie wysyła rzeczywistych zleceń. Sprawdzaj ją najpierw w Paper/Demo."
+              : mode.message || "Zapisz wybrane strategie — będą używane do wyznaczania nowych sygnałów wejścia.";
     const status = byId(panel, "status");
     status.textContent = t(message);
     status.classList.toggle("negative", Boolean(mode.error || data?.learningError));
