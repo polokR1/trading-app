@@ -6,7 +6,7 @@ const { Store } = require("./store");
 const { validateOptions } = require("./poloq-history");
 
 const ENV = "poloq-history";
-const MAX_MODELS = 10;
+const MAX_MODELS = 20;
 const MIN_NET_PCT = 0.15;
 const valid = n => typeof n === "number" && Number.isFinite(n);
 
@@ -74,7 +74,8 @@ class PoloqTrainer {
               || !Array.isArray(m.byTime) || !Array.isArray(m.byHour)
               || !Array.isArray(m.byWeekHour)) throw new Error();
           const models = [
-            ...this.state.models.filter(old => old.market !== m.market || old.symbol !== m.symbol),
+            ...this.state.models.filter(old => old.market !== m.market || old.symbol !== m.symbol
+              || old.days !== m.days || old.horizonMinutes !== m.horizonMinutes),
             m
           ].slice(-MAX_MODELS);
           const next = { environment: ENV, models };
@@ -121,7 +122,12 @@ class PoloqTrainer {
     return this.snapshot();
   }
   grade(market, symbol, side, at, imbalance, currentCost) {
-    const model = this.state.models.find(m => m.market === market && m.symbol === symbol);
+    // Prefer the broadest recent interval, not whichever small sample looks best.
+    // Avoid cherry-picking the strongest apparent edge across training windows.
+    const model = this.state.models
+      .filter(m => m.market === market && m.symbol === symbol
+        && m.endAt <= at && at - m.endAt <= 14 * 86_400_000)
+      .sort((a, b) => b.days - a.days || b.generatedAt - a.generatedAt)[0];
     if (!model || !["long", "short"].includes(side) || !valid(imbalance)
         || !valid(currentCost) || currentCost < 0 || currentCost > 5
         || !Number.isSafeInteger(at) || model.endAt > at
