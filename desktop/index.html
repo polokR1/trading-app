@@ -272,7 +272,7 @@
         <h3 id="paper-spot-model-heading">Ustawienia automatu</h3>
         <section id="paper-spot-model-strategy-panel" class="strategy-chooser" aria-labelledby="paper-spot-model-strategy-heading">
           <h4 id="paper-spot-model-strategy-heading">Strategie silnika · wybierz jedną lub kilka</h4>
-          <p class="muted hint">Strategie Model, Trend i Wybicie samodzielnie tworzą sygnały. Możesz wybrać jedną lub kilka; silnik rozpatruje je niezależnie. Filtry dni/godzin ograniczają tylko czas wejścia. Co najmniej jedna strategia sygnałowa jest obowiązkowa. Limity, opłaty i ochrona pozycji zawsze obowiązują.</p>
+          <p class="muted hint">Poloq strategy korzysta z rzeczywistych transakcji Bybit: agresji kupujących/sprzedających i statystyki godzin/dni tygodnia, bez świec. Model, Trend i Wybicie to niezależne alternatywy. Możesz zaznaczyć kilka strategii. Poloq wymaga zebrania i sprawdzenia danych; bez nich nie otwiera pozycji. Limity i ochrona zawsze obowiązują.</p>
           <div class="strategy-options" id="paper-spot-model-strategy-options" role="group" aria-labelledby="paper-spot-model-strategy-heading" data-i18n-skip></div>
           <div class="actions save-actions">
             <button type="button" class="primary" id="paper-spot-model-strategy-save" disabled>Zapisz wybrane strategie</button>
@@ -294,6 +294,14 @@
             <div class="table-wrap">
               <table id="paper-spot-model-strategy-sources" aria-label="Wyniki strategii, które otworzyły transakcje" hidden>
                 <thead><tr><th>Strategia</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <h4>Poloq strategy — zaobserwowany przepływ i kalendarz UTC</h4>
+            <p class="muted hint" id="paper-spot-model-poloq-status" data-i18n-skip>Brak badań przepływu. Najpierw zbieramy wykonane transakcje z publicznego WebSocket Bybit.</p>
+            <div class="table-wrap">
+              <table id="paper-spot-model-poloq-hours" aria-label="Historyczna obserwacja rzeczywistej presji kupna i sprzedaży według godziny" hidden>
+                <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Pomiarów</th><th>Średni późniejszy wynik netto (%)</th></tr></thead>
                 <tbody data-i18n-skip></tbody>
               </table>
             </div>
@@ -364,7 +372,7 @@
         <p id="auto-candidates-empty" class="muted">Brak ocenionych par.</p>
         <div class="table-wrap">
           <table id="auto-candidates" aria-label="Ocena par" hidden>
-            <thead><tr><th scope="col">Para</th><th scope="col">Strategia</th><th scope="col">Prognoza netto</th><th scope="col">Szac. koszt</th><th scope="col">Próby historyczne</th><th scope="col">Śr. wynik netto prób</th><th scope="col">Decyzja</th></tr></thead>
+            <thead><tr><th scope="col">Para</th><th scope="col">Strategia</th><th scope="col">Kupno (USDT)</th><th scope="col">Sprzedaż (USDT)</th><th scope="col">Agresja (%)</th><th scope="col">Prognoza netto</th><th scope="col">Szac. koszt</th><th scope="col">Próby historyczne</th><th scope="col">Śr. wynik netto prób</th><th scope="col">Decyzja</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -442,7 +450,7 @@
         <h3 id="paper-futures-model-heading">Ustawienia automatu</h3>
         <section id="paper-futures-model-strategy-panel" class="strategy-chooser" aria-labelledby="paper-futures-model-strategy-heading">
           <h4 id="paper-futures-model-strategy-heading">Strategie silnika · wybierz jedną lub kilka</h4>
-          <p class="muted hint">Strategie Model, Trend i Wybicie samodzielnie tworzą sygnały. Możesz wybrać jedną lub kilka; silnik rozpatruje je niezależnie. Filtry dni/godzin ograniczają tylko czas wejścia. Co najmniej jedna strategia sygnałowa jest obowiązkowa. Limity, opłaty i ochrona pozycji zawsze obowiązują.</p>
+          <p class="muted hint">Poloq strategy korzysta z rzeczywistych transakcji Bybit: agresji kupujących/sprzedających i statystyki godzin/dni tygodnia, bez świec. Model, Trend i Wybicie to niezależne alternatywy. Możesz zaznaczyć kilka strategii. Poloq wymaga zebrania i sprawdzenia danych; bez nich nie otwiera pozycji. Limity i ochrona zawsze obowiązują.</p>
           <div class="strategy-options" id="paper-futures-model-strategy-options" role="group" aria-labelledby="paper-futures-model-strategy-heading" data-i18n-skip></div>
           <div class="actions save-actions">
             <button type="button" class="primary" id="paper-futures-model-strategy-save" disabled>Zapisz wybrane strategie</button>
@@ -464,6 +472,14 @@
             <div class="table-wrap">
               <table id="paper-futures-model-strategy-sources" aria-label="Wyniki strategii, które otworzyły transakcje" hidden>
                 <thead><tr><th>Strategia</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <h4>Poloq strategy — zaobserwowany przepływ i kalendarz UTC</h4>
+            <p class="muted hint" id="paper-futures-model-poloq-status" data-i18n-skip>Brak badań przepływu. Najpierw zbieramy wykonane transakcje z publicznego WebSocket Bybit.</p>
+            <div class="table-wrap">
+              <table id="paper-futures-model-poloq-hours" aria-label="Historyczna obserwacja rzeczywistej presji kupna i sprzedaży według godziny" hidden>
+                <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Pomiarów</th><th>Średni późniejszy wynik netto (%)</th></tr></thead>
                 <tbody data-i18n-skip></tbody>
               </table>
             </div>
@@ -515,7 +531,7 @@
           <div><dt>Pary ocenione w ostatnim skanie</dt><dd id="futures-market-analyzed">—</dd></div>
         </dl>
         <p id="futures-candidates-empty" class="muted">Brak ocenionych par.</p>
-        <div class="table-wrap"><table id="futures-candidates" aria-label="Ocena kontraktów" hidden><thead><tr><th>Para</th><th>Kierunek</th><th>Strategia</th><th>Prognoza netto</th><th>Szac. koszt</th><th>Próby historyczne</th><th>Śr. wynik netto prób</th><th>Decyzja</th></tr></thead><tbody></tbody></table></div>
+        <div class="table-wrap"><table id="futures-candidates" aria-label="Ocena kontraktów" hidden><thead><tr><th>Para</th><th>Kierunek</th><th>Strategia</th><th>Kupno (USDT)</th><th>Sprzedaż (USDT)</th><th>Agresja (%)</th><th>Prognoza netto</th><th>Szac. koszt</th><th>Próby historyczne</th><th>Śr. wynik netto prób</th><th>Decyzja</th></tr></thead><tbody></tbody></table></div>
       </section>
       <section class="panel auto-section" aria-labelledby="futures-positions-heading">
         <h3 id="futures-positions-heading">Otwarte pozycje</h3>
@@ -594,7 +610,7 @@
         <div class="panel-head"><h3 id="exchange-model-heading">Ustawienia automatu</h3><span id="exchange-model-mode" class="muted" data-i18n-skip></span></div>
         <section id="exchange-model-strategy-panel" class="strategy-chooser" aria-labelledby="exchange-model-strategy-heading">
           <h4 id="exchange-model-strategy-heading">Strategie silnika · wybierz jedną lub kilka</h4>
-          <p class="muted hint">Strategie Model, Trend i Wybicie samodzielnie tworzą sygnały. Możesz wybrać jedną lub kilka; silnik rozpatruje je niezależnie. Filtry dni/godzin ograniczają tylko czas wejścia. Co najmniej jedna strategia sygnałowa jest obowiązkowa. Limity, opłaty i ochrona pozycji zawsze obowiązują.</p>
+          <p class="muted hint">Poloq strategy korzysta z rzeczywistych transakcji Bybit: agresji kupujących/sprzedających i statystyki godzin/dni tygodnia, bez świec. Model, Trend i Wybicie to niezależne alternatywy. Możesz zaznaczyć kilka strategii. Poloq wymaga zebrania i sprawdzenia danych; bez nich nie otwiera pozycji. Limity i ochrona zawsze obowiązują.</p>
           <div class="strategy-options" id="exchange-model-strategy-options" role="group" aria-labelledby="exchange-model-strategy-heading" data-i18n-skip></div>
           <div class="actions save-actions">
             <button type="button" class="primary" id="exchange-model-strategy-save" disabled>Zapisz wybrane strategie</button>
@@ -616,6 +632,14 @@
             <div class="table-wrap">
               <table id="exchange-model-strategy-sources" aria-label="Wyniki strategii, które otworzyły transakcje" hidden>
                 <thead><tr><th>Strategia</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <h4>Poloq strategy — zaobserwowany przepływ i kalendarz UTC</h4>
+            <p class="muted hint" id="exchange-model-poloq-status" data-i18n-skip>Brak badań przepływu. Najpierw zbieramy wykonane transakcje z publicznego WebSocket Bybit.</p>
+            <div class="table-wrap">
+              <table id="exchange-model-poloq-hours" aria-label="Historyczna obserwacja rzeczywistej presji kupna i sprzedaży według godziny" hidden>
+                <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Pomiarów</th><th>Średni późniejszy wynik netto (%)</th></tr></thead>
                 <tbody data-i18n-skip></tbody>
               </table>
             </div>
@@ -741,7 +765,7 @@
         <p id="exchange-scanner-note" class="muted hint" role="status" data-i18n-skip>Automat skanuje pary podczas pracy. Podgląd nie uruchamia zleceń.</p>
         <div class="table-wrap exchange-scan-history" tabindex="0" role="region" aria-labelledby="exchange-scanner-heading">
           <table id="exchange-scanner-table" aria-labelledby="exchange-scanner-heading" hidden>
-            <thead><tr><th>Para</th><th>Kierunek</th><th>Strategia sygnału</th><th>Prognoza netto (%)</th><th>Koszt (%)</th><th>Ocena</th><th>Powód / wynik</th></tr></thead><tbody data-i18n-skip></tbody>
+            <thead><tr><th>Para</th><th>Kierunek</th><th>Strategia sygnału</th><th>Kupno (USDT)</th><th>Sprzedaż (USDT)</th><th>Agresja (%)</th><th>Prognoza netto (%)</th><th>Koszt (%)</th><th>Ocena</th><th>Powód / wynik</th></tr></thead><tbody data-i18n-skip></tbody>
           </table>
         </div>
         <p id="exchange-scanner-empty" class="muted hint" data-i18n-skip>Brak przeanalizowanych par w tym środowisku i na tym rynku.</p>
