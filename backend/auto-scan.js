@@ -128,10 +128,15 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
   };
 }
 
-function rankCandidates(analysis, market, now, minNetPct = MIN_NET_PCT) {
+function rankCandidates(analysis, market, now, minNetPct = MIN_NET_PCT, poloqFlow = null) {
   const currentNews = recent(analysis.newsTime, now, FEED_MAX_AGE_MS);
   const candidates = analysis.candidates.map(({ reference, target, ...view }) => {
     const ticker = market?.tickers.get(view.symbol);
+    if (view.strategy === "poloq" && view.eligible
+        && poloqFlow?.isFresh?.("spot", view.symbol, "long", now) !== true) {
+      return { ...view, eligible: false,
+        reason: "Poloq strategy: sygnał wygasł lub strumień agresywnych transakcji został przerwany." };
+    }
     if (!ticker || !reference) {
       return view.eligible ? { ...view, eligible: false, reason: "Oczekuje na aktualną analizę." } : view;
     }
