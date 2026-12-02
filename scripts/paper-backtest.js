@@ -61,13 +61,13 @@ async function availableSignals(scanner, tapes, market, history, analyze, settin
   return scanner.rankCandidates(analysis, market, market.time, minNetPct).filter(candidate => candidate.eligible);
 }
 
-function fitForWindow(candles, fits) {
+function fitForWindow(candles, fits, horizonBars) {
   if (!fits.has(candles)) {
-    const fit = spotModel.fitClosedCandles(candles);
+    const fit = spotModel.fitClosedCandles(candles, horizonBars);
     if (!fit) fits.set(candles, null);
     else {
       const predictions = [];
-      fits.set(candles, { holdoutStart: fit.holdoutStart,
+      fits.set(candles, { holdoutStart: fit.holdoutStart, horizonBars,
         predictAt: index => predictions[index] ??= fit.predictAt(index) });
     }
   }
@@ -118,7 +118,13 @@ function bookView(portfolio, record, tickers, time, monitor) {
 
 function close(portfolio, record, tickers, time) {
   const count = portfolio.closePositions(record.state, tickers, time);
-  record.trades.push(...record.state.trades.slice(0, count));
+  const closed = record.state.trades.slice(0, count);
+  record.trades.push(...closed);
+  if (record.cooldownMinutes > 0) {
+    for (const trade of closed) {
+      if (trade.reason === "Stop loss") record.reentryAt.set(trade.symbol, trade.closedAt + record.cooldownMinutes * 60_000);
+    }
+  }
   return count;
 }
 
@@ -144,7 +150,7 @@ function createVariant(portfolio, risk, specification) {
   const state = portfolio.initialize();
   state.risk = risk;
   return { ...specification, state, startedWith: state.cash, trades: [], opened: 0, maxDrawdownPct: 0,
-    haltAt: null, signalBars: 0, filteredSignals: 0, dailyEquity: [] };
+    haltAt: null, signalBars: 0, filteredSignals: 0, cooldownRejections: 0, reentryAt: new Map(), dailyEquity: [] };
 }
 
 async function replayMarket(data, market, options, { analyze, onProgress = () => {} } = {}) {
@@ -164,17 +170,23 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
   const tapes = new Map(data.map(series => [series.instrument.symbol, buildTapes(series)]));
   if (tapes.size !== data.length || !variants.length || new Set(variants.map(item => item.name)).size !== variants.length
       || variants.some(item => !Number.isFinite(item.spreadBps) || item.spreadBps < 0 || item.spreadBps > 1_000
-        || ![undefined, "trend", "interest"].includes(item.filter) || item.filter === "interest" && !isFutures)) {
+        || ![undefined, "trend", "interest"].includes(item.filter) || item.filter === "interest" && !isFutures
+        || (item.horizonBars !== undefined && !spotModel.validHorizonBars(item.horizonBars))
+        || (item.maxHoldMinutes !== undefined && !validHoldMinutes(item.maxHoldMinutes))
+        || ![undefined, 0, 60, 120, 240].includes(item.cooldownMinutes)
+        || ![undefined, 1, 2, 4].includes(item.entryCadenceBars)
+        || !(isFutures ? [undefined, "long", "short"] : [undefined, "long"]).includes(item.side))) {
     throw new Error("Nieprawidłowe warianty lub powtórzone pary.");
   }
   const groups = new Map();
   for (const variant of variants) {
     const rules = { ...DEFAULT_PAPER_RULES, ...variant.rules };
     if (!validPaperRules(rules)) throw new Error("Nieprawidłowe progi wariantu " + variant.name);
-    const { spreadBps } = variant;
-    const key = JSON.stringify([spreadBps, rules.minNetPct, rules.stopLossPct, rules.minValidationTrades]);
-    if (!groups.has(key)) groups.set(key, { rules, spreadBps, records: [] });
-    groups.get(key).records.push(createVariant(portfolio, risk, { ...variant, rules }));
+    const { spreadBps, horizonBars = spotModel.HORIZON } = variant;
+    const key = JSON.stringify([spreadBps, horizonBars, rules.minNetPct, rules.stopLossPct, rules.minValidationTrades]);
+    if (!groups.has(key)) groups.set(key, { rules, spreadBps, horizonBars, records: [] });
+    groups.get(key).records.push(createVariant(portfolio, risk, { maxHoldMinutes, cooldownMinutes: 0, entryCadenceBars: 1,
+      ...variant, horizonBars, rules }));
   }
   const signal = new AbortController().signal;
   // A scan selects the same latest closed bar as the application. Quotes read at the next open
@@ -184,22 +196,25 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
     const closeTime = time + BAR_MS - 1;
     const direction = marketDirection(tapes, i);
     const windows = new Map();
-    const fits = new WeakMap();
+    const fitsByHorizon = new Map();
     const quotes = new Map();
     const history = symbol => {
       if (!windows.has(symbol)) windows.set(symbol, tapes.get(symbol).candles.slice(i - HISTORY_BARS, i));
       return windows.get(symbol);
     };
-    for (const { spreadBps, rules, records } of groups.values()) {
+    for (const { spreadBps, horizonBars, rules, records } of groups.values()) {
       const halfSpread = spreadBps / 20_000;
       if (!quotes.has(spreadBps)) quotes.set(spreadBps, {
         opening: marketAt(tapes, i, time, halfSpread, "open"),
         closing: marketAt(tapes, i, closeTime, halfSpread, "close")
       });
       const { opening, closing } = quotes.get(spreadBps);
-      const score = (candles, args) => analyze ? analyze(candles, { ...args, rules })
-        : model.analyzePair(candles, { ...args, rules }, fitForWindow(candles, fits));
-      const signals = records.some(item => !item.state.halt)
+      if (!fitsByHorizon.has(horizonBars)) fitsByHorizon.set(horizonBars, new WeakMap());
+      const fits = fitsByHorizon.get(horizonBars);
+      const score = (candles, args) => analyze ? analyze(candles, { ...args, rules, horizonBars })
+        : model.analyzePair(candles, { ...args, rules, horizonBars }, fitForWindow(candles, fits, horizonBars));
+      const entryDue = record => time / BAR_MS % record.entryCadenceBars === 0;
+      const signals = records.some(item => !item.state.halt && entryDue(item))
         ? await availableSignals(scanner, tapes, opening, history, score, settings, signal, rules.minNetPct) : [];
 
       for (const record of records) {
@@ -207,9 +222,15 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
         if (isFutures) settleFunding(state, tapes, time);
         const view = bookView(portfolio, record, opening.tickers, time, true);
         const closedAtOpen = close(portfolio, record, opening.tickers, time);
-        if (!state.halt) {
+        if (!state.halt && entryDue(record)) {
           const allowed = signals.filter(candidate => {
-            if (record.filter === "trend") return direction === (candidate.side ?? "long");
+            const side = candidate.side ?? "long";
+            if (record.side && side !== record.side) return false;
+            if (time < (record.reentryAt.get(candidate.symbol) ?? 0)) {
+              record.cooldownRejections++;
+              return false;
+            }
+            if (record.filter === "trend") return direction === side;
             if (record.filter === "interest") return interestIncreased(tapes.get(candidate.symbol).interest, time);
             return true;
           });
@@ -220,8 +241,8 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
             const ticker = opening.tickers.get(candidate.symbol);
             const opened = isFutures
               ? futures.openPosition(state, { ...ticker, nextFundingAt: null }, view, time - BAR_MS,
-                time, candidate.side, tapes.get(ticker.symbol).instrument, maxHoldMinutes, rules.stopLossPct)
-              : spot.openPosition(state, ticker, view, time - BAR_MS, time, maxHoldMinutes, rules.stopLossPct);
+                time, candidate.side, tapes.get(ticker.symbol).instrument, record.maxHoldMinutes, rules.stopLossPct)
+              : spot.openPosition(state, ticker, view, time - BAR_MS, time, record.maxHoldMinutes, rules.stopLossPct);
             if (opened) record.opened++;
           }
         }
@@ -249,7 +270,13 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
       net: endEquity - startedWith, returnPct: 100 * (endEquity / startedWith - 1), realized: state.realized,
       fees: state.fees, funding: state.funding ?? 0, maxDrawdownPct: record.maxDrawdownPct, haltAt: record.haltAt,
       opened: record.opened, closed: trades.length, open: state.positions.length, wins: trades.filter(item => item.pnl > 0).length,
-      signalBars: record.signalBars, filteredSignals: record.filteredSignals, trades, dailyEquity: record.dailyEquity
+      signalBars: record.signalBars, filteredSignals: record.filteredSignals, trades, dailyEquity: record.dailyEquity,
+      // Preserve the established baseline format for saved runs and tuning comparisons.
+      ...(record.horizonBars === spotModel.HORIZON ? {} : { horizonBars: record.horizonBars }),
+      ...(record.maxHoldMinutes === maxHoldMinutes ? {} : { maxHoldMinutes: record.maxHoldMinutes }),
+      ...(record.entryCadenceBars === 1 ? {} : { entryCadenceBars: record.entryCadenceBars }),
+      ...(record.side ? { side: record.side } : {}),
+      ...(record.cooldownMinutes ? { cooldownMinutes: record.cooldownMinutes, cooldownRejections: record.cooldownRejections } : {})
     };
   }
   return results;
