@@ -1,0 +1,139 @@
+"use strict";
+
+(() => {
+  const bridge = window.poloqp;
+  const $ = id => document.getElementById(id);
+  const prefixes = ["paper-spot-model", "paper-futures-model", "exchange-model"];
+  const panels = new Map(prefixes.map(prefix => [prefix, {
+    prefix, ready: false, market: "spot", environment: "paper-auto"
+  }]));
+  let state = null, polling = false, started = false, lastPoll = 0, error = "";
+  const number = value => Number.isFinite(value)
+    ? new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 3 }).format(value) : "—";
+  const yesterday = () => new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 - 86_400_000)
+    .toISOString().slice(0, 10);
+  const id = (panel, suffix) => $(panel.prefix + "-train-" + suffix);
+
+  function render(panel) {
+    const working = state?.state === "running";
+    const ready = panel.ready && !polling;
+    id(panel, "start").disabled = !ready || working;
+    id(panel, "stop").disabled = !ready || !working;
+    id(panel, "refresh").disabled = !ready;
+    const message = state?.message ?? "Nie uruchomiono treningu na archiwalnych transakcjach.";
+    const progress = state?.progress;
+    id(panel, "status").textContent = error || message
+      + (working && progress ? " · dni: " + number(progress.finished)
+        + "/" + number(progress.total) + " · transakcje: " + number(progress.rows) : "");
+    id(panel, "status").classList.toggle("negative", Boolean(error || state?.state === "error"));
+    const symbol = id(panel, "symbol").value.trim().toUpperCase();
+    const model = state?.models?.find(row => row.market === panel.market && row.symbol === symbol);
+    id(panel, "summary").textContent = model
+      ? "Ostatni zapisany model " + panel.market.toUpperCase() + " " + symbol
+        + " · " + model.days + " dni do " + model.endDate + " UTC · ruch po "
+        + model.horizonMinutes + " min · przetworzone transakcje: " + number(model.historicalTrades)
+        + " · obserwacje: " + number(model.totalSamples)
+        + " · uczenie: " + number(model.trainSamples) + " próbek"
+        + " · test późniejszy: " + number(model.testSamples) + " próbek"
+        + " · średni wynik testu: " + number(model.testNetPct)
+        + "% po kosztach · zweryfikowane grupy czasu: " + number(model.validatedGroups)
+        + ". Pozytywny wynik nie gwarantuje przyszłego zysku."
+      : "Brak zapisanego modelu dla tej pary i rynku. Wybierz datę i uruchom trening.";
+    const table = id(panel, "results");
+    const values = (model?.byHour ?? []).filter(row => row.trainSamples || row.testSamples);
+    const signature = JSON.stringify([symbol, panel.market, model?.generatedAt, values]);
+    if (signature !== panel.drawn) {
+      panel.drawn = signature;
+      const body = table.tBodies[0];
+      body.replaceChildren();
+      for (const item of values.slice(0, 200)) {
+        const row = body.insertRow();
+        for (const value of [
+          item.kind === "weekday" ? "Pon.–pt." : "Weekend",
+          String(item.hour).padStart(2, "0") + ":00",
+          item.side === "long" ? "Kupujący" : "Sprzedający",
+          item.strength === "high" ? "Duża" : "Umiarkowana",
+          number(item.trainSamples), number(item.trainNetPct),
+          number(item.testSamples), number(item.testNetPct),
+          item.ready ? "Warunkowo dodatni" : "Brak potwierdzenia"
+        ]) row.insertCell().textContent = value;
+        row.cells[7].className = item.testNetPct < 0 ? "negative" : item.testNetPct > 0 ? "positive" : "";
+        row.cells[8].className = item.ready ? "positive" : "muted";
+      }
+    }
+    table.hidden = values.length === 0;
+  }
+  function all() { for (const panel of panels.values()) render(panel); }
+  async function poll(force = false) {
+    if (polling || !started || typeof bridge?.poloqTrainStatus !== "function"
+        || ![...panels.values()].some(p => p.ready)) return;
+    if (!force && Date.now() - lastPoll < 2200) return;
+    lastPoll = Date.now();
+    polling = true;
+    try {
+      const result = await bridge.poloqTrainStatus();
+      if (result?.ok !== true || !Array.isArray(result.snapshot?.models)) throw new Error();
+      state = result.snapshot;
+      error = "";
+    } catch { error = "Nie można odczytać stanu treningu historycznego."; }
+    finally { polling = false; all(); }
+  }
+  async function action(panel, type) {
+    if (!panel.ready || state?.state === "running" && type === "start") return;
+    let input;
+    if (type === "start") {
+      const symbol = id(panel, "symbol").value.trim().toUpperCase();
+      const days = Number(id(panel, "days").value);
+      const endDate = id(panel, "end").value;
+      const horizonMinutes = Number(id(panel, "horizon").value);
+      const costPct = Number(id(panel, "cost").value);
+      if (!/^[A-Z0-9]{2,30}USDT$/.test(symbol)
+        || ![1, 3, 7, 30].includes(days) || ![15, 30, 60].includes(horizonMinutes)
+        || !Number.isFinite(costPct) || costPct < .05 || costPct > 3
+        || !/^\d{4}-\d\d-\d\d$/.test(endDate) || endDate > yesterday()) {
+        error = "Sprawdź parę USDT, datę zakończonego dnia UTC, długość i koszty.";
+        all(); return;
+      }
+      input = { market: panel.market, symbol, days, endDate, horizonMinutes, costPct };
+    }
+    error = "";
+    panel.submitting = true;
+    for (const p of panels.values()) {
+      id(p, "start").disabled = true;
+      id(p, "stop").disabled = true;
+    }
+    try {
+      const response = type === "start" ? await bridge.poloqTrainStart(input)
+        : await bridge.poloqTrainCancel();
+      if (response?.ok !== true || !response.snapshot) {
+        error = response?.error?.message || "Nie udało się wykonać operacji treningu.";
+      } else state = response.snapshot;
+    } catch { error = "Brak odpowiedzi silnika treningowego."; }
+    finally { panel.submitting = false; all(); }
+    void poll(true);
+  }
+
+  for (const panel of panels.values()) {
+    const end = id(panel, "end");
+    end.max = yesterday();
+    end.value = yesterday();
+    id(panel, "start").addEventListener("click", () => { void action(panel, "start"); });
+    id(panel, "stop").addEventListener("click", () => { void action(panel, "cancel"); });
+    id(panel, "refresh").addEventListener("click", () => { void poll(true); });
+    id(panel, "symbol").addEventListener("change", () => render(panel));
+  }
+  window.poloqpPoloqTraining = Object.freeze({
+    update(prefix, context) {
+      const panel = panels.get(prefix);
+      if (!panel) return;
+      panel.ready = context?.ready === true;
+      panel.market = context?.market ?? "spot";
+      panel.environment = context?.environment ?? "paper-auto";
+      started = started || panel.ready;
+      if (panel.ready && !state && !polling) void poll(true);
+      render(panel);
+    }
+  });
+  setInterval(() => { if (!document.hidden && state?.state === "running") void poll(); }, 2300);
+  window.addEventListener("poloqp-language", all);
+})();
