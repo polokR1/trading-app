@@ -4,6 +4,7 @@ Kod źródłowy korzysta ze wspólnej gałęzi `main`, z osobnymi klientami w `d
 
 | Platforma | Lokalizacja paczek | Nazwa pliku | Tag wydania |
 | --- | --- | --- | --- |
+| Windows 0.11.0 (paczka testowa) | `dist/windows/0.11.0/` | `PoloqP-Trading-AI-Setup-x64-0.11.0.exe` | — |
 | Windows 0.10.8 | `dist/windows/0.10.8/` | `PoloqP-Trading-AI-Setup-x64-0.10.8.exe` | `windows-v0.10.8` |
 | Android Paper 0.3.0 | `dist/android-paper/0.3.0/` | `PoloqP-Trading-AI-Paper-0.3.0-debug.apk` | `android-paper-v0.3.0` |
 

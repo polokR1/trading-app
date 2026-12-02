@@ -283,6 +283,7 @@
     update(prefix, context) {
       const panel = panels.get(prefix);
       if (!panel) return;
+      window.poloqpStrategySettings?.update(prefix, context);
       const previous = panel.mode;
       const wasReady = panel.ready;
       panel.ready = context?.ready === true;

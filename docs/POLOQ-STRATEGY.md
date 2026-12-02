@@ -1,0 +1,62 @@
+# Poloq strategy — agresja kupna/sprzedaży i cykle tygodnia (wersja badawcza)
+
+**Poloq strategy** to autorska strategia w PoloqP Trading AI. Wykorzystuje rzeczywiście wykonane transakcje giełdowe i ich wartość w USDT, stronę agresora oraz badanie pory dnia i dnia tygodnia. **Nie potrzebuje świec OHLC do obliczenia własnego sygnału**. Pozostałe strategie (Model, Trend, Wybicie) zachowują możliwość korzystania ze świec.
+
+## Co i skąd mierzy
+
+Bybit V5 public WebSocket: w oddzielnych kanałach Spot i linear Futures używamy wyłącznie publicznych subskrypcji publicTrade.{symbol}. Z każdej normalnej transakcji otrzymujemy cenę p, ilość v, znacznik czasu T i stronę takera S. Obliczamy wartość price × size w USDT i dodajemy do strony agresywnych zakupów (Buy) lub sprzedaży (Sell). Transakcje RPI i block trade pomijamy. Nie są potrzebne ani przesyłane prywatne klucze API.
+
+Delta w USDT = agresywne zakupy − agresywna sprzedaż. Znormalizowana agresja = delta / (zakupy + sprzedaż), w zakresie -100% do +100%. Jest to **różnica inicjowanych transakcji**, nie saldo przelewów na giełdę ani całkowity przepływ kapitału w całym rynku: każda transakcja ma zawsze obie strony. Nie wolno na tej podstawie przypisywać ruchu ceny do konkretnej grupy ludzi.
+
+Każdy skaner wskazuje najwyżej 8 najbardziej płynnych par; wspólny transport Spot lub Futures może utrzymywać do 16 różnych par dla kilku równocześnie działających automatów. Subskrypcje są współdzielone tak, aby zatrzymanie Paper nie kasowało aktywnych odczytów Demo/Live. Silnik aktualizuje je bez uwierzytelnienia. Dopiero po potwierdzeniu subskrypcji, 3 minutach ciągłego odbierania transakcji, minimum 36 normalnych wykonaniach o łącznej wartości co najmniej 10 000 USDT i świeżym ostatnim wykonaniu dopuszcza próbę oceny. Przewaga zakupów musi wynosić co najmniej +30% (Spot Long, Futures Long) albo przewaga sprzedaży co najmniej -30% (Futures Short). Po utracie połączenia, błędnych danych lub restarcie cały niedokończony bufor przepływu jest odrzucany. Dodatkowo bezpośrednio przed dopuszczeniem nowego wejścia silnik jeszcze raz sprawdza aktualność ciągłego strumienia i zgodność kierunku agresji; przeterminowany sygnał jest odrzucany.
+
+Bufor przechowuje do 32 768 wykonań na parę. Jeśli duży ruch spowoduje utratę transakcji z aktualnego okna, silnik wstrzymuje ocenę do chwili, gdy będzie ponownie dysponował pełnymi trzema minutami danych.
+
+**Duża agresja nie oznacza automatycznie zyskownego sygnału.** Dopiero zmierzone wyniki przeszłych podobnych sytuacji mogą dać wstępną podstawę do wejścia.
+
+## Jak silnik uczy się pór tygodnia
+
+Niezależna lokalna baza SQLite zapisuje próbki rzeczywistej presji kupna/sprzedaży. Aby nie utracić historii weekendów, dla każdej pary i każdego sześciogodzinnego okresu UTC rejestruje najwyżej jedną nową próbkę na dzień, z godziną obserwacji rotowaną codziennie. Odróżnia to pomiary zgromadzone przez wiele tygodni od krótkich chwil dużej aktywności. Zapisuje cenę dostępną **w chwili obserwacji**, a wynik po kosztach oblicza dopiero z aktualnego odczytu kursu po co najmniej 15 minutach. Jeśli nastąpi długa przerwa, próbkę oznacza jako niekompletną; nie używa ostatniej znanej ceny do dopisywania rzekomych rezultatów.
+
+Wyniki analizujemy w ośmiu grupach: dzień roboczy/weekend × cztery sześciogodzinne okna UTC. W każdej grupie i dla każdej pary/kierunku badanie wymaga **minimum 30 zamkniętych pomiarów**, chronologicznie dzielonych na pierwsze 60% (część referencyjna) i późniejsze 40% (część sprawdzająca). Obie średnie po kosztach muszą być dodatnie, a więcej niż 55% wyników późniejszego okresu dodatnich. Nawet wtedy jest to **hipoteza statystyczna do badania**, nie gwarancja ani pełny walk-forward.
+
+W pamięci do 15 000 ostatnich obserwacji agregowane są również wyniki we wszystkich 168 godzinach UTC (poniedziałek–niedziela × 24h). Zobaczysz je w panelu wyboru strategii w sekcji „Poloq strategy — zaobserwowany przepływ i kalendarz UTC”. Dane do tej pamięci są gromadzone **tylko podczas aktywnego działania skanera/połączenia z WebSocket**; aplikacja nie odtwarza brakujących historycznych transakcji na podstawie świec. Wymóg 30 pomiarów w tej samej grupie godzinowej może wymagać wielu tygodni, zwłaszcza w weekendy. Nie należy traktować braku sygnałów podczas zbierania próbek jako awarii.
+
+## Użycie i bezpieczeństwo
+
+1. W ustawieniach Spot Paper, Futures Paper lub Bybit Demo/Live wybierz **Poloq strategy** i zapisz po zatrzymaniu wybranego automatu. Możesz połączyć ją z Modelem, Trendem lub Wybiciem.
+2. Uruchom Paper i sprawdź w skanerze kolumny „Kupno (USDT)”, „Sprzedaż (USDT)” i „Agresja (%)”. Bez danych pozostanie znak „—” lub uzasadnienie odrzucenia.
+3. Nie traktuj danych z pierwszych minut jako sygnału. Przez okres gromadzenia obserwacji strategia będzie najczęściej blokować nowe wejścia, co jest zamierzone.
+4. Porównuj zapisane wyniki po kosztach, liczebność próbek, okresy referencyjne i późniejsze, a następnie przeprowadź niezależny test walk-forward oraz na giełdowym Demo.
+
+W obecnej wersji **Poloq strategy jest obserwacyjna na Live**: widać wartości przepływu i wyniki badania, ale jej własny sygnał nie może uruchomić rzeczywistego zlecenia. W Paper i Bybit Demo może otwierać symulowane/testowe wejścia, gdy ma wystarczająco dużo danych. To zabezpieczenie będzie można rozważyć do zmiany dopiero po niezależnych testach i wdrożeniu ochronnych zleceń giełdowych.
+
+Jeżeli wybrano wyłącznie Poloq strategy, skanery **nie żądają świec z API Bybit**. W przypadku wyboru wielu strategii pozostałe wybrane modele nadal mogą potrzebować świec do własnych sygnałów. Niezależnie od źródła sygnału obowiązują wcześniej istniejące filtry spreadu, płynności, wiadomości i ryzyka.
+
+To nie jest instrukcja bezpiecznego handlu rzeczywistymi środkami. Lokalne stop-loss i trailing-stop mogą przestać działać przy awarii aplikacji lub Internetu. Przed Live niezbędne jest sprawdzenie ochrony utrzymywanej po stronie Bybit.
+
+## Trening Poloq strategy na historii 1/3/7/30 dni
+
+W Ustawieniach automatu → **Poloq strategy · trening na transakcjach historycznych** wybierz rynek (określa go aktywny panel Spot/Futures), parę USDT, zakres **1, 3, 7 lub 30 zakończonych dni UTC**, datę ostatniego dnia, horyzont ruchu ceny **15, 30 lub 60 minut** i oszacowanie łącznego kosztu wejścia/wyjścia. Kliknij **Trenuj na historii Bybit**. W każdej chwili możesz anulować długie pobieranie; wcześniejszy model pozostanie bez zmian. Po zakończeniu wyniki i grupy godzinowe są zapisywane lokalnie w SQLite: `poloq-history/state.sqlite`. Profile dla 1/3/7/30 dni oraz różnych horyzontów są przechowywane oddzielnie (maksymalnie 20 zapisanych zestawów, ostatni model dla konkretnej kombinacji pary/rynku/zakresu/horyzontu zastępuje jej starszą wersję). W panelu można je porównać obok siebie.
+
+Źródłem są **publiczne dzienne archiwa wykonanych transakcji Bybit**, a nie świece OHLC:
+- Spot: `https://public.bybit.com/spot/BTCUSDT/BTCUSDT_YYYY-MM-DD.csv.gz`;
+- Futures USDT: `https://public.bybit.com/trading/BTCUSDT/BTCUSDTYYYY-MM-DD.csv.gz`.
+
+Parser odczytuje dane strumieniowo w izolowanym workerze: stronę inicjującą Buy/Sell, ilość, cenę i czas; pomija oznaczone RPI, uwzględnia odwrotną kolejność części archiwów Futures, sprawdza poprawność gzip i kompletność każdego pliku. Wielkie archiwa mają limity pobierania (512 MiB skompresowanych i 3 GiB rozpakowanych na dzień oraz limit rekordów). Nie zamienia nieobecnych transakcji na świece. Jeśli nie ma archiwum za wczoraj, wybierz wcześniejszą datę; model jest budowany **tylko na kompletnym ciągu żądanych dni**.
+
+Moduł pobiera próbki w odstępach równych wybranemu horyzontowi, czyli co 15, 30 lub 60 minut. Tak jak silnik obserwujący rynek mierzy agresję w trzech minutach poprzedzających moment oceny. Kwalifikuje próbkę przy minimum 36 transakcjach, 10 000 USDT wartości i przewadze jednej ze stron co najmniej 30%. Ruch ceny wylicza z ostatnich wykonań w minutach poprzedzających początek i koniec badanego horyzontu. Gdy w jednej z tych minut brakuje wykonania, pomija próbkę. Od wyniku kierunkowego odejmuje szacunkowy koszt transakcji.
+
+Próbki dzieli chronologicznie na około **70% do uczenia i 30% do późniejszego testu**. Do uczenia trafiają wyłącznie próbki z ceną końcową sprzed pierwszego trzyminutowego okna testowego. Wyniki po kosztach są podane oddzielnie dla uczenia i testu. Kolumny ruchu ceny i odsetka wzrostów opisują wszystkie dostępne obserwacje, także te pominięte na granicy obu części. Raport grupuje je według sześciogodzinnych bloków albo godzin UTC, dni roboczych lub weekendów albo konkretnych dni tygodnia, kierunku i siły agresji. Profil uznaje wstępnie za dodatni przy minimalnej liczbie prób w obu częściach, dodatnim średnim wyniku po kosztach w obu częściach i ponad 55% dodatnich prób testowych. Selekcja wielu profili wciąż może prowadzić do nadmiernego dopasowania.
+
+Silnik preferuje najdłuższą dostępną i aktualną historię danej pary zamiast wybierać spośród kilku zakresów ten, który przypadkiem pokazał najwyższy wynik.
+
+Zapisany model historyczny może wspierać Poloq strategy w **Paper i Bybit Demo** od chwili zapisania wyniku treningu. Silnik wymaga archiwum zakończonego najwyżej 14 dni temu, profilu pasującego do kierunku i siły agresji oraz pełnego, świeżego okna transakcji z WebSocketu. Jednodniowe modele i zapisy pierwszej wersji pozostają dostępne jako raporty obserwacyjne. W zapisach pierwszej wersji kolumny ruchu ceny obejmują próbę testową. Poloq strategy na **Live nadal jest tylko obserwacyjna**.
+
+Dłuższy zakres dostarcza więcej obserwacji tej samej godziny i dnia tygodnia, zależnie od aktywności pary. Wynik opiera się na archiwalnych cenach wykonania i szacowanych kosztach. Jego zastosowanie do symulacji całego zlecenia wymaga osobnego uwzględnienia opóźnień, poślizgu i likwidacji.
+
+## API i dokumentacja
+
+- https://bybit-exchange.github.io/docs/v5/websocket/public/trade
+- https://bybit-exchange.github.io/docs/v5/ws/connect
+- https://bybit-exchange.github.io/docs/v5/market/recent-trade (ostatnie transakcje; limit Spot 60 i Futures 1000, nie służy do odtwarzania długiej historii w tej wersji)

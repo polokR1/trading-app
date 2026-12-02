@@ -37,6 +37,8 @@ const STATUS_TEXT = Object.freeze({
   "funding-close": "Zbliża się rozliczenie funding. Wejście na tej parze czeka.",
   "funding-pending": "Oczekiwanie na potwierdzenie rozliczenia funding przez Bybit.",
   "no-edge": "Bieżąca cena, koszty i wybrany poślizg przekraczają przewagę sygnału.",
+  "poloq-observation-only": "Poloq strategy: Live tylko do podglądu.",
+  "poloq-flow-stale": "Poloq strategy: sygnał wygasł lub strumień agresywnych transakcji został przerwany.",
   "order-minimum": "Wartość zlecenia po uwzględnieniu środków i limitów nie spełnia wymagań Bybit.",
   "spot-dust": "Pozostałość Spot jest poniżej minimum zlecenia. Ilość pozostaje na koncie, a jej koszt zapisano w historii.",
   "quote-stale": "Oczekiwanie na aktualne notowanie Bybit.",
@@ -111,10 +113,11 @@ function unrealized(position, quote, market) {
 }
 
 class ExchangeBook {
-  constructor(root, { environment, market, bybit, now, monotonicNow, scanner, scanSettings, readCredentials, log = () => {} }) {
+  constructor(root, { environment, market, bybit, now, monotonicNow, scanner, scanSettings, strategySelection, poloqFlow, readCredentials, log = () => {} }) {
     if (!EXCHANGE_PROFILES.includes(environment) || !EXCHANGE_MARKETS.includes(market)) throw commandError("Nieprawidłowy automat Bybit.");
-    Object.assign(this, { environment, market, bybit, now, monotonicNow, readCredentials, log });
-    this.scanner = scanner ?? new ExchangeScanner({ market, bybit, now, scanSettings: () => scanSettings?.(environment, market) });
+    Object.assign(this, { environment, market, bybit, now, monotonicNow, poloqFlow, readCredentials, log });
+    this.scanner = scanner ?? new ExchangeScanner({ environment, market, bybit, now, scanSettings: () => scanSettings?.(environment, market),
+      strategySelection: () => strategySelection?.(environment, market), poloqFlow });
     this.running = this.protecting = this.closed = this.closeRequested = this.readRequested = this.submitting = false;
     this.auth = this.account = this.job = this.controller = this.lastScan = this.lastReadFailure = this.mark = this.runUid = this.fatal = null;
     this.nextAt = this.nextScanAt = 0;
@@ -219,6 +222,7 @@ class ExchangeBook {
   stopActivity({ protecting = false, finishSubmission = false } = {}) {
     const wasActive = this.running || this.closeRequested || (this.protecting && !protecting);
     this.running = this.closeRequested = this.readRequested = false;
+    this.scanner.poloqFlow?.unwatch?.(this.market);
     this.protecting = protecting;
     this.auth = this.runUid = null;
     if (!protecting) this.mark = null;
@@ -371,7 +375,8 @@ class ExchangeBook {
     else this.emit("scan-complete", { time: scan.time, analyzed: scan.checked, eligible: scan.candidates.length, complete: true });
     if (!choices.length) return this.transition("waiting", "no-signal");
     for (const candidate of choices) {
-      this.lastScan.candidate = { symbol: candidate.symbol, side: candidate.side, score: candidate.score };
+      this.lastScan.candidate = { symbol: candidate.symbol, side: candidate.side, score: candidate.score,
+        ...(typeof candidate.strategy === "string" ? { strategy: candidate.strategy } : {}) };
       const reason = await this.checkEntry(client, auth, signal, candidate, scan.time);
       signal.throwIfAborted();
       if (!reason) {
@@ -390,6 +395,7 @@ class ExchangeBook {
   }
 
   async checkEntry(client, auth, signal, candidate, time) {
+    if (this.environment === "live-trading" && candidate.strategy === "poloq") return "poloq-observation-only";
     if (!this.running || !timestamp(time) || time < this.now() - MAX_QUOTE_AGE
         || !match(candidate.symbol, SYMBOL) || !["long", "short"].includes(candidate.side)
         || (this.market === "spot" && candidate.side !== "long")) return "quote-stale";
@@ -426,6 +432,9 @@ class ExchangeBook {
     if (!ticket) return "order-minimum";
     if (this.market === "spot" && spotBelowMinimum(rules, Number(ticket.qty) * (1 - COST_BUFFER.spot),
       quote.bid * (1 - config.stopLossPct / 100 - config.slippageBps / 10_000))) return "order-minimum";
+    if (candidate.strategy === "poloq" && this.poloqFlow?.isFresh?.(this.market, symbol, side, this.now()) !== true) {
+      return "poloq-flow-stale";
+    }
     const attempts = { bar, symbols: [...(prior?.bar === bar ? prior.symbols : []), symbol] };
     this.lastScan.reason = null;
     await this.submit(client, auth, signal, { kind: "open", direction: side, symbol, base: rules.base, ticket,

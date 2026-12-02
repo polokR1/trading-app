@@ -78,7 +78,13 @@
     $("futures-status").dataset.status = Object.hasOwn(statusText, last?.status) ? last.status : "waiting";
     write("futures-message", messages.has(last?.message) ? t(last.message) : "");
     for (const key of ["cash", "equity", "realized", "fees", "funding"]) write("futures-" + key, amount(last?.[key]));
+    const openResult = window.poloqpFinancial?.sumOpen(last?.positions);
+    write("futures-unrealized", amount(openResult));
     write("futures-drawdown", percent(last?.drawdownPct));
+    for (const key of ["realized", "unrealized", "funding"])
+      window.poloqpFinancial?.metric("futures-" + key, key === "unrealized" ? openResult : last?.[key]);
+    window.poloqpFinancial?.metric("futures-fees", last?.fees, "cost");
+    window.poloqpFinancial?.metric("futures-drawdown", last?.drawdownPct, "drawdown");
     write("futures-loss-budget", percent(last?.limits?.riskPct));
     write("futures-position-limit", format(last?.limits?.maxPositions));
     write("futures-exposure-limit", percent(last?.limits?.exposurePct));
@@ -101,12 +107,29 @@
     write("futures-market-analyzed", format(market?.analyzed));
     rows("futures-positions", last?.positions, p => [symbol(p.symbol), side(p.side), format(p.qty), format(p.entry),
       format(p.mark), format(p.stop), format(p.take), format(p.liquidationPrice), format(p.net), format(p.funding), date(p.openedAt)], 3);
-    rows("futures-candidates", last?.candidates, p => [symbol(p.symbol), side(p.side), percent(p.netPct), percent(p.costPct),
+    rows("futures-candidates", last?.candidates, p => [symbol(p.symbol), side(p.side), p.strategy || "—", format(p.flow?.buyUsdt), format(p.flow?.sellUsdt),
+      percent(Number.isFinite(p.flow?.imbalance) ? 100 * p.flow.imbalance : null), percent(p.netPct), percent(p.costPct),
       format(p.validationTrades), percent(p.validationNetPct), reasons.has(p.reason) ? t(p.reason) : unavailable()], 48);
+    window.poloqpFinancial?.table("futures-candidates", 5,
+      (last?.candidates ?? []).map(candidate =>
+        Number.isFinite(candidate.flow?.imbalance) ? candidate.flow.imbalance : null));
+    window.poloqpFinancial?.table("futures-candidates", 6,
+      (last?.candidates ?? []).map(candidate => candidate.netPct));
+    window.poloqpFinancial?.table("futures-candidates", 7,
+      (last?.candidates ?? []).map(candidate => candidate.costPct), "cost");
     rows("futures-trades", last?.trades, p => [symbol(p.symbol), side(p.side), format(p.entry), format(p.exit),
       format(p.grossPnl), format(p.fees), format(p.funding),
       format(Number.isSafeInteger(p.fundingCheckedAt) && p.fundingCheckedAt >= p.closedAt ? p.pnl : null),
       reasons.has(p.reason) ? t(p.reason) : unavailable(), date(p.closedAt)], 250);
+    window.poloqpFinancial?.table("futures-trades", 7,
+      (last?.trades ?? []).slice(0, 250).map(trade =>
+        Number.isSafeInteger(trade.fundingCheckedAt) && trade.fundingCheckedAt >= trade.closedAt ? trade.pnl : null));
+    window.poloqpFinancial?.table("futures-trades", 5,
+      (last?.trades ?? []).slice(0, 250).map(trade => trade.fees), "cost");
+    window.poloqpFinancial?.table("futures-trades", 6,
+      (last?.trades ?? []).slice(0, 250).map(trade => trade.funding));
+    window.poloqpFinancial?.table("futures-positions", 8,
+      (last?.positions ?? []).slice(0, 3).map(position => position.net));
     const news = Array.isArray(last?.news) ? last.news.filter(item => item && typeof item.title === "string"
       && item.title.length <= 220 && Number.isSafeInteger(item.time)).slice(0, 20) : [];
     const list = $("futures-news");

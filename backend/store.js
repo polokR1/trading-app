@@ -47,7 +47,7 @@ const DEMO_ORDERS_SCHEMA = {
   ...SCHEMA,
   metadata: MARKET_PAPER_SCHEMA.metadata.replace("'paper-market'", "'demo-orders'")
 };
-const ADDITIONAL_BOOKS = ["model-settings", "paper-spot-study", "exchange-demo-spot", "exchange-demo-futures", "exchange-live-spot", "exchange-live-futures"];
+const ADDITIONAL_BOOKS = ["model-settings", "strategy-memory", "poloq-orderflow", "poloq-history", "paper-spot-study", "exchange-demo-spot", "exchange-demo-futures", "exchange-live-spot", "exchange-live-futures"];
 
 function invalid(message = "Local trading data is invalid or unavailable.") {
   return Object.assign(new Error(message), { code: "STORE_INVALID" });

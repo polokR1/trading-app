@@ -3,7 +3,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { isTrustedSender, localResourceAllowed } = require("../desktop/security");
+const { readFileSync } = require("node:fs");
+const { isTrustedSender, localResourceAllowed, pageURL } = require("../desktop/security");
 const { ServiceClient } = require("../desktop/service-client");
 
 test("IPC accepts only the exact current main frame of the application window", () => {
@@ -24,6 +25,12 @@ test("resource allowlist rejects arbitrary local files, query strings and all ne
   for (const url of ["https://example.com/", "file:///C:/secrets.txt", "file:///C:/app/style.css?x", "data:text/html,hi"]) {
     assert.equal(localResourceAllowed(url, allowed), false);
   }
+});
+test("desktop HTML scripts are permitted by the local resource allowlist", () => {
+  const html = readFileSync(new URL(pageURL), "utf8");
+  const scripts = [...html.matchAll(/<script[^>]+\bsrc="([^"]+)"/g)];
+  assert.ok(scripts.length > 0);
+  for (const [, source] of scripts) assert.equal(localResourceAllowed(new URL(source, pageURL).href), true, source);
 });
 
 class Child extends EventEmitter {

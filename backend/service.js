@@ -14,6 +14,9 @@ const schema = require("./validation");
 const adapters = require("./adapters");
 const { AppSettings } = require("./app-settings");
 const { ModelSettings, modelCommand, MODEL_COMMANDS } = require("./model-settings");
+const { StrategyMemory } = require("./strategy-memory");
+const { PoloqEngine } = require("./poloq-flow");
+const { PoloqTrainer } = require("./poloq-trainer");
 const { AppOperations, APP_COMMANDS } = require("./app-operations");
 const { DemoOrders, DEMO_ORDER_COMMANDS } = require("./demo-orders");
 const { ExchangeTrading, EXCHANGE_COMMANDS } = require("./exchange-trading");
@@ -27,6 +30,9 @@ const DEMO_INTERVAL_MS = 5000;
 const AUTO_COMMANDS = ["autoSnapshot", "autoConfigure", "autoStart", "autoStop"];
 const STUDY_COMMANDS = new Set(["spotStudySnapshot", "spotStudyStart", "spotStudyStop"]);
 const FUTURES_COMMANDS = ["futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop", "futuresAutoNewRiskSession"];
+const STRATEGY_COMMANDS = ["strategySnapshot", "saveStrategySelection"];
+const HISTORY_COMMANDS = ["poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel"];
+const HISTORY_STORAGE_MESSAGE = "Nie można otworzyć bazy SQLite treningu Poloq strategy. Sprawdź zapis i uruchom aplikację ponownie.";
 const forMarkets = make => Object.fromEntries(schema.MARKETS.map(market => [market, make(market)]));
 const stopped = () => forMarkets(() => false);
 const stoppedBooks = () => Object.fromEntries(schema.PAPER_ENVIRONMENTS.map(book => [book, stopped()]));
@@ -71,7 +77,7 @@ function initialSnapshot(environment) {
 
 class TradingService {
   constructor(root, {
-    bybit, now = Date.now, monotonicNow = () => performance.now(), diagnosticsLog,
+    bybit, now = Date.now, monotonicNow = () => performance.now(), diagnosticsLog, WebSocketImpl = globalThis.WebSocket,
     readCredentials = options => require("./windows-credentials").readDemoCredentials(options),
     readAccountCredentials = (environment, options) => require("./windows-credentials").readAccountCredentials(environment, options),
     manageCredentials = (environment, action, options) => require("./windows-credentials").manageCredentials(environment, action, options)
@@ -110,10 +116,18 @@ class TradingService {
       }
       this.appSettings = new AppSettings(root);
       this.modelSettings = new ModelSettings(root, { legacy: () => this.appSettings.state.settings });
+      this.strategyMemory = new StrategyMemory(root);
+      this.poloqTrainer = null;
+      try { this.poloqTrainer = new PoloqTrainer(root, { now }); }
+      catch { this.log("operation-error", { operation: "poloq-history", errorCode: "STORAGE_ERROR", status: "error" }); }
+      this.poloqEngine = new PoloqEngine(root, { now, WebSocketImpl, trainer: this.poloqTrainer });
+      this.strategyLearningFailed = false;
       const spotSettings = () => this.modelSettings.settingsFor("paper-auto", "spot");
       const futuresSettings = () => this.modelSettings.settingsFor("paper-futures", "futures");
       this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
         log: this.log,
+        strategySelection: () => this.strategyMemory.selected("paper-auto", "spot"),
+        poloqFlow: this.poloqEngine,
         scanSettings: () => {
           const settings = spotSettings();
           return { ...settings, paperSpotHoldMinutes: settings.maxHoldMinutes };
@@ -123,16 +137,22 @@ class TradingService {
           return { targetPct: dailyProfitTargetPct, action: dailyGoalAction };
         } });
       this.futuresPaper = new FuturesPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
+        strategySelection: () => this.strategyMemory.selected("paper-futures", "futures"),
+        poloqFlow: this.poloqEngine,
         scanSettings: () => {
           const settings = futuresSettings();
           return { ...settings, paperFuturesHoldMinutes: settings.maxHoldMinutes };
         },
         log: this.log });
+      this.strategyMemory.excludeExisting("paper-auto", "spot", this.autoPaper.state);
+      this.strategyMemory.excludeExisting("paper-futures", "futures", this.futuresPaper.state);
       this.spotStudy = new SpotStudy(root, { bybit: () => this.getBybit(), now, monotonicNow });
       this.appOperations = new AppOperations(this, { readAccountCredentials, manageCredentials });
       const language = () => this.appSettings.state.language;
       this.exchangeTrading = new ExchangeTrading(root, { bybit: () => this.getBybit(), now, monotonicNow,
         scanSettings: (environment, market) => this.modelSettings.settingsFor(environment, market),
+        strategySelection: (environment, market) => this.strategyMemory.selected(environment, market),
+        poloqFlow: this.poloqEngine,
         readCredentials: readAccountCredentials, manageCredentials,
         language, log: this.log });
       this.demoOrders = new DemoOrders(root, { bybit: () => this.getBybit(), now, monotonicNow,
@@ -314,8 +334,14 @@ class TradingService {
     }
     if (FUTURES_COMMANDS.includes(command?.type)) return this.dispatchFutures(command);
     if (MODEL_COMMANDS.includes(command?.type)) return this.dispatchModelSettings(command);
+    if (STRATEGY_COMMANDS.includes(command?.type)) return this.dispatchStrategySettings(command);
+    if (HISTORY_COMMANDS.includes(command?.type)) return this.dispatchPoloqTraining(command);
     if (EXCHANGE_COMMANDS.includes(command?.type)) {
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+      if (command.type === "exchangeStart" && command.environment === "live-trading"
+          && command.confirmed === true && this.poloqTrainer?.status.state === "running") {
+        throw error("VALIDATION_ERROR", "Zakończ trening archiwalny przed uruchomieniem automatu Live.");
+      }
       if (["exchangeStart", "exchangeClose"].includes(command.type) && command.environment === "demo-trading"
           && command.market === "spot" && this.demoOrders.operation.busy) {
         throw error("QUOTE_WAIT", "Zaczekaj na zakończenie obsługi ręcznych zleceń Demo.");
@@ -415,6 +441,44 @@ class TradingService {
     return this.exchangeTrading.isActive(environment, market);
   }
 
+  dispatchPoloqTraining(command) {
+    if (!command || !HISTORY_COMMANDS.includes(command.type)
+        || Reflect.ownKeys(command).length !== (command.type === "poloqTrainStart" ? 2 : 1)
+        || (command.type === "poloqTrainStart" && !Object.hasOwn(command, "options"))) {
+      throw error("VALIDATION_ERROR", "Nieprawidłowa komenda treningu Poloq strategy.");
+    }
+    if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
+    if (!this.poloqTrainer) {
+      if (command.type === "poloqTrainStart") throw error("VALIDATION_ERROR", HISTORY_STORAGE_MESSAGE);
+      return { state: "unavailable", message: HISTORY_STORAGE_MESSAGE, progress: null, models: [] };
+    }
+    if (command.type === "poloqTrainStart") {
+      if (["spot", "futures"].some(market => this.exchangeTrading.isActive("live-trading", market))) {
+        throw error("VALIDATION_ERROR", "Zatrzymaj automaty Live przed obciążającym treningiem archiwalnym.");
+      }
+      return this.poloqTrainer.start(command.options);
+    }
+    return command.type === "poloqTrainCancel"
+      ? this.poloqTrainer.cancel() : this.poloqTrainer.snapshot();
+  }
+
+  dispatchStrategySettings(command) {
+    if (!command || !STRATEGY_COMMANDS.includes(command.type)
+        || Reflect.ownKeys(command).length !== (command.type === "strategySnapshot" ? 3 : 4)
+        || !["type", "environment", "market", ...(command.type === "saveStrategySelection" ? ["selection"] : [])]
+          .every(field => Object.hasOwn(command, field))) {
+      throw error("VALIDATION_ERROR", "Nieprawidłowa operacja strategii.");
+    }
+    if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
+    const { environment, market } = command;
+    const active = this.isModelActive(environment, market);
+    const snapshot = command.type === "saveStrategySelection"
+      ? this.strategyMemory.save(environment, market, command.selection, active)
+      : this.strategyMemory.snapshot(environment, market, active);
+    return { ...snapshot, learningError: this.strategyLearningFailed,
+      poloqResearch: this.poloqEngine.summary(market), poloqStorageError: this.poloqEngine.storageFailed };
+  }
+
   dispatchModelSettings(command) {
     modelCommand(command);
     if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
@@ -446,6 +510,16 @@ class TradingService {
     if (this.fault || this.closed) return;
     this.autoPaper.tick();
     this.futuresPaper.tick();
+    if (!this.strategyLearningFailed) {
+      try {
+        this.strategyMemory.observePaper("paper-auto", "spot", this.autoPaper.state, this.autoPaper.lastEntryStrategy);
+        this.strategyMemory.observePaper("paper-futures", "futures", this.futuresPaper.state, this.futuresPaper.lastEntryStrategy);
+      } catch {
+        // Learning records must never interrupt quote handling or protective exits.
+        this.strategyLearningFailed = true;
+        this.log("operation-error", { operation: "strategy-memory", errorCode: "STORAGE_ERROR", status: "error" });
+      }
+    }
     this.spotStudy.tick();
     this.exchangeTrading.tick();
     if (this.monotonicNow() >= this.nextHeartbeatAt) {
@@ -499,6 +573,9 @@ class TradingService {
     this.demoOrders?.close();
     this.exchangeTrading?.close();
     this.modelSettings?.close();
+    this.strategyMemory?.close();
+    this.poloqEngine?.close();
+    this.poloqTrainer?.close();
     this.appSettings?.close();
     for (const store of Object.values(this.stores)) store.close();
     this.diagnostics?.close();

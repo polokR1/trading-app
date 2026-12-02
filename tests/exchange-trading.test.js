@@ -43,7 +43,7 @@ test("a quote exactly at a decimal target activates the trailing stop", () => {
   assert.ok(validProtection(next, "long"));
 });
 
-function setup(t, { market = "spot", environment = "live-trading", patch = {} } = {}) {
+function setup(t, { market = "spot", environment = "live-trading", strategy, poloqFlow, patch = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), "poloqp-exchange-"));
   const books = [];
   let now = Date.UTC(2026, 10, 26, 10);
@@ -55,7 +55,7 @@ function setup(t, { market = "spot", environment = "live-trading", patch = {} } 
   const sent = [];
   const profiles = [];
   const scanner = { scan: async () => ({ time: now, checked: 1, candidates: [
-    { symbol: "EXAMPLEUSDT", side: market === "futures" ? "short" : "long", score: 2, costPct: 0.25, bid: price, ask: price }
+    { symbol: "EXAMPLEUSDT", side: market === "futures" ? "short" : "long", score: 2, costPct: 0.25, bid: price, ask: price, strategy }
   ] }) };
   const bybit = {
     tradingIdentity: async () => ({ uid }),
@@ -76,7 +76,7 @@ function setup(t, { market = "spot", environment = "live-trading", patch = {} } 
     tradingFind: async () => remote,
     tradingFunding: async () => []
   };
-  const dependencies = { environment, market, bybit: () => bybit, now: () => now, monotonicNow: () => now, scanner,
+  const dependencies = { environment, market, bybit: () => bybit, now: () => now, monotonicNow: () => now, scanner, poloqFlow,
     readCredentials: async profile => { profiles.push(profile); return { key: "mock-key", secret: "mock-secret" }; } };
   const create = () => { const book = new ExchangeBook(root, dependencies); books.push(book); return book; };
   const book = create();
@@ -146,6 +146,42 @@ test("Live Spot persists its intent, observes fills and reconciles a fee paid in
   assert.deepEqual(new Set(f.profiles), new Set(["live-trading"]));
   await f.step();
   assert.equal(f.sent.length, 2, "does not re-enter the same symbol during the same bar");
+});
+
+test("Live order handling refuses Poloq even if the scanner passes it as an entry candidate", async t => {
+  for (const market of ["spot", "futures"]) {
+    const f = setup(t, { market, strategy: "poloq" });
+    const instrument = t.mock.method(f.bybit, "tradingInstrument");
+    f.book.configure(config);
+    f.book.start(true);
+    await f.book.tick();
+    const view = f.book.snapshot();
+    assert.equal(view.pending, null, market);
+    assert.deepEqual(f.sent, [], market);
+    assert.equal(instrument.mock.callCount(), 0, market);
+    assert.match(view.lastScan.reason, /Live tylko do podglądu/);
+  }
+});
+
+test("Demo rechecks Poloq flow after refreshing the execution quote", async t => {
+  let fresh = true;
+  const poloqFlow = { isFresh: () => fresh };
+  const f = setup(t, { environment: "demo-trading", market: "futures", strategy: "poloq", poloqFlow });
+  const quote = f.bybit.tradingQuote;
+  f.bybit.tradingQuote = async (...args) => {
+    fresh = false;
+    return quote(...args);
+  };
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  assert.equal(f.book.snapshot().pending, null);
+  assert.deepEqual(f.sent, []);
+  f.bybit.tradingQuote = quote;
+  fresh = true;
+  await f.step();
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.sent[0].target, "demo-trading");
 });
 
 test("a lost POST response is reconciled after restarting without replaying or automatically arming", async t => {

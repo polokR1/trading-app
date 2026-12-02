@@ -8,14 +8,16 @@ if (!process.versions.electron) {
   const root = path.join(__dirname, "..");
   fs.mkdirSync(path.join(root, ".runtime"), { recursive: true });
   const scratch = fs.mkdtempSync(path.join(root, ".runtime", "desktop-smoke-"));
+  const history = process.argv.includes("--history");
   const environment = {
     ...process.env, POLOQP_SMOKE_DIRECTORY: scratch,
     POLOQP_SMOKE_MARKET_DATA: process.argv.includes("--market") ? "1" : "0",
-    POLOQP_SMOKE_AUTO_DATA: process.argv.includes("--auto") ? "1" : "0"
+    POLOQP_SMOKE_AUTO_DATA: process.argv.includes("--auto") ? "1" : "0",
+    POLOQP_SMOKE_HISTORY_DATA: history ? "1" : "0"
   };
   delete environment.ELECTRON_RUN_AS_NODE;
   const child = spawn(require("electron"), [__filename], { env: environment, windowsHide: true, stdio: "inherit" });
-  const timeout = setTimeout(() => child.kill(), 65000);
+  const timeout = setTimeout(() => child.kill(), history ? 120000 : 65000);
   child.on("error", error => { clearTimeout(timeout); console.error(error.message); process.exitCode = 1; });
   child.on("exit", code => {
     clearTimeout(timeout);
@@ -45,7 +47,36 @@ if (!process.versions.electron) {
   app.setPath("userData", process.env.POLOQP_SMOKE_DIRECTORY);
   app.on("window-all-closed", () => {});
   let runtime;
+  const rendererErrors = [];
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function smokeRuntime() {
+    const instance = new DesktopRuntime(process.env.POLOQP_SMOKE_DIRECTORY);
+    const command = instance.client.command;
+    instance.client.command = function (request) {
+      switch (request.type) {
+        case "connectionStatus":
+        case "exchangeConnection":
+          return Promise.resolve({ ok: true, snapshot: { configured: false, reading: false } });
+        case "demoOrdersSnapshot":
+          return Promise.resolve({ ok: true, snapshot: { connection: { configured: false, status: "idle" }, orders: [] } });
+        case "manageConnection":
+        case "refreshAccount":
+        case "demoOrderConnection":
+        case "demoPlaceOrder":
+        case "demoCancelOrder":
+        case "demoResolveUnknown":
+        case "demoRefreshOrders":
+        case "exchangeRefresh":
+        case "exchangeClose":
+          assert.fail("Private operation in public smoke fixture: " + request.type);
+        case "exchangeStart":
+          assert.equal(request.confirmed, false);
+          break;
+      }
+      return command.call(this, request);
+    };
+    return instance;
+  }
   async function ready(client) {
     const until = Date.now() + 12000;
     while (client.status.state === "starting" && Date.now() < until) await wait(25);
@@ -216,6 +247,46 @@ if (!process.versions.electron) {
     assert.equal(await page(window, "document.getElementById('application-settings').contains(document.getElementById('paper-spot-model-batch'))"), false);
     await page(window, "document.getElementById('close-settings').click()");
   }
+  async function exercisePoloqTraining(window) {
+    const spot = (await page(window, "window.poloqp.poloqTrainStatus()")).snapshot;
+    assert.equal(spot.state, "idle");
+    assert.deepEqual(spot.models, []);
+    const invalid = await page(window, "window.poloqp.poloqTrainStart({ days: 2 })");
+    assert.equal(invalid.error.code, "VALIDATION_ERROR");
+    const prefix = "paper-futures-model-train-";
+    await page(window, "document.getElementById('paper-futures-tab').click()");
+    await until(window, `document.getElementById('${prefix}start')?.matches(':enabled')`, "training controls ready");
+    for (const [field, values] of [["days", ["1", "3", "7", "30"]], ["horizon", ["15", "30", "60"]]]) {
+      assert.deepEqual(await page(window, `[...document.getElementById('${prefix}${field}').options].map(option => option.value)`), values);
+    }
+    if (process.env.POLOQP_SMOKE_HISTORY_DATA !== "1") return null;
+
+    await page(window, `{
+      document.getElementById('${prefix}symbol').value = 'LTCUSDT';
+      document.getElementById('${prefix}days').value = '1';
+      document.getElementById('${prefix}horizon').value = '15';
+      document.getElementById('${prefix}start').click();
+    }`);
+    await until(window, "window.poloqp.poloqTrainStatus().then(r => ['complete', 'error'].includes(r.snapshot?.state))",
+      "Futures archive processed", 70000);
+    const result = (await page(window, "window.poloqp.poloqTrainStatus()")).snapshot;
+    assert.equal(result.state, "complete", result.message);
+    const model = result.models.find(row => row.market === "futures" && row.symbol === "LTCUSDT" && row.days === 1);
+    assert.ok(model?.historicalTrades > 0);
+    assert.ok(model.totalSamples > 0);
+    assert.equal(model.validatedGroups, 0);
+    await page(window, `document.getElementById('${prefix}refresh').click()`);
+    await until(window, `document.getElementById('${prefix}results').tBodies[0].rows.length > 0`, "historical report rendered");
+    await page(window, `{
+      const field = document.getElementById('${prefix}view');
+      field.value = 'week-hour';
+      field.dispatchEvent(new Event('change'));
+    }`);
+    assert.equal(await page(window, `document.getElementById('${prefix}weekday').disabled`), false);
+    assert.ok(await page(window, `document.getElementById('${prefix}results').tBodies[0].rows.length`) > 0);
+    return { market: model.market, symbol: model.symbol, endDate: model.endDate,
+      trades: model.historicalTrades, samples: model.totalSamples };
+  }
   async function until(window, condition, label, timeout = 4000) {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
@@ -323,10 +394,15 @@ if (!process.versions.electron) {
     return evidence;
   }
   app.whenReady().then(async () => {
-    runtime = new DesktopRuntime(process.env.POLOQP_SMOKE_DIRECTORY);
+    runtime = smokeRuntime();
     const tray = runtime.createTray(() => {});
     assert.equal(tray.isDestroyed(), false);
     const window = runtime.createWindow();
+    window.webContents.on("console-message", details => {
+      if (details.level === "error" && rendererErrors.length < 20) {
+        rendererErrors.push(`${details.sourceId}:${details.lineNumber} ${details.message}`);
+      }
+    });
     if (window.webContents.isLoading()) await once(window.webContents, "did-finish-load");
     await ready(runtime.client);
     assert.equal(await page(window, "document.title"), "PoloqP Trading AI · Windows");
@@ -343,8 +419,8 @@ if (!process.versions.electron) {
       "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "exchangeClose", "exchangeConfigure",
       "exchangeConnection", "exchangeRefresh", "exchangeRiskAdvice", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoNewRiskSession", "futuresAutoSnapshot",
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
-      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
-      "status", "step", "suggestModelSettings"]);
+      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "saveStrategySelection", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
+      "status", "step", "strategySnapshot", "poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "suggestModelSettings"].sort());
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);
@@ -362,6 +438,17 @@ if (!process.versions.electron) {
     assert.equal(unusedMarket.feed.spot.status, "idle");
     const marketEvidence = process.env.POLOQP_SMOKE_MARKET_DATA === "1" ? await exerciseMarkets(window) : null;
     const autoEvidence = await exerciseAuto(window, process.env.POLOQP_SMOKE_AUTO_DATA === "1");
+    // The strategy panel is available over the same isolated IPC and does not
+    // change the state or credentials of a different environment.
+    const initialStrategies = await page(window, "window.poloqp.strategySnapshot('paper-auto','spot')");
+    assert.equal(initialStrategies.ok, true);
+    assert.deepEqual(initialStrategies.snapshot.selection, ["model"]);
+    const configuredStrategies = await page(window,
+      "window.poloqp.saveStrategySelection('paper-auto','spot',['trend','breakout'])");
+    assert.equal(configuredStrategies.ok, true);
+    assert.deepEqual(configuredStrategies.snapshot.selection, ["trend", "breakout"]);
+    const liveStrategies = await page(window, "window.poloqp.strategySnapshot('live-trading','spot')");
+    assert.deepEqual(liveStrategies.snapshot.selection, ["model"]);
     const otherWindow = new BrowserWindow(windowOptions(runtime.session));
     restrictWindow(otherWindow);
     await otherWindow.loadURL(pageURL);
@@ -414,9 +501,10 @@ if (!process.versions.electron) {
     try {
       await exerciseExchangePanel(window, () => { hasLiveTradingKey = true; });
       await exerciseExchangeWallet(window, walletReads);
+      await exerciseModelSettings(window);
     }
     finally { runtime.client.command = command; }
-    await exerciseModelSettings(window);
+    const historyEvidence = await exercisePoloqTraining(window);
     const liveRead = await page(window, `window.poloqp.refreshDemo('live')`);
     assert.equal(liveRead.error.code, "ENVIRONMENT_BLOCKED");
     const invalid = await page(window, `window.poloqp.configure('paper','spot',{size:NaN})`);
@@ -465,7 +553,7 @@ if (!process.versions.electron) {
     assert.equal(haltedFutures.snapshot.running, false);
     await runtime.quit();
     assert.equal(tray.isDestroyed(), true);
-    runtime = new DesktopRuntime(process.env.POLOQP_SMOKE_DIRECTORY);
+    runtime = smokeRuntime();
     runtime.createTray(() => {});
     const reopened = runtime.createWindow();
     if (reopened.webContents.isLoading()) await once(reopened.webContents, "did-finish-load");
@@ -511,7 +599,7 @@ if (!process.versions.electron) {
     await runtime.quit();
     assert.equal(runtime.client.exited, true);
     assert.equal(reopened.isDestroyed(), true);
-    runtime = new DesktopRuntime(process.env.POLOQP_SMOKE_DIRECTORY);
+    runtime = smokeRuntime();
     const stopped = runtime.createWindow();
     if (stopped.webContents.isLoading()) await once(stopped.webContents, "did-finish-load");
     await ready(runtime.client);
@@ -525,6 +613,11 @@ if (!process.versions.electron) {
     assert.equal(spotSettings.settings.maxHoldMinutes, 105);
     assert.equal(futureSettings.settings.maxHoldMinutes, 120);
     assert.equal(futureSettings.settings.analysisSize, 6);
+    if (historyEvidence) {
+      const trained = (await page(stopped, "window.poloqp.poloqTrainStatus()")).snapshot.models;
+      assert.ok(trained.some(model => model.symbol === historyEvidence.symbol && model.endDate === historyEvidence.endDate
+        && model.historicalTrades === historyEvidence.trades));
+    }
     await page(stopped, "document.getElementById('paper-tab').click()");
     runtime.client.child.kill();
     await once(runtime.client.child, "exit");
@@ -532,13 +625,15 @@ if (!process.versions.electron) {
     assert.equal((await page(stopped, `window.poloqp.open('paper','spot','long')`)).ok, false);
     await until(stopped, `document.getElementById('engine-badge').textContent==='Silnik niedostępny' && document.getElementById('long').disabled && document.getElementById('run').disabled && document.getElementById('settings-fields').disabled`, "Engine crash visibly blocks UI");
     await runtime.quit();
-    const message = "PASS Electron: sender and renderer isolation, Paper, Bybit Demo/Live limit entry and confirmation, persisted data, emergency halt, tray, stopped restart and engine failure.";
-    fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: true, message, marketEvidence, autoEvidence }, null, 2));
+    const message = "PASS Electron: sender and renderer isolation, Paper, Bybit Demo/Live limit entry and confirmation, Poloq training UI, persisted data, emergency halt, tray, stopped restart and engine failure.";
+    fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: true, message, marketEvidence, autoEvidence, historyEvidence }, null, 2));
     if (marketEvidence) console.log(JSON.stringify(marketEvidence));
     if (autoEvidence) console.log(JSON.stringify(autoEvidence));
+    if (historyEvidence) console.log(JSON.stringify(historyEvidence));
     app.exit(0);
   }).catch(async error => {
-    fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: false, message: error.stack }));
+    const message = [error.stack, ...rendererErrors].join("\n");
+    fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: false, message }));
     if (runtime) await runtime.quit();
     app.exit(1);
   });

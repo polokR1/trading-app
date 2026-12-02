@@ -425,6 +425,8 @@
         element.classList.toggle("negative", Number.isFinite(value) && value < 0);
       }
     }
+    window.poloqpFinancial?.metric("exchange-performance-fees", result?.fees, "cost");
+    window.poloqpFinancial?.metric("exchange-performance-funding", result?.funding);
     write("exchange-performance-trades", number(result?.closedTrades));
     const notes = [];
     if (result?.limitedHistory) notes.push("Starsze zlecenia są poza limitem lokalnej historii. Wynik nie jest sumą od początku konta.");
@@ -483,6 +485,8 @@
         number(order.qty), number(order.price), number(order.filledQty), number(order.averagePrice),
         number(order.feeUsdt), number(order.netPnl), orderIds(order)
       ]) row.insertCell().textContent = value;
+      window.poloqpFinancial?.tone(row.cells[8], order.feeUsdt, "cost");
+      window.poloqpFinancial?.tone(row.cells[9], order.netPnl);
     }
   }
 
@@ -496,6 +500,7 @@
     write("exchange-position-qty", number(position?.qty));
     write("exchange-position-price", number(position?.entryPrice));
     write("exchange-position-pnl", number(position?.unrealizedPnl));
+    window.poloqpFinancial?.metric("exchange-position-pnl", position?.unrealizedPnl);
     writeTime("exchange-position-time", position?.openedAt);
     write("exchange-position-max-hold", number(position?.maxHoldMinutes, "min"));
     writeTime("exchange-position-deadline", position?.holdDeadline);
@@ -549,9 +554,13 @@
     for (const item of reviewed) {
       const row = body.insertRow();
       const label = item.eligible ? "Sygnał spełnia warunki" : "Odrzucono";
-      for (const value of [item.symbol || "—", side(item.side, mode.market), percent(item.score), percent(item.costPct),
+      for (const value of [item.symbol || "—", side(item.side, mode.market), item.strategy || "—", number(item.flow?.buyUsdt), number(item.flow?.sellUsdt),
+         percent(Number.isFinite(item.flow?.imbalance) ? 100 * item.flow.imbalance : null), percent(item.score), percent(item.costPct),
         t(label), t(item.reason || "")]) row.insertCell().textContent = value;
-      row.cells[4].className = item.eligible ? "positive" : "muted";
+      row.cells[8].className = item.eligible ? "positive" : "muted";
+      window.poloqpFinancial?.tone(row.cells[5], item.flow?.imbalance);
+      window.poloqpFinancial?.tone(row.cells[6], item.score);
+      window.poloqpFinancial?.tone(row.cells[7], item.costPct, "cost");
     }
   }
 
