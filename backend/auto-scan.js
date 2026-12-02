@@ -138,6 +138,7 @@ function rankCandidates(analysis, market, now, minNetPct = MIN_NET_PCT) {
     const midpoint = ticker.bid + (ticker.ask - ticker.bid) / 2;
     const drift = 100 * (midpoint / reference - 1);
     const conservativeCost = Math.max(view.costPct, costPct(ticker));
+    if (view.strategy === "poloq" && view.netPct === null) return { ...view, costPct: conservativeCost };
     const estimate = netReturn(100 * (target / Math.max(reference, midpoint) - 1), conservativeCost);
     const priced = { ...view, costPct: conservativeCost, netPct: estimate };
     if (!view.eligible) return priced;
