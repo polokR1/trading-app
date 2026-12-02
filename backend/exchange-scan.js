@@ -15,7 +15,12 @@ class ExchangeScanner {
     this.now = now;
     this.scanSettings = scanSettings;
     this.strategySelection = strategySelection;
-    this.poloqFlow = poloqFlow;
+    this.poloqFlow = poloqFlow ? {
+      watch: (market, symbols) => poloqFlow.watch(market, symbols, environment + "/" + market),
+      unwatch: market => poloqFlow.unwatch?.(market, environment + "/" + market),
+      evaluate: (...args) => poloqFlow.evaluate(...args),
+      isFresh: (...args) => poloqFlow.isFresh(...args)
+    } : null;
     this.visitedSymbols = new Set();
   }
 
