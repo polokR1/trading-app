@@ -14,11 +14,11 @@ Silnik utrzymuje do 8 najbardziej płynnych par kryptowalutowych na każdy rynek
 
 ## Jak silnik uczy się pór tygodnia
 
-Niezależna lokalna baza SQLite zapisuje próbki rzeczywistej presji kupna/sprzedaży (jedna próbka na 15 minut dla pary). Zapisuje cenę dostępną **w chwili obserwacji**, a wynik po kosztach oblicza dopiero z aktualnego odczytu kursu po co najmniej 15 minutach. Jeśli nastąpi długa przerwa, próbkę oznacza jako niekompletną; nie używa ostatniej znanej ceny do dopisywania rzekomych rezultatów.
+Niezależna lokalna baza SQLite zapisuje próbki rzeczywistej presji kupna/sprzedaży. Aby nie utracić historii weekendów, dla każdej pary i każdego sześciogodzinnego okresu UTC rejestruje najwyżej jedną nową próbkę na dzień, z godziną obserwacji rotowaną codziennie. Odróżnia to pomiary zgromadzone przez wiele tygodni od krótkich chwil dużej aktywności. Zapisuje cenę dostępną **w chwili obserwacji**, a wynik po kosztach oblicza dopiero z aktualnego odczytu kursu po co najmniej 15 minutach. Jeśli nastąpi długa przerwa, próbkę oznacza jako niekompletną; nie używa ostatniej znanej ceny do dopisywania rzekomych rezultatów.
 
 Wyniki analizujemy w ośmiu grupach: dzień roboczy/weekend × cztery sześciogodzinne okna UTC. W każdej grupie i dla każdej pary/kierunku badanie wymaga **minimum 30 zamkniętych pomiarów**, chronologicznie dzielonych na pierwsze 60% (część referencyjna) i późniejsze 40% (część sprawdzająca). Obie średnie po kosztach muszą być dodatnie, a więcej niż 55% wyników późniejszego okresu dodatnich. Nawet wtedy jest to **hipoteza statystyczna do badania**, nie gwarancja ani pełny walk-forward.
 
-W pamięci do 3000 ostatnich obserwacji agregowane są również wyniki we wszystkich 168 godzinach UTC (poniedziałek–niedziela × 24h). Zobaczysz je w panelu wyboru strategii w sekcji „Poloq strategy — zaobserwowany przepływ i kalendarz UTC”. Dane do tej pamięci są gromadzone **tylko podczas aktywnego działania skanera/połączenia z WebSocket**; aplikacja nie odtwarza brakujących historycznych transakcji na podstawie świec.
+W pamięci do 15 000 ostatnich obserwacji agregowane są również wyniki we wszystkich 168 godzinach UTC (poniedziałek–niedziela × 24h). Zobaczysz je w panelu wyboru strategii w sekcji „Poloq strategy — zaobserwowany przepływ i kalendarz UTC”. Dane do tej pamięci są gromadzone **tylko podczas aktywnego działania skanera/połączenia z WebSocket**; aplikacja nie odtwarza brakujących historycznych transakcji na podstawie świec. Wymóg 30 pomiarów w tej samej grupie godzinowej może wymagać wielu tygodni, zwłaszcza w weekendy. Nie należy traktować braku sygnałów podczas zbierania próbek jako awarii.
 
 ## Użycie i bezpieczeństwo
 
