@@ -62,7 +62,7 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
 
   const poloqOnly = selection?.includes("poloq")
     && !selection.some(id => ["model", "trend", "breakout"].includes(id));
-  if (selection?.includes("poloq")) poloqFlow?.watch("spot", eligible.slice(0, 8).map(item => item.ticker.symbol));
+  if (selection?.includes("poloq")) poloqFlow?.watch("spot", eligible.slice(0, 8).map(item => item.ticker.symbol), "paper-auto/spot");
   const candidates = [];
   async function analyzeInstrument({ ticker, instrument }) {
     const candidate = {
