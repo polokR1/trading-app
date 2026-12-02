@@ -143,12 +143,16 @@ test("research learns only from future quotes in stored 15m windows and stays av
   const book = create();
   const flow = { ready: true, imbalance: 0.6 };
   const week = 7 * 24 * 3_600_000;
+  const dayMs = 24 * 3_600_000;
   for (let n = 0; n < 30; n++) {
-    const at = Date.parse("2026-09-01T13:00:00Z") + Math.floor(n / 6) * week + (n % 6) * BAR;
+    // Thirty separate Tuesdays in the same 12–18 UTC block, with the
+    // scheduled observation hour rotating to avoid one-hour selection bias.
+    const noon = Date.parse("2026-09-01T12:00:00Z") + n * week;
+    const at = noon + (Math.floor(noon / dayMs) % 6) * 3_600_000;
     book.observe("spot", "BTCUSDT", flow, 100, 0.2, at);
     book.observe("spot", "BTCUSDT", { ready: false }, 101, 0.2, at + BAR);
   }
-  const checkAt = Date.parse("2026-12-01T14:00:00Z");
+  const checkAt = Date.parse("2027-05-01T14:00:00Z");
   const grade = book.grade("spot", "BTCUSDT", "long", checkAt);
   assert.equal(grade.samples, 30);
   assert.equal(grade.ready, true);
