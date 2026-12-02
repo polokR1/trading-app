@@ -474,8 +474,8 @@ class TradingService {
     this.futuresPaper.tick();
     if (!this.strategyLearningFailed) {
       try {
-        this.strategyMemory.observePaper("paper-auto", "spot", this.autoPaper.state);
-        this.strategyMemory.observePaper("paper-futures", "futures", this.futuresPaper.state);
+        this.strategyMemory.observePaper("paper-auto", "spot", this.autoPaper.state, this.autoPaper.lastEntryStrategy);
+        this.strategyMemory.observePaper("paper-futures", "futures", this.futuresPaper.state, this.futuresPaper.lastEntryStrategy);
       } catch {
         // Learning records must never interrupt quote handling or protective exits.
         this.strategyLearningFailed = true;
