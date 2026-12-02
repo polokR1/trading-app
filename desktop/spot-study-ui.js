@@ -47,6 +47,8 @@
       write(arm + "-closed", Number.isSafeInteger(metrics?.closed) ? counts.format(metrics.closed) : "—");
       write(arm + "-drawdown", Number.isFinite(metrics?.maxDrawdownPct) ? amounts.format(metrics.maxDrawdownPct) + "%" : "—");
       write(arm + "-blocked", Number.isSafeInteger(metrics?.blockedBars) ? counts.format(metrics.blockedBars) : "—");
+      window.poloqpFinancial?.metric("spot-study-" + arm + "-net", metrics?.net);
+      window.poloqpFinancial?.metric("spot-study-" + arm + "-drawdown", metrics?.maxDrawdownPct, "drawdown");
     }
 
     const scan = Number.isSafeInteger(snapshot?.scanAt) && snapshot.scanAt > 0 ? new Date(snapshot.scanAt) : null;
