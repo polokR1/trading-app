@@ -14,7 +14,8 @@ const LOOKBACK = 180_000;
 const MIN_TRADES = 36;
 const MIN_NOTIONAL = 10_000;
 const MIN_IMBALANCE = 0.30;
-const MAX_SYMBOLS = 8;
+const MAX_SYMBOLS = 16;
+const OWNER_MAX_AGE = 3 * 60_000;
 const MAX_SAMPLES = 15000;
 const MAX_EVENTS = 6000;
 const MAX_AGE = 12_000;
@@ -60,7 +61,7 @@ class PoloqFlow {
     this.WebSocketImpl = WebSocketImpl;
     this.closed = false;
     this.channels = new Map(MARKETS.map(market => [market, {
-      socket: null, connected: false, desired: [], ack: new Set(), pending: new Map(),
+      socket: null, connected: false, desired: [], owners: new Map(), ack: new Set(), pending: new Map(),
       items: new Map(), heartbeat: null, reconnect: null, lastPong: null, req: 0
     }]));
   }
@@ -161,20 +162,39 @@ class PoloqFlow {
       this.connect(market);
     }, 5000);
   }
-  watch(market, symbols) {
+  watch(market, symbols, owner = "default") {
     if (!MARKETS.includes(market) || !Array.isArray(symbols)
+        || typeof owner !== "string" || !/^[a-z0-9-]{1,48}(?:\/[a-z]{3,8})?$/.test(owner)
         || symbols.some(s => typeof s !== "string" || !USDT.test(s))) throw failure();
     if (this.closed) return;
-    const ch = this.channels.get(market), wanted = [...new Set(symbols)].slice(0, MAX_SYMBOLS);
+    const ch = this.channels.get(market), now = this.now();
+    // Independently running Paper/Demo/Live scanners must share a union of
+    // subscriptions rather than replace one another's warmed-up trade tape.
+    for (const [id, info] of ch.owners) {
+      if (now - info.time > OWNER_MAX_AGE) ch.owners.delete(id);
+    }
+    if (symbols.length) ch.owners.set(owner, { time: now, symbols: [...new Set(symbols)].slice(0, 8) });
+    else ch.owners.delete(owner);
+    const requested = new Set([...ch.owners.values()].flatMap(info => info.symbols));
+    // Keep already-warmed subscriptions when possible. New symbols consume only
+    // available capacity; there is never a flickering cross-market replacement.
+    const wanted = [
+      ...ch.desired.filter(symbol => requested.has(symbol)),
+      ...[...requested].filter(symbol => !ch.desired.includes(symbol))
+    ].slice(0, MAX_SYMBOLS);
     const removed = ch.desired.filter(symbol => !wanted.includes(symbol));
     const added = wanted.filter(symbol => !ch.desired.includes(symbol));
     ch.desired = wanted;
     for (const symbol of removed) { ch.ack.delete(symbol); ch.items.delete(symbol); }
-    if (ch.connected) {
+    if (!wanted.length) {
+      if (ch.reconnect) { clearTimeout(ch.reconnect); ch.reconnect = null; }
+      try { ch.socket?.close(); } catch { /* No stale signal */ }
+    } else if (ch.connected) {
       this.subscribe(market, "unsubscribe", removed);
       this.subscribe(market, "subscribe", added);
     } else this.connect(market);
   }
+  unwatch(market, owner = "default") { this.watch(market, [], owner); }
   snapshot(market, symbol, at = this.now()) {
     if (!MARKETS.includes(market) || typeof symbol !== "string" || !USDT.test(symbol)
         || !validTime(at)) throw failure();
@@ -313,7 +333,8 @@ class PoloqEngine {
     this.research = new PoloqResearch(root);
     this.storageFailed = false;
   }
-  watch(market, symbols) { this.flow.watch(market, symbols); }
+  watch(market, symbols, owner = "default") { this.flow.watch(market, symbols, owner); }
+  unwatch(market, owner = "default") { this.flow.unwatch(market, owner); }
   evaluate(market, symbol, side, mid, costPct, at = this.now()) {
     const snapshot = this.flow.snapshot(market, symbol, at);
     let grade = { ready: false, samples: 0, reason: "Poloq strategy: brak wystarczających danych." };
