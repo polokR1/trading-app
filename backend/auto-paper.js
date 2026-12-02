@@ -17,8 +17,8 @@ function commandError(message) {
 }
 
 class AutoPaper {
-  constructor(root, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings, strategySelection, log = () => {} }) {
-    Object.assign(this, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings, strategySelection });
+  constructor(root, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings, strategySelection, poloqFlow, log = () => {} }) {
+    Object.assign(this, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings, strategySelection, poloqFlow });
     this.log = log;
     this.diagnosticStatus = null;
     this.quotes = new RequestSlot();
@@ -351,7 +351,7 @@ class AutoPaper {
     if (market && !this.state.halt && !this.dailyPaused()) {
       this.scanner.start(time, SCAN_INTERVAL_MS, signal =>
         scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.(), this.visitedSymbols,
-          this.strategySelection?.()));
+          this.strategySelection?.(), this.poloqFlow));
     }
   }
 }
