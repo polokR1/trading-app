@@ -66,8 +66,8 @@ function checkState(state) {
         || !plain(entry) || !validSelection(entry.selection) || !validTime(entry.openedAt))
       || state.records.some(row => !plain(row) || typeof row.id !== "string" || row.id.length > 160
         || !KEYS.includes(row.key) || !validTime(row.openedAt) || !validTime(row.closedAt)
-        || row.closedAt < row.openedAt || !validSelection(row.selection)
-        && row.selection.join() !== "unattributed"
+        || row.closedAt < row.openedAt || (!validSelection(row.selection)
+          && !(Array.isArray(row.selection) && row.selection.length === 1 && row.selection[0] === "unattributed"))
         || !finite(row.netUsdt) || !finite(row.feesUsdt) || !finite(row.fundingUsdt)
         || typeof row.symbol !== "string" || !/^[A-Z0-9]{2,30}USDT$/.test(row.symbol))) throw invalid();
 }
