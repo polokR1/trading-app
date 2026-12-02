@@ -208,7 +208,7 @@ class AutoPaper {
     } else if (this.running && (!market || !current || !recent(current.newsTime, this.now(), FEED_MAX_AGE_MS))) {
       status = "waiting";
       message = !market ? this.quoteProblem ?? "Pobieranie świeżych notowań Bybit…"
-        : this.scanProblem ?? (current ? "Brak aktualnego odczytu komunikatów Bybit." : "Analiza zamkniętych świec i komunikatów…");
+        : this.scanProblem ?? (current ? "Brak aktualnego odczytu komunikatów Bybit." : "Analiza przepływu rynku, wybranych strategii i komunikatów…");
     } else if (this.running) {
       status = "running";
       message = candidates.some(candidate => candidate.eligible) ? "Skanowanie rynku i obsługa pozycji Paper."
