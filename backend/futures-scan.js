@@ -59,7 +59,7 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
   }).sort((a, b) => b.ticker.turnover - a.ticker.turnover);
   const poloqOnly = selection?.includes("poloq")
     && !selection.some(id => ["model", "trend", "breakout"].includes(id));
-  if (selection?.includes("poloq")) poloqFlow?.watch("futures", eligible.slice(0, 8).map(item => item.ticker.symbol));
+  if (selection?.includes("poloq")) poloqFlow?.watch("futures", eligible.slice(0, 8).map(item => item.ticker.symbol), "paper-futures/futures");
   async function analyzeInstrument({ ticker, instrument }) {
     const candidates = ["long", "short"].map(side => ({ symbol: ticker.symbol, side, instrument,
       costPct: Math.ceil(costPct(ticker, instrument) * 20) / 20, netPct: null, validationTrades: 0,
