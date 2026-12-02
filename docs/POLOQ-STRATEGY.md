@@ -27,6 +27,8 @@ W pamięci do 15 000 ostatnich obserwacji agregowane są również wyniki we wsz
 3. Nie traktuj danych z pierwszych minut jako sygnału. Przez okres gromadzenia obserwacji strategia będzie najczęściej blokować nowe wejścia, co jest zamierzone.
 4. Porównuj zapisane wyniki po kosztach, liczebność próbek, okresy referencyjne i późniejsze, a następnie przeprowadź niezależny test walk-forward oraz na giełdowym Demo.
 
+W obecnej wersji **Poloq strategy jest obserwacyjna na Live**: widać wartości przepływu i wyniki badania, ale jej własny sygnał nie może uruchomić rzeczywistego zlecenia. W Paper i Bybit Demo może otwierać symulowane/testowe wejścia, gdy ma wystarczająco dużo danych. To zabezpieczenie będzie można rozważyć do zmiany dopiero po niezależnych testach i wdrożeniu ochronnych zleceń giełdowych.
+
 Jeżeli wybrano wyłącznie Poloq strategy, skanery **nie żądają świec z API Bybit**. W przypadku wyboru wielu strategii pozostałe wybrane modele nadal mogą potrzebować świec do własnych sygnałów. Niezależnie od źródła sygnału obowiązują wcześniej istniejące filtry spreadu, płynności, wiadomości i ryzyka.
 
 To nie jest instrukcja bezpiecznego handlu rzeczywistymi środkami. Lokalne stop-loss i trailing-stop mogą przestać działać przy awarii aplikacji lub Internetu. Przed Live niezbędne jest sprawdzenie ochrony utrzymywanej po stronie Bybit.
