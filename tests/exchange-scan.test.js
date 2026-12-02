@@ -193,7 +193,7 @@ test("cancellation discards the result and preserves the next symbols", async ()
 
 
 test("Poloq research signals can be tested on Demo but cannot initiate real-money Live entries", async () => {
-  const flow = { watch() {}, evaluate(market, symbol, side, mid, costPct, time) {
+  const flow = { watch() {}, isFresh() { return true; }, evaluate(market, symbol, side, mid, costPct, time) {
     return { strategy: "poloq", ready: true, grossPct: 1,
       netPct: 1 - costPct, validationTrades: 40, validationNetPct: .5,
       reason: "Dodatnia historyczna próbka przepływu.",
