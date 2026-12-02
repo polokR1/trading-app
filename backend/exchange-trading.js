@@ -114,7 +114,7 @@ class ExchangeBook {
   constructor(root, { environment, market, bybit, now, monotonicNow, scanner, scanSettings, strategySelection, poloqFlow, readCredentials, log = () => {} }) {
     if (!EXCHANGE_PROFILES.includes(environment) || !EXCHANGE_MARKETS.includes(market)) throw commandError("Nieprawidłowy automat Bybit.");
     Object.assign(this, { environment, market, bybit, now, monotonicNow, readCredentials, log });
-    this.scanner = scanner ?? new ExchangeScanner({ market, bybit, now, scanSettings: () => scanSettings?.(environment, market),
+    this.scanner = scanner ?? new ExchangeScanner({ environment, market, bybit, now, scanSettings: () => scanSettings?.(environment, market),
       strategySelection: () => strategySelection?.(environment, market), poloqFlow });
     this.running = this.protecting = this.closed = this.closeRequested = this.readRequested = this.submitting = false;
     this.auth = this.account = this.job = this.controller = this.lastScan = this.lastReadFailure = this.mark = this.runUid = this.fatal = null;
