@@ -15,6 +15,7 @@ const adapters = require("./adapters");
 const { AppSettings } = require("./app-settings");
 const { ModelSettings, modelCommand, MODEL_COMMANDS } = require("./model-settings");
 const { StrategyMemory } = require("./strategy-memory");
+const { PoloqEngine } = require("./poloq-flow");
 const { AppOperations, APP_COMMANDS } = require("./app-operations");
 const { DemoOrders, DEMO_ORDER_COMMANDS } = require("./demo-orders");
 const { ExchangeTrading, EXCHANGE_COMMANDS } = require("./exchange-trading");
@@ -73,7 +74,7 @@ function initialSnapshot(environment) {
 
 class TradingService {
   constructor(root, {
-    bybit, now = Date.now, monotonicNow = () => performance.now(), diagnosticsLog,
+    bybit, now = Date.now, monotonicNow = () => performance.now(), diagnosticsLog, WebSocketImpl = globalThis.WebSocket,
     readCredentials = options => require("./windows-credentials").readDemoCredentials(options),
     readAccountCredentials = (environment, options) => require("./windows-credentials").readAccountCredentials(environment, options),
     manageCredentials = (environment, action, options) => require("./windows-credentials").manageCredentials(environment, action, options)
@@ -113,12 +114,14 @@ class TradingService {
       this.appSettings = new AppSettings(root);
       this.modelSettings = new ModelSettings(root, { legacy: () => this.appSettings.state.settings });
       this.strategyMemory = new StrategyMemory(root);
+      this.poloqEngine = new PoloqEngine(root, { now, WebSocketImpl });
       this.strategyLearningFailed = false;
       const spotSettings = () => this.modelSettings.settingsFor("paper-auto", "spot");
       const futuresSettings = () => this.modelSettings.settingsFor("paper-futures", "futures");
       this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
         log: this.log,
         strategySelection: () => this.strategyMemory.selected("paper-auto", "spot"),
+        poloqFlow: this.poloqEngine,
         scanSettings: () => {
           const settings = spotSettings();
           return { ...settings, paperSpotHoldMinutes: settings.maxHoldMinutes };
@@ -129,6 +132,7 @@ class TradingService {
         } });
       this.futuresPaper = new FuturesPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
         strategySelection: () => this.strategyMemory.selected("paper-futures", "futures"),
+        poloqFlow: this.poloqEngine,
         scanSettings: () => {
           const settings = futuresSettings();
           return { ...settings, paperFuturesHoldMinutes: settings.maxHoldMinutes };
@@ -142,6 +146,7 @@ class TradingService {
       this.exchangeTrading = new ExchangeTrading(root, { bybit: () => this.getBybit(), now, monotonicNow,
         scanSettings: (environment, market) => this.modelSettings.settingsFor(environment, market),
         strategySelection: (environment, market) => this.strategyMemory.selected(environment, market),
+        poloqFlow: this.poloqEngine,
         readCredentials: readAccountCredentials, manageCredentials,
         language, log: this.log });
       this.demoOrders = new DemoOrders(root, { bybit: () => this.getBybit(), now, monotonicNow,
@@ -536,6 +541,7 @@ class TradingService {
     this.exchangeTrading?.close();
     this.modelSettings?.close();
     this.strategyMemory?.close();
+    this.poloqEngine?.close();
     this.appSettings?.close();
     for (const store of Object.values(this.stores)) store.close();
     this.diagnostics?.close();
