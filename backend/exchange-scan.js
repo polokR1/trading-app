@@ -78,7 +78,7 @@ class ExchangeScanner {
       // Poloq strategy is research/Demo-only until the exchange holds
       // independent protective orders; never let a statistical experiment
       // initiate a new real-money entry on the current Live implementation.
-      const rawRanked = model.rankCandidates(analysis, market, at);
+      const rawRanked = model.rankCandidates(analysis, market, at, undefined, this.poloqFlow);
       const ranked = this.environment === "live-trading" ? rawRanked.map(candidate =>
         candidate.strategy === "poloq" && candidate.eligible
           ? { ...candidate, eligible: false,
