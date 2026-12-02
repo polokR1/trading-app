@@ -5,6 +5,7 @@ const { analyzePair, netReturn, MIN_NET_PCT, BAR_MS, TAKE_PCT } = require("./aut
 const { USDT_SYMBOL } = require("./bybit");
 const { SCAN_DEFAULTS } = require("./app-settings");
 const { selectScanBatch } = require("./scan-rotation");
+const { applyStrategyGate } = require("./strategy-policy");
 
 const FEE = MARKETS.spot.fee;
 const PRICE_BUFFER = 0.001;
@@ -46,7 +47,7 @@ async function fetchBatch(bybit, signal) {
   return [instruments.value, news.status === "fulfilled" ? news.value : null];
 }
 
-async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS, visitedSymbols) {
+async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS, visitedSymbols, selection) {
   const [list, newsFeed] = await fetchBatch(bybit, signal);
   const at = now();
   if (!recent(list.time, at, FEED_MAX_AGE_MS)) throw new Error("Instrument list expired.");
@@ -91,6 +92,7 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
       candidate.eligible = false;
       candidate.reason = "Ostrzeżenie w komunikatach Bybit.";
     }
+    applyStrategyGate(candidate, history.candles, market.time, "long", selection);
     return candidate;
   }
 
