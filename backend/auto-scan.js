@@ -5,7 +5,7 @@ const { analyzePair, netReturn, MIN_NET_PCT, BAR_MS, TAKE_PCT } = require("./aut
 const { USDT_SYMBOL } = require("./bybit");
 const { SCAN_DEFAULTS } = require("./app-settings");
 const { selectScanBatch } = require("./scan-rotation");
-const { applyStrategyGate } = require("./strategy-policy");
+const { selectSignal } = require("./strategy-policy");
 
 const FEE = MARKETS.spot.fee;
 const PRICE_BUFFER = 0.001;
@@ -78,12 +78,22 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     const last = history.candles.at(-1);
     if (!recent(history.time, now(), FEED_MAX_AGE_MS) || last?.time !== latestClosedBar(history.time)
         || latestClosedBar(history.time) !== latestClosedBar(market.time)) return candidate;
-    const model = analyze(history.candles, { costPct: candidate.costPct });
-    if (!model) return candidate;
+    // The chosen strategy creates the signal. Only an explicitly selected
+    // "model" strategy calls the regression model.
+    const model = !selection || selection.includes("model")
+      ? analyze(history.candles, { costPct: candidate.costPct }) : null;
+    const signalResult = selection
+      ? selectSignal(history.candles, market.time, "long", selection, candidate.costPct, "spot", model)
+      : model;
+    if (!signalResult) return candidate;
     Object.assign(candidate, {
-      netPct: model.netPct, validationTrades: model.validationTrades, validationNetPct: model.validationNetPct,
-      reference: last.close, target: last.close * (1 + Math.min(model.grossPct / 100, TAKE_PCT)),
-      eligible: model.ready, reason: model.ready ? "Spełnia warunki modelu." : "Brak wystarczającej przewagi po kosztach."
+      netPct: signalResult.netPct, validationTrades: signalResult.validationTrades,
+      validationNetPct: signalResult.validationNetPct, reference: last.close,
+      target: last.close * (1 + Math.min((signalResult.grossPct ?? 0) / 100, TAKE_PCT)),
+      eligible: signalResult.ready,
+      ...(selection ? { strategy: signalResult.strategy } : {}),
+      reason: signalResult.reason ?? (signalResult.ready
+        ? "Spełnia warunki modelu." : "Brak wystarczającej przewagi po kosztach.")
     });
     if (newsTime === null) {
       candidate.eligible = false;
@@ -92,7 +102,6 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
       candidate.eligible = false;
       candidate.reason = "Ostrzeżenie w komunikatach Bybit.";
     }
-    applyStrategyGate(candidate, history.candles, market.time, "long", selection);
     return candidate;
   }
 
