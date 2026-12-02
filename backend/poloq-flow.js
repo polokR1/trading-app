@@ -337,6 +337,14 @@ class PoloqEngine {
           (side === "long" ? "kupujących." : "sprzedających.")
           : grade.reason };
   }
+  isFresh(market, symbol, side, at = this.now()) {
+    if (!MARKETS.includes(market) || !["long", "short"].includes(side)) return false;
+    try {
+      const current = this.flow.snapshot(market, symbol, at);
+      return current.ready && (side === "long" ? current.imbalance >= MIN_IMBALANCE
+        : current.imbalance <= -MIN_IMBALANCE) && !this.storageFailed;
+    } catch { return false; }
+  }
   summary(market) { return this.research.summary(market); }
   close() { this.flow.close(); this.research.close(); }
 }
