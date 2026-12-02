@@ -140,3 +140,55 @@ test("validated trained profile may grade aligned 3m aggressive flow while past/
   assert.equal(book.grade("spot", "ETHUSDT", "long", model.endAt - 1000, .7, .3), null);
   assert.equal(book.grade("spot", "ETHUSDT", "long", model.endAt + 17 * 86_400_000, .7, .3), null);
 });
+
+
+test("worker progress saves versioned history only after complete and keeps prior model on failure/cancel", t => {
+  class FakeWorker extends EventEmitter {
+    static latest;
+    constructor(_path, options) {
+      super();
+      this.payload = options.workerData;
+      FakeWorker.latest = this;
+    }
+    terminate() { this.emit("exit", 0); return Promise.resolve(0); }
+  }
+  const root = mkdtempSync(path.join(os.tmpdir(), "poloq-hist-work-"));
+  const books = [];
+  t.after(() => {
+    for (const book of books) book.close();
+    rmSync(root, { force: true, recursive: true });
+  });
+  const a = new PoloqTrainer(root, { now: () => NOW, WorkerImpl: FakeWorker });
+  books.push(a);
+  assert.equal(a.start(base).state, "running");
+  const w1 = FakeWorker.latest;
+  assert.equal(w1.payload.options.symbol, "ETHUSDT");
+  w1.emit("message", { kind: "progress", value: { finished: 3, total: 7,
+    date: "2026-11-27", rows: 300000 } });
+  assert.equal(a.snapshot().progress.finished, 3);
+  assert.equal(a.snapshot().models.length, 0);
+  const model = { version: 1, market: base.market, symbol: base.symbol, days: 7,
+    endDate: base.endDate, horizonMinutes: base.horizonMinutes, costPct: base.costPct,
+    generatedAt: NOW, endAt: Date.parse("2026-12-02T00:00:00Z"),
+    historicalTrades: 500000, totalSamples: 100, trainSamples: 66, testSamples: 30,
+    testNetPct: .5, testWinRate: .7, validatedGroups: 1,
+    byTime: [], byHour: [], byWeekHour: [] };
+  w1.emit("message", { kind: "complete", model });
+  w1.emit("exit", 0);
+  assert.equal(a.snapshot().state, "complete");
+  assert.equal(a.snapshot().models[0].historicalTrades, 500000);
+  assert.equal(a.start({ ...base, days: 3 }).state, "running");
+  const w2 = FakeWorker.latest;
+  w2.emit("message", { kind: "error", code: "TRAIN_MISSING_DAY", message: "Brak dnia." });
+  w2.emit("exit", 1);
+  assert.equal(a.snapshot().state, "error");
+  assert.equal(a.snapshot().models.length, 1, "failed job must not overwrite previously saved model");
+  a.start({ ...base, days: 1 });
+  assert.equal(a.cancel().state, "cancelled");
+  assert.equal(a.snapshot().models.length, 1, "cancellation never erases a trained model");
+  a.close();
+  const b = new PoloqTrainer(root, { now: () => NOW });
+  books.push(b);
+  assert.equal(b.snapshot().models.length, 1);
+  assert.equal(b.snapshot().models[0].historicalTrades, 500000);
+});
