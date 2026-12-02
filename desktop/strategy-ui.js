@@ -45,14 +45,14 @@
       box.checked = mode.selected.has(box.value);
       box.disabled = !editable(panel);
     }
-    const hasSignal = ["model", "trend", "breakout"].some(id => mode.selected.has(id));
+    const hasSignal = ["model", "trend", "breakout", "poloq"].some(id => mode.selected.has(id));
     byId(panel, "save").disabled = !editable(panel) || !hasSignal
       || same(mode.selected, data?.selection ?? []);
     byId(panel, "refresh").disabled = !supported || !panel.ready || mode.busy;
     const message = mode.busy ? "Odczyt lub zapis danych strategii…"
       : mode.error ? mode.error
         : data?.learningError ? "Zapisywanie historii nauki nie działa. Sprawdź lokalną bazę."
-          : !hasSignal ? "Wybierz przynajmniej jedną strategię tworzącą sygnały: Model, Trend lub Wybicie."
+          : !hasSignal ? "Wybierz strategię tworzącą sygnały: Poloq strategy, Model, Trend albo Wybicie."
             : mode.message || "Zapisz wybrane strategie — będą używane do wyznaczania nowych sygnałów wejścia.";
     const status = byId(panel, "status");
     status.textContent = t(message);
@@ -143,7 +143,7 @@
   }
 
   async function save(panel, mode) {
-    if (!editable(panel) || !["model", "trend", "breakout"].some(id => mode.selected.has(id))) return;
+    if (!editable(panel) || !["model", "trend", "breakout", "poloq"].some(id => mode.selected.has(id))) return;
     mode.busy = true; mode.error = null;
     render(panel);
     try {
