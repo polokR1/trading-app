@@ -87,3 +87,28 @@ test("pre-existing historical trades are not re-labeled as newly learned strateg
   assert.equal(a.observePaper("paper-auto", "spot", state({ trades: [old] })), false);
   assert.equal(a.snapshot("paper-auto", "spot", false).recorded, 0);
 });
+
+
+test("stored outcomes can suggest a previously used Paper strategy without selecting it or starting Live", t => {
+  const { create } = fixture(t);
+  const a = create();
+  a.save("paper-auto", "spot", ["trend"], false);
+  for (let n = 0; n < 30; n++) {
+    const openedAt = FROM + n * 2 * 3_600_000;
+    const position = { symbol: "ETHUSDT", openedAt };
+    const evidence = { symbol: "ETHUSDT", side: "long", openedAt, strategy: "trend" };
+    a.observePaper("paper-auto", "spot", state({ positions: [position] }), evidence);
+    a.observePaper("paper-auto", "spot", state({ trades: [{
+      ...position, closedAt: openedAt + 900_000, pnl: 1.2, fees: 0.06
+    }] }));
+  }
+  const sample = a.snapshot("paper-auto", "spot", false);
+  assert.equal(sample.summary.byStrategy[0].trades, 30);
+  assert.deepEqual(sample.recommendation.selection, ["trend"]);
+  assert.equal(sample.recommendation.trades, 30);
+  assert.deepEqual(a.selected("paper-auto", "spot"), ["trend"]);
+  assert.equal(a.snapshot("live-trading", "spot", false).recommendation, null);
+  a.save("paper-auto", "spot", ["breakout"], false);
+  assert.deepEqual(a.selected("paper-auto", "spot"), ["breakout"],
+    "suggestions never overwrite the selected strategy");
+});
