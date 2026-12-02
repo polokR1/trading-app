@@ -22,7 +22,7 @@ class PoloqTrainer {
         || this.state.models.some(m => m?.version !== 1 || !["spot", "futures"].includes(m.market)
           || typeof m.symbol !== "string" || !/^[A-Z0-9]{2,30}USDT$/.test(m.symbol)
           || !Number.isSafeInteger(m.generatedAt) || !Array.isArray(m.byHour)
-          || !Array.isArray(m.byTime))) {
+          || !Array.isArray(m.byTime) || !Array.isArray(m.byWeekHour))) {
       this.store.close();
       throw Object.assign(new Error("Uszkodzony zapis modelu Poloq strategy."), { code: "STORE_INVALID" });
     }
@@ -41,7 +41,7 @@ class PoloqTrainer {
       totalSamples: m.totalSamples, trainSamples: m.trainSamples,
       testSamples: m.testSamples, testNetPct: m.testNetPct,
       testWinRate: m.testWinRate, validatedGroups: m.validatedGroups,
-      byHour: m.byHour, byTime: m.byTime
+      byHour: m.byHour, byTime: m.byTime, byWeekHour: m.byWeekHour
     })) };
   }
   start(options) {
@@ -71,7 +71,8 @@ class PoloqTrainer {
           const m = message.model;
           if (!m || m.market !== options.market || m.symbol !== options.symbol
               || m.days !== options.days || m.endDate !== options.endDate
-              || !Array.isArray(m.byTime) || !Array.isArray(m.byHour)) throw new Error();
+              || !Array.isArray(m.byTime) || !Array.isArray(m.byHour)
+              || !Array.isArray(m.byWeekHour)) throw new Error();
           const models = [
             ...this.state.models.filter(old => old.market !== m.market || old.symbol !== m.symbol),
             m
@@ -131,9 +132,13 @@ class PoloqTrainer {
     const hour = date.getUTCHours();
     const strength = Math.abs(imbalance) >= .6 ? "high" : "medium";
     const matches = row => row.ready && row.kind === weekend && row.side === side && row.strength === strength;
+    const weekday = date.getUTCDay();
+    const weekdayProfile = model.byWeekHour.find(row =>
+      row.ready && row.kind === "day-" + weekday && row.hour === hour
+        && row.side === side && row.strength === strength);
     const hourly = model.byHour.find(row => matches(row) && row.hour === hour);
     const band = model.byTime.find(row => matches(row) && row.hour === Math.floor(hour / 6) * 6);
-    const selected = hourly ?? band;
+    const selected = weekdayProfile ?? hourly ?? band;
     if (!selected) return null;
     const edgeNetPct = selected.edgeNetPct - Math.max(0, currentCost - model.costPct);
     return { ready: edgeNetPct >= MIN_NET_PCT, edgeNetPct,
