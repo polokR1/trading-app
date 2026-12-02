@@ -538,7 +538,9 @@
       ? count(market.scanned) + " / " + count(market.eligible) : "—";
     $("auto-market-analyzed").textContent = count(market?.analyzed);
     renderTable("auto-candidates", (snapshot?.candidates || []).map(candidate => [
-      candidate.symbol, candidate.strategy || "—", percent(candidate.netPct), percent(candidate.costPct), count(candidate.validationTrades),
+      candidate.symbol, candidate.strategy || "—", number(candidate.flow?.buyUsdt), number(candidate.flow?.sellUsdt),
+      percent(Number.isFinite(candidate.flow?.imbalance) ? 100 * candidate.flow.imbalance : null),
+      percent(candidate.netPct), percent(candidate.costPct), count(candidate.validationTrades),
       percent(candidate.validationNetPct), candidate.reason || (candidate.eligible ? "Spełnia warunki" : "Pominięta")
     ]));
     renderTable("auto-positions", (snapshot?.positions || []).map(position => [
