@@ -156,6 +156,31 @@ fieldset:disabled { opacity: .65; }
 #exchange-orders { font-variant-numeric: tabular-nums; }
 #exchange-orders td:last-child { min-width: 20ch; max-width: 30ch; white-space: normal; overflow-wrap: anywhere; }
 #exchange-confirmation { width: min(580px, calc(100vw - 36px)); }
+.financial-metrics, .financial-metrics.auto-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.financial-metrics > div { background: #151e2a; border: 1px solid #283548; border-radius: 12px; min-width: 0; padding: 16px; }
+.financial-metrics > div > span, .financial-metrics > div > small { color: #a6b6c9; font-size: .82rem; font-weight: 400; }
+.financial-metrics strong { display: block; margin-top: 7px; font-size: 1.2rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.financial-unavailable { color: #8497ae; }
+.strategy-chooser { margin: 16px 0; border-top: 1px solid #344760; padding-top: 14px; }
+.strategy-chooser h4 { margin: 0 0 8px; font-size: 1rem; }
+.strategy-chooser .strategy-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.strategy-option { border: 1px solid #344760; border-radius: 8px; background: #192637; padding: 10px; align-items: flex-start; }
+.strategy-option input { margin-top: 3px; flex-shrink: 0; }
+.strategy-evidence { margin-top: 14px; border-top: 1px solid #283548; padding-top: 12px; }
+.strategy-evidence table { font-size: .88rem; font-variant-numeric: tabular-nums; }
+.strategy-evidence td { overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .financial-metrics, .financial-metrics.auto-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .strategy-chooser .strategy-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .financial-metrics, .financial-metrics.auto-metrics { grid-template-columns: minmax(0, 1fr); }
+  .strategy-chooser .strategy-options { grid-template-columns: minmax(0, 1fr); }
+}
 footer p { margin-bottom: 0; }
 @media (max-width: 960px) {
   .mode-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
