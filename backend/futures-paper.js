@@ -243,7 +243,7 @@ class FuturesPaper {
     const previousPositions = next.positions.length;
     const closed = closePositions(next, market.tickers, market.time);
     const analysis = this.freshAnalysis(market);
-    let opened = false;
+    let opened = false, entrySignal = null;
     if (!closed && !next.halt && view.fundingComplete && analysis && (next.lastEntryBar === null || next.lastEntryBar < analysis.bar)) {
       const candidate = rankCandidates(analysis, market, this.now()).find(item => item.eligible
         && !next.positions.some(p => p.symbol === item.symbol));
@@ -251,10 +251,13 @@ class FuturesPaper {
         const raw = analysis.candidates.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
         opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time, candidate.side, raw?.instrument,
           this.scanSettings?.()?.paperFuturesHoldMinutes);
+        if (opened) entrySignal = { symbol: candidate.symbol, side: candidate.side,
+          openedAt: market.time, strategy: candidate.strategy ?? "model" };
       }
     }
     if (changed || closed || opened) {
       this.commit(next, next.halt ? "risk-limit" : closed ? "close-position" : opened ? "open-position" : "valuation-peak");
+      if (opened) this.lastEntryStrategy = entrySignal;
       if (riskStopped) this.emit("risk-stop", { risk: next.risk, drawdownPct: view.drawdownPct, reasonCode: "drawdown" });
       if (closed) for (const trade of next.trades.slice(0, Math.min(closed, next.trades.length))) this.emit("trade-close", { symbol: trade.symbol, side: trade.side, trade });
       if (opened && next.positions.length > previousPositions) {
