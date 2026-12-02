@@ -33,6 +33,8 @@ if (process.isMainFrame) {
     modelSettings: (environment, market) => invoke("modelSettings", environment, market),
     saveModelSettings: (environment, market, settings) => invoke("saveModelSettings", environment, market, settings),
     suggestModelSettings: (environment, market) => invoke("suggestModelSettings", environment, market),
+    strategySnapshot: (environment, market) => invoke("strategySnapshot", environment, market),
+    saveStrategySelection: (environment, market, selection) => invoke("saveStrategySelection", environment, market, selection),
     connectionStatus: environment => invoke("connectionStatus", environment),
     manageConnection: (environment, action) => invoke("manageConnection", environment, action),
     refreshAccount: environment => invoke("refreshAccount", environment),
