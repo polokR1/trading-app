@@ -343,8 +343,8 @@ if (!process.versions.electron) {
       "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "exchangeClose", "exchangeConfigure",
       "exchangeConnection", "exchangeRefresh", "exchangeRiskAdvice", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoNewRiskSession", "futuresAutoSnapshot",
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
-      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
-      "status", "step", "suggestModelSettings"]);
+      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "saveStrategySelection", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
+      "status", "step", "strategySnapshot", "suggestModelSettings"]);
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);
@@ -362,6 +362,17 @@ if (!process.versions.electron) {
     assert.equal(unusedMarket.feed.spot.status, "idle");
     const marketEvidence = process.env.POLOQP_SMOKE_MARKET_DATA === "1" ? await exerciseMarkets(window) : null;
     const autoEvidence = await exerciseAuto(window, process.env.POLOQP_SMOKE_AUTO_DATA === "1");
+    // The strategy panel is available over the same isolated IPC and does not
+    // change the state or credentials of a different environment.
+    const initialStrategies = await page(window, "window.poloqp.strategySnapshot('paper-auto','spot')");
+    assert.equal(initialStrategies.ok, true);
+    assert.deepEqual(initialStrategies.snapshot.selection, ["model"]);
+    const configuredStrategies = await page(window,
+      "window.poloqp.saveStrategySelection('paper-auto','spot',['trend','breakout'])");
+    assert.equal(configuredStrategies.ok, true);
+    assert.deepEqual(configuredStrategies.snapshot.selection, ["trend", "breakout"]);
+    const liveStrategies = await page(window, "window.poloqp.strategySnapshot('live-trading','spot')");
+    assert.deepEqual(liveStrategies.snapshot.selection, ["model"]);
     const otherWindow = new BrowserWindow(windowOptions(runtime.session));
     restrictWindow(otherWindow);
     await otherWindow.loadURL(pageURL);
