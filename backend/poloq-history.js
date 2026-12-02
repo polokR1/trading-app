@@ -223,8 +223,11 @@ function buildModel(options, allBuckets, generatedAt = Date.now()) {
     samples.push({ time, side, strength: Math.abs(imbalance) >= .6 ? "high" : "medium", netPct, movementPct });
     if (samples.length > MAX_SAMPLES) throw fail("TRAIN_LIMIT", "Zbyt dużo obserwacji w modelu.");
   }
-  if (samples.length < 18) throw fail("TRAIN_INSUFFICIENT",
-    "Za mało niezależnych sygnałów historycznych po uwzględnieniu filtrów.");
+  // Short intervals remain useful for exploratory reports, even with very
+  // few signals. The per-group validation minimums still prevent them from
+  // ever becoming an eligible Paper/Demo entry model.
+  if (samples.length < 6) throw fail("TRAIN_INSUFFICIENT",
+    "Za mało niezależnych sygnałów historycznych nawet do raportu opisowego (minimum 6).");
   const split = Math.floor(samples.length * .7);
   const test = samples.slice(split);
   const train = samples.slice(0, split)
