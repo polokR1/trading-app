@@ -95,6 +95,7 @@ class FuturesPaper {
   stop() {
     const wasRunning = this.running;
     this.running = false;
+    this.poloqFlow?.unwatch?.("futures", "paper-futures/futures");
     this.quotes.cancel(); this.scanner.cancel(); this.fundingReader.cancel();
     this.started.clear();
     this.market = null;
