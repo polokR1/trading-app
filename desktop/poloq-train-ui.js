@@ -41,15 +41,18 @@
       : "Brak zapisanego modelu dla tej pary i rynku. Wybierz datę i uruchom trening.";
     const table = id(panel, "results");
     const view = id(panel, "view").value;
+    const selectedDay = id(panel, "weekday").value;
+    id(panel, "weekday").disabled = view !== "week-hour";
     const values = (view === "week-hour" ? model?.byWeekHour
       : view === "period" ? model?.byTime : model?.byHour ?? [])
-      ?.filter(row => row.trainSamples || row.testSamples) ?? [];
-    const signature = JSON.stringify([symbol, panel.market, view, model?.generatedAt, values]);
+      ?.filter(row => (row.trainSamples || row.testSamples)
+        && (view !== "week-hour" || selectedDay === "all" || row.kind === "day-" + selectedDay)) ?? [];
+    const signature = JSON.stringify([symbol, panel.market, view, selectedDay, model?.generatedAt, values]);
     if (signature !== panel.drawn) {
       panel.drawn = signature;
       const body = table.tBodies[0];
       body.replaceChildren();
-      for (const item of values.slice(0, 200)) {
+      for (const item of values.slice(0, 800)) {
         const row = body.insertRow();
         for (const value of [
           item.kind.startsWith("day-")
@@ -129,6 +132,7 @@
     id(panel, "refresh").addEventListener("click", () => { void poll(true); });
     id(panel, "symbol").addEventListener("change", () => render(panel));
     id(panel, "view").addEventListener("change", () => render(panel));
+    id(panel, "weekday").addEventListener("change", () => render(panel));
   }
   window.poloqpPoloqTraining = Object.freeze({
     update(prefix, context) {
