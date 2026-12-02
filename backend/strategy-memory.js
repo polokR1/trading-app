@@ -158,9 +158,19 @@ class StrategyMemory {
   snapshot(environment, market, running) {
     const key = keyOf(environment, market);
     const rows = this.state.records.filter(row => row.key === key);
+    const results = summary(rows);
+    // Suggestion is observational and never starts or reconfigures exchange trading.
+    // 30+ closes and positive outcomes are prerequisites, not proof of an edge.
+    const suggested = key.startsWith("paper-") ? results.bySelection
+      .filter(group => validSelection(group.selection) && group.trades >= 30
+        && group.netUsdt > 0 && group.winRate > 0.52)
+      .sort((a, b) => b.netUsdt / b.trades - a.netUsdt / a.trades)[0] : null;
+    const recommendation = suggested ? { selection: [...suggested.selection], trades: suggested.trades,
+      winRate: suggested.winRate, netUsdt: suggested.netUsdt,
+      caveat: "Propozycja na podstawie historii Paper. Wymaga niezależnego testu poza próbką." } : null;
     return { environment, market, running: Boolean(running), selection: this.selected(environment, market),
       available: STRATEGIES, storage: "local-sqlite", recorded: rows.length, capacity: MAX_RECORDS,
-      summary: summary(rows), recent: rows.slice(-MAX_VISIBLE).reverse() };
+      summary: results, recommendation, recent: rows.slice(-MAX_VISIBLE).reverse() };
   }
 
   close() { this.store.close(); }
