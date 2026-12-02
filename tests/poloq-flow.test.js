@@ -119,6 +119,37 @@ test("public WS subscription needs ACK, a continuous 3m warmup and recent events
   ws.close();
   assert.equal(flow.snapshot("spot", "BTCUSDT", now).ready, false);
 });
+test("concurrent Paper/Demo/Live scanners share WebSocket without losing warmed subscriptions", t => {
+  FakeSocket.sockets.length = 0;
+  let now = BASE;
+  const flow = new PoloqFlow({ now: () => now, WebSocketImpl: FakeSocket });
+  t.after(() => flow.close());
+  flow.watch("spot", ["BTCUSDT"], "paper-auto/spot");
+  const ws = FakeSocket.sockets.at(-1);
+  ws.open();
+  const first = ws.sent.find(m => m.op === "subscribe");
+  ws.emit("message", { op: "subscribe", req_id: first.req_id, success: true });
+  now += LOOKBACK + 1000;
+  ws.emit("message", wireBatch(now, "BTCUSDT", "Buy", 40, "warm"));
+  assert.equal(flow.snapshot("spot", "BTCUSDT", now).ready, true);
+  flow.watch("spot", ["ETHUSDT"], "demo-trading/spot");
+  assert.equal(FakeSocket.sockets.length, 1, "same transport and no reconnect");
+  assert.equal(flow.snapshot("spot", "BTCUSDT", now).ready, true,
+    "Demo scan must not reset Paper evidence");
+  const second = ws.sent.filter(m => m.op === "subscribe").at(-1);
+  assert.deepEqual(second.args, ["publicTrade.ETHUSDT"]);
+  ws.emit("message", { op: "subscribe", req_id: second.req_id, success: true });
+  flow.watch("spot", ["ETHUSDT"], "live-trading/spot");
+  assert.equal(ws.sent.filter(m => m.op === "subscribe").length, 2, "duplicate owner does not resubscribe");
+  flow.unwatch("spot", "paper-auto/spot");
+  assert.equal(flow.snapshot("spot", "BTCUSDT", now).ready, false);
+  assert.equal(ws.readyState, 1, "Demo and Live still subscribed");
+  flow.unwatch("spot", "demo-trading/spot");
+  assert.equal(ws.readyState, 1, "Live observations still subscribed");
+  flow.unwatch("spot", "live-trading/spot");
+  assert.equal(ws.readyState, 3, "all owners stopped, close unused transport");
+});
+
 test("unknown subscriptions and bad packets never create an eligible continuous flow", t => {
   FakeSocket.sockets.length = 0;
   let now = BASE;
