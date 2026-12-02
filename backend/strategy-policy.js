@@ -9,12 +9,13 @@ const STRATEGIES = Object.freeze([
   { id: "model", label: "Model regresyjny · własny sygnał", kind: "signal" },
   { id: "trend", label: "Trend SMA 16/48 · własny sygnał", kind: "signal" },
   { id: "breakout", label: "Wybicie 20 świec · własny sygnał", kind: "signal" },
+  { id: "poloq", label: "Poloq strategy · przepływ kapitału, agresja i cykle tygodnia", kind: "signal" },
   { id: "weekday", label: "Filtr: pon.–pt. (UTC)", kind: "filter" },
   { id: "weekend", label: "Filtr: sob.–niedz. (UTC)", kind: "filter" },
   { id: "us-hours", label: "Filtr: 13:00–19:00 UTC", kind: "filter" }
 ]);
 const IDS = STRATEGIES.map(s => s.id);
-const SIGNALS = Object.freeze(["model", "trend", "breakout"]);
+const SIGNALS = Object.freeze(["model", "trend", "breakout", "poloq"]);
 const DEFAULT_SELECTION = Object.freeze(["model"]);
 const MIN_CANDLES = 280, MAX_CANDLES = 400, HOLDOUT = 80;
 const STOP_PCT_POINTS = STOP_PCT * 100;
@@ -120,7 +121,7 @@ function resultFromRule(candles, time, rule, side, costPct, market, selected) {
 // Each selected signal strategy runs independently. Multiple strategies mean
 // OR across ready signals (best validated net estimate), not AND with the model.
 // All selections are still subject to the existing price, cost, news and risk checks.
-function selectSignal(candles, time, side, selected, costPct, market, modelResult) {
+function selectSignal(candles, time, side, selected, costPct, market, modelResult, poloqResult = null) {
   if (!validSelection(selected) || !Number.isSafeInteger(time) || time <= 0
       || !["long", "short"].includes(side) || !["spot", "futures"].includes(market)
       || market === "spot" && side !== "long" || !Number.isFinite(costPct)
@@ -133,6 +134,9 @@ function selectSignal(candles, time, side, selected, costPct, market, modelResul
       && Number.isFinite(modelResult.netPct)) {
     evaluated.push({ ...modelResult, strategy: "model",
       reason: modelResult.ready ? "Sygnał modelu regresyjnego." : "Model regresyjny nie spełnia warunków." });
+  }
+  if (selected.includes("poloq") && poloqResult && poloqResult.strategy === "poloq") {
+    evaluated.push(poloqResult);
   }
   for (const id of ["trend", "breakout"]) {
     if (!selected.includes(id)) continue;
