@@ -1,5 +1,7 @@
 "use strict";
 
+const { BYBIT_TIME_SYNC_MESSAGE } = require("./bybit-clock");
+
 const { randomBytes } = require("node:crypto");
 const { Store } = require("./store");
 const { RequestSlot } = require("./request-slot");
@@ -43,6 +45,7 @@ const messages = {
   DEMO_AUTH: "Bybit Demo odrzucił klucz. Sprawdź środowisko, uprawnienia i zegar Windows.",
   DEMO_KEY_ENVIRONMENT: "Klucz nie pasuje do Bybit Demo. Utwórz osobny klucz w Bybit → Demo Trading → API. Klucz Live nie działa w Demo.",
   BYBIT_RATE_LIMITED: "Bybit ograniczył połączenia. Zaczekaj i odśwież zlecenia.",
+  BYBIT_TIME_SYNC: BYBIT_TIME_SYNC_MESSAGE,
   ACCOUNT_MISMATCH: "Zlecenia oczekują na uzgodnienie na innym rachunku Demo. Przywróć jego klucz.",
   ORDER_REJECTED: "Bybit Demo odrzucił zlecenie. Sprawdź saldo i parametry zlecenia."
 };
@@ -212,6 +215,10 @@ class DemoOrders {
     try { reply = await this.bybit().demoCreateOrder(credentials, { ...ticket, linkId: order.linkId }, { signal }); }
     catch (error) {
       signal.throwIfAborted();
+      if (error.code === "BYBIT_TIME_SYNC") {
+        this.update(order, { status: "Rejected" }, "demo-create-rejected");
+        throw error;
+      }
       if (error.code === "DEMO_ORDER_REJECTED") {
         this.update(order, { status: "Rejected" }, "demo-create-rejected");
         throw failure("ORDER_REJECTED");
@@ -235,6 +242,11 @@ class DemoOrders {
     let reply;
     try { reply = await this.bybit().demoCancelOrder(credentials, order.linkId, { signal }); }
     catch (error) {
+      if (error.code === "BYBIT_TIME_SYNC") {
+        signal.throwIfAborted();
+        this.update(order, { cancelRequestedAt: null }, "demo-cancel-time-rejected");
+        throw error;
+      }
       // Keep the durable cancel intent until reconciliation confirms the exchange state.
       if (CONNECTION_ERRORS.has(error.code)) throw error;
     }

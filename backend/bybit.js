@@ -1,6 +1,7 @@
 "use strict";
 
 const { createHmac } = require("node:crypto");
+const { BybitClock, BYBIT_TIME_SYNC_MESSAGE } = require("./bybit-clock");
 
 const SYMBOL = "BTCUSDT";
 const PUBLIC_ORIGIN = "https://api.bybit.com";
@@ -24,7 +25,8 @@ const FUNDING_LIMIT = 200;
 const DAY_MS = 86_400_000;
 const NEWS_LIMIT = 20;
 const RATE_LIMIT_CODES = new Set([429, 10006, 10018]);
-const AUTH_CODES = new Set([-2015, -1, 10002, 10004, 10005, 10007, 10010, 33004]);
+const AUTH_CODES = new Set([-2015, -1, 10004, 10005, 10007, 10010, 33004]);
+const CLOCK_REJECTED = 10002;
 const ORDER_LINK_ID = /^[A-Za-z0-9_-]{1,36}$/;
 const ORDER_ID = /^[A-Za-z0-9-]{1,64}$/;
 const TRADE_RECORD_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -52,6 +54,7 @@ const ERROR_MESSAGES = {
   BYBIT_UNAVAILABLE: "Nie udało się połączyć z Bybit lub pobrać danych.",
   BYBIT_INVALID_RESPONSE: "Bybit zwrócił nieprawidłowe lub niepełne dane.",
   BYBIT_RATE_LIMITED: "Bybit ograniczył liczbę zapytań.",
+  BYBIT_TIME_SYNC: BYBIT_TIME_SYNC_MESSAGE,
   BYBIT_TRADE_PERMISSION_REQUIRED: "Handel automatyczny wymaga klucza z prawem zapisu na wybranym rynku.",
   BYBIT_ORDER_REJECTED: "Bybit odrzucił zlecenie. Sprawdź środki i warunki handlu.",
   DEMO_AUTH: "Bybit Demo nie mógł uwierzytelnić odczytu. Sprawdź klucz i czas systemowy.",
@@ -570,14 +573,20 @@ class BybitClient {
   #fetch;
   #now;
   #timeoutMs;
+  #clock;
 
-  constructor({ fetch = globalThis.fetch, now = () => Date.now(), timeoutMs = 2500 } = {}) {
+  constructor({ fetch = globalThis.fetch, now = () => Date.now(), monotonicNow = () => performance.now(), timeoutMs = 2500 } = {}) {
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
       throw new RangeError("Nieprawidłowy limit czasu połączenia z Bybit.");
     }
     this.#fetch = fetch;
     this.#now = now;
     this.#timeoutMs = timeoutMs;
+    this.#clock = new BybitClock({ now, monotonicNow, readTime: origin => this.#get(origin + "/v5/market/time") });
+  }
+
+  accountNow(environment) {
+    return this.#clock.estimatedNow(environment === "live" ? PUBLIC_ORIGIN : DEMO_ORIGIN);
   }
 
   async quote(market, { signal } = {}) {
@@ -1018,12 +1027,33 @@ class BybitClient {
     return this.#signedRequest(DEMO_ORIGIN, endpoint, credentials, signal, body, rejection);
   }
 
-  async #signedRequest(origin, endpoint, { key, secret }, signal, body, rejection) {
+  async #signedRequest(origin, endpoint, credentials, signal, body, rejection) {
     const url = new URL(origin + endpoint);
-    const now = this.#now();
-    const authError = origin === DEMO_ORIGIN ? "DEMO_AUTH" : "LIVE_AUTH";
-    if (!validTimestamp(now)) throw new BybitError(authError);
-    const timestamp = String(now);
+    const send = async () => {
+      let clock;
+      try { clock = await this.#clock.timestamp(origin, signal); }
+      catch (error) {
+        if (signal?.aborted) throw new BybitError("BYBIT_UNAVAILABLE");
+        if (body === undefined && error.code === "BYBIT_RATE_LIMITED") throw error;
+        throw new BybitError("BYBIT_TIME_SYNC");
+      }
+      if (!validTimestamp(clock.time)) throw new BybitError("BYBIT_TIME_SYNC");
+      try { return await this.#sendSigned(url, credentials, clock.time, signal, body, rejection); }
+      catch (error) {
+        if (error.code === "BYBIT_TIME_SYNC") this.#clock.invalidate(origin, clock.sample);
+        throw error;
+      }
+    };
+    try { return await send(); }
+    catch (error) {
+      // Only a read may be repeated after an explicit timestamp rejection.
+      if (body !== undefined || error.exchangeCode !== CLOCK_REJECTED || signal?.aborted) throw error;
+      return send();
+    }
+  }
+
+  #sendSigned(url, { key, secret }, time, signal, body, rejection) {
+    const timestamp = String(time);
     const signature = createHmac("sha256", secret)
       .update(timestamp + key + RECV_WINDOW + (body ?? url.search.slice(1))).digest("hex");
     return this.#request(url.href, signal, {
@@ -1084,6 +1114,10 @@ class BybitClient {
       throw Object.assign(new BybitError(rejection.code), { exchangeCode: payload.retCode });
     }
     if (RATE_LIMIT_CODES.has(payload.retCode)) throw new BybitError("BYBIT_RATE_LIMITED", payload.retCode);
+    if (auth && payload.retCode === CLOCK_REJECTED) {
+      requireResponse(validTimestamp(payload.time));
+      throw Object.assign(new BybitError("BYBIT_TIME_SYNC", CLOCK_REJECTED), { exchangeCode: CLOCK_REJECTED });
+    }
     if (auth && payload.retCode === 10003) throw new BybitError(live ? "LIVE_KEY_ENVIRONMENT" : "DEMO_KEY_ENVIRONMENT", payload.retCode);
     if (auth && AUTH_CODES.has(payload.retCode)) throw new BybitError(authError, payload.retCode);
     if (payload.retCode !== 0) throw new BybitError("BYBIT_UNAVAILABLE", payload.retCode);

@@ -18,13 +18,21 @@ const list = (category, rows, nextPageCursor = "") => payload({ category, list: 
 
 function fixture(respond, { environment, timeoutMs } = {}) {
   const calls = [];
-  const client = new BybitClient({ now: () => NOW, timeoutMs, fetch: async (input, init) => {
+  const clockCalls = [];
+  const client = new BybitClient({ now: () => NOW, monotonicNow: () => NOW, timeoutMs, fetch: async (input, init) => {
     const url = new URL(input);
-    calls.push({ url, init });
     assert.equal(url.origin, environment === DEMO ? "https://api-demo.bybit.com" : "https://api.bybit.com");
     assert.equal(init.redirect, "error");
     assert.equal(init.credentials, "omit");
     const headers = new Headers(init.headers);
+    if (url.pathname === "/v5/market/time") {
+      clockCalls.push(url.href);
+      assert.equal(init.method, "GET");
+      assert.equal(init.body, undefined);
+      assert.equal(headers.has("x-bapi-api-key"), false);
+      return payload({});
+    }
+    calls.push({ url, init });
     if (environment) {
       const signed = init.method === "POST" ? init.body : url.search.slice(1);
       assert.equal(headers.get("x-bapi-api-key"), FAKE.key);
@@ -38,7 +46,7 @@ function fixture(respond, { environment, timeoutMs } = {}) {
     }
     return respond(url, init);
   } });
-  return { client, calls };
+  return { client, calls, clockCalls };
 }
 
 test("automatic trading identity verifies the bounded UID and the selected market's write permissions", async () => {
@@ -371,6 +379,7 @@ test("automatic order submits only signed Limit IOC with unleveraged Spot or one
   await assert.rejects(f.client.tradingSubmit(LIVE, "futures", FAKE, order, { signal: AbortSignal.abort() }),
     { code: "BYBIT_UNAVAILABLE" });
   assert.equal(f.calls.length, 0);
+  assert.equal(f.clockCalls.length, 0);
 });
 
 test("automatic order timeouts, duplicate IDs and malformed acknowledgements stay indeterminate", async () => {

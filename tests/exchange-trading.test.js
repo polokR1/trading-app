@@ -112,6 +112,24 @@ function deferSubmission(f) {
   return { started: started.promise, response };
 }
 
+test("a definitive clock failure clears the submit intent and defers the next attempt", async t => {
+  const patch = { submitError: "BYBIT_TIME_SYNC" };
+  const f = setup(t, { patch });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const waiting = f.book.snapshot();
+  assert.equal(waiting.status, "waiting");
+  assert.match(waiting.message, /uzgodnić czasu/);
+  assert.equal(waiting.pending, null);
+  assert.equal(f.sent.length, 1);
+  patch.submitError = null;
+  assert.equal((await f.step(f.book, 5000)).pending, null);
+  assert.equal(f.sent.length, 1);
+  assert.equal((await f.step()).pending.linkId, f.sent[1].linkId);
+  assert.notEqual(f.sent[0].linkId, f.sent[1].linkId);
+});
+
 test("Live Spot persists its intent, observes fills and reconciles a fee paid in the base coin", async t => {
   const f = setup(t);
   assert.equal(f.book.snapshot().config, null);

@@ -36,9 +36,10 @@ const REASONS = new Set([...Object.values(REASON_TEXT), "unknown", "stale-quote"
   "waiting-for-scan", "missing-position-quote", "emergency", "manual", "storage-error", "daily-goal-start",
   "daily-goal-reached", "daily-goal-reset", "daily-goal-config", "risk-profile", "resume", "new-risk-session",
   "funding-unavailable", "funding-incomplete", "funding-payment", "liquidation", "liquidation-shortfall",
-  "shutdown", "restart", "initialize", "daily-goal-migration", "valuation-peak", "buy", "sell", "risk-limit",
+  "shutdown", "restart", "initialize", "daily-goal-migration", "valuation-peak", "buy", "sell", "risk-limit", "clock-sync",
   "daily-goal", "emergency-stop", "market-unavailable", "rate-limited", "trailing-stop", "futures-mode", "futures-hedge-mode"]);
 const ERRORS = new Set(["UNEXPECTED_ERROR", "BYBIT_RATE_LIMITED", "BYBIT_INVALID_RESPONSE", "BYBIT_UNAVAILABLE",
+  "BYBIT_TIME_SYNC",
   "MARKET_UNAVAILABLE", "VALIDATION_ERROR", "STORAGE_ERROR", "STORE_INVALID", "STORE_CONFLICT", "STORE_LOCKED",
   "ENVIRONMENT_BLOCKED", "HALTED", "QUOTE_REQUIRED", "QUOTE_WAIT", "ORDER_REJECTED", "ORDER_RULES",
   "ACCOUNT_MISMATCH", "DEMO_AUTH", "DEMO_KEY_ENVIRONMENT", "DEMO_READ_ONLY_REQUIRED", "DEMO_ORDER_REJECTED",

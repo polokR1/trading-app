@@ -146,6 +146,30 @@ test("auth failure during create retains an unknown intent and invalidates the c
   assert.equal(f.dispatch("demoOrdersSnapshot").orders[0].status, "unknown");
 });
 
+test("a definitive clock failure settles a create or clears an unaccepted cancel intent", async t => {
+  const f = fixture(t);
+  f.failCreate("BYBIT_TIME_SYNC");
+  f.dispatch("demoPlaceOrder", { order: ticket });
+  const rejected = await f.drain();
+  assert.equal(rejected.orders[0].status, "Rejected");
+  assert.match(rejected.message, /uzgodnić czasu/);
+  assert.deepEqual(f.sent.map(([method]) => method), ["create"]);
+  f.failCreate(null);
+  f.dispatch("demoPlaceOrder", { order: ticket });
+  const { linkId } = (await f.drain()).orders[0];
+  f.remote.set(linkId, { orderId: "bybit-test-order", status: "New", filledQty: "0", avgPrice: null, updatedAt: f.now });
+  f.dispatch("demoRefreshOrders");
+  await f.drain();
+  f.failCancel("BYBIT_TIME_SYNC");
+  f.dispatch("demoCancelOrder", { linkId });
+  const cancel = await f.drain();
+  assert.equal(cancel.orders[0].status, "New");
+  assert.equal(cancel.orders[0].cancelRequested, false);
+  assert.equal(cancel.orders[0].canCancel, true);
+  assert.match(cancel.message, /uzgodnić czasu/);
+  assert.equal(f.sent.filter(([method]) => method === "cancel").length, 1);
+});
+
 test("auth failure in an order read or cancellation cannot leave a green connection", async t => {
   const f = fixture(t);
   f.dispatch("demoPlaceOrder", { order: ticket });
