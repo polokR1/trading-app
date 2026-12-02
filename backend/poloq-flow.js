@@ -239,7 +239,7 @@ class PoloqResearch {
     const rows = [...this.state.rows];
     let changed = false;
     for (const row of rows) {
-      if (row.market !== market || row.symbol !== symbol || row.netPct !== null) continue;
+      if (row.market !== market || row.symbol !== symbol || row.netPct !== null || row.expired === true) continue;
       if (at - row.time >= HORIZON && at - row.time <= 3 * HORIZON) {
         const move = row.side === "long" ? mid / row.entry - 1 : 1 - mid / row.entry;
         row.netPct = 100 * move - row.costPct; row.closedAt = at; changed = true;
