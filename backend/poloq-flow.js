@@ -1,0 +1,336 @@
+"use strict";
+
+// Poloq strategy: executed taker-side notional from Bybit PUBLIC WebSocket trades.
+// A continuous, acknowledged subscription is mandatory; no candle-based substitutes.
+const { Store } = require("./store");
+const { utcSlot } = require("./market-calendar");
+
+const ENV = "poloq-orderflow";
+const PUBLIC_URL = Object.freeze({ spot: "wss://stream.bybit.com/v5/public/spot",
+  futures: "wss://stream.bybit.com/v5/public/linear" });
+const MARKETS = ["spot", "futures"];
+const USDT = /^[A-Z0-9]{2,30}USDT$/;
+const LOOKBACK = 180_000;
+const MIN_TRADES = 36;
+const MIN_NOTIONAL = 10_000;
+const MIN_IMBALANCE = 0.30;
+const MAX_SYMBOLS = 8;
+const MAX_SAMPLES = 3000;
+const MAX_EVENTS = 6000;
+const MAX_AGE = 12_000;
+const BUCKET = 15 * 60_000;
+const HORIZON = 15 * 60_000;
+const MIN_RESEARCH = 30;
+const number = value => typeof value === "number" && Number.isFinite(value);
+const bounded = value => typeof value === "string" && /^(?:0|[1-9]\d{0,14})(?:\.\d{1,12})?$/.test(value)
+  && Number(value) > 0 && Number.isFinite(Number(value)) && Number(value) <= 1e12;
+const validTime = n => Number.isSafeInteger(n) && n > 0 && n < 8_640_000_000_000_000;
+const key = (market, symbol) => market + "/" + symbol;
+const failure = () => Object.assign(new Error("Poloq strategy: nieprawidłowe dane."),
+  { code: "VALIDATION_ERROR" });
+
+// Keep only executed regular public trades; block/RPI trades can have different microstructure.
+function parseBatch(message, market, symbol, now) {
+  if (!message || message.topic !== "publicTrade." + symbol || message.type !== "snapshot"
+      || !Array.isArray(message.data) || message.data.length > 1024
+      || !validTime(message.ts) || message.ts > now + 10_000 || message.ts < now - 60_000
+      || !MARKETS.includes(market)) throw failure();
+  return message.data.map(row => {
+    if (!row || row.s !== symbol || !["Buy", "Sell"].includes(row.S)
+        || !validTime(row.T) || row.T > now + 10_000 || row.T < now - 60_000
+        || !bounded(row.p) || !bounded(row.v)
+        || typeof row.i !== "string" || row.i.length < 1 || row.i.length > 128
+        || typeof row.BT !== "boolean" || row.RPI !== undefined && typeof row.RPI !== "boolean") {
+      throw failure();
+    }
+    const price = Number(row.p), size = Number(row.v), notional = price * size;
+    if (!number(notional) || notional <= 0 || notional > 1e13) throw failure();
+    return { id: row.i, time: row.T, price, buy: row.S === "Buy" ? notional : 0,
+      sell: row.S === "Sell" ? notional : 0, skip: row.BT || row.RPI === true };
+  });
+}
+
+// In-memory microstructure data is cleared on disconnection. Never stitch
+// disconnected windows or pretend missing orders are zero volume.
+class PoloqFlow {
+  constructor({ now = Date.now, WebSocketImpl = globalThis.WebSocket } = {}) {
+    this.now = now;
+    this.WebSocketImpl = WebSocketImpl;
+    this.closed = false;
+    this.channels = new Map(MARKETS.map(market => [market, {
+      socket: null, connected: false, desired: [], ack: new Set(), pending: new Map(),
+      items: new Map(), heartbeat: null, reconnect: null, lastPong: null, req: 0
+    }]));
+  }
+  clear(channel) {
+    channel.ack.clear();
+    channel.pending.clear();
+    channel.items.clear();
+    channel.connected = false;
+    if (channel.heartbeat) clearInterval(channel.heartbeat);
+    channel.heartbeat = null;
+  }
+  connect(market) {
+    const ch = this.channels.get(market);
+    if (this.closed || ch.socket || !ch.desired.length || typeof this.WebSocketImpl !== "function") return;
+    let ws;
+    try { ws = new this.WebSocketImpl(PUBLIC_URL[market]); }
+    catch { this.retry(market); return; }
+    ch.socket = ws;
+    ws.addEventListener("open", () => {
+      if (this.closed || ch.socket !== ws) return;
+      ch.connected = true;
+      ch.lastPong = this.now();
+      this.subscribe(market, "subscribe", ch.desired);
+      ch.heartbeat = setInterval(() => {
+        if (ch.socket !== ws || this.closed) return;
+        if (this.now() - ch.lastPong > 65_000) { ws.close(); return; }
+        this.send(ch, { op: "ping" });
+      }, 20_000);
+    });
+    ws.addEventListener("message", evt => {
+      if (this.closed || ch.socket !== ws) return;
+      let body;
+      try {
+        if (typeof evt.data !== "string" || evt.data.length > 1024 * 1024) return;
+        body = JSON.parse(evt.data);
+      } catch { return; }
+      if (body.op === "ping" || body.op === "pong") { ch.lastPong = this.now(); return; }
+      if (body.op === "subscribe" || body.op === "unsubscribe") {
+        const pending = ch.pending.get(body.req_id);
+        if (!pending) return;
+        ch.pending.delete(body.req_id);
+        if (body.success !== true) { ws.close(); return; }
+        for (const symbol of pending.symbols) {
+          if (pending.op === "subscribe" && ch.desired.includes(symbol)) {
+            ch.ack.add(symbol);
+            ch.items.set(symbol, { startedAt: this.now(), lastAt: null, events: [], ids: new Set() });
+          } else if (pending.op === "unsubscribe") { ch.ack.delete(symbol); ch.items.delete(symbol); }
+        }
+        return;
+      }
+      if (typeof body.topic !== "string" || !body.topic.startsWith("publicTrade.")) return;
+      const symbol = body.topic.slice("publicTrade.".length);
+      if (!ch.ack.has(symbol) || !ch.desired.includes(symbol)) return;
+      const item = ch.items.get(symbol);
+      if (!item) return;
+      let batch;
+      try { batch = parseBatch(body, market, symbol, this.now()); }
+      catch { ch.items.delete(symbol); ch.ack.delete(symbol); ws.close(); return; }
+      for (const event of batch) {
+        if (event.skip || item.ids.has(event.id)) continue;
+        item.ids.add(event.id);
+        item.events.push(event);
+        item.lastAt = this.now();
+      }
+      const cutoff = this.now() - LOOKBACK - 10_000;
+      while (item.events.length && (item.events[0].time < cutoff || item.events.length > MAX_EVENTS)) {
+        const old = item.events.shift(); item.ids.delete(old.id);
+      }
+      // A saturated ring buffer cannot guarantee a complete lookback.
+      if (item.events.length >= MAX_EVENTS) item.startedAt = this.now();
+    });
+    const disconnect = () => {
+      if (ch.socket !== ws) return;
+      ch.socket = null;
+      this.clear(ch);
+      this.retry(market);
+    };
+    ws.addEventListener("close", disconnect);
+    ws.addEventListener("error", () => { try { ws.close(); } catch { disconnect(); } });
+  }
+  send(ch, body) {
+    try {
+      if (ch.socket?.readyState === 1) ch.socket.send(JSON.stringify(body));
+    } catch { try { ch.socket?.close(); } catch { /* No stale signal */ } }
+  }
+  subscribe(market, op, symbols) {
+    const ch = this.channels.get(market);
+    if (!ch.connected || !symbols.length) return;
+    const req_id = "poloq-" + (++ch.req);
+    ch.pending.set(req_id, { op, symbols });
+    this.send(ch, { req_id, op, args: symbols.map(s => "publicTrade." + s) });
+  }
+  retry(market) {
+    const ch = this.channels.get(market);
+    if (this.closed || ch.reconnect || !ch.desired.length) return;
+    ch.reconnect = setTimeout(() => {
+      ch.reconnect = null;
+      this.connect(market);
+    }, 5000);
+  }
+  watch(market, symbols) {
+    if (!MARKETS.includes(market) || !Array.isArray(symbols)
+        || symbols.some(s => typeof s !== "string" || !USDT.test(s))) throw failure();
+    if (this.closed) return;
+    const ch = this.channels.get(market), wanted = [...new Set(symbols)].slice(0, MAX_SYMBOLS);
+    const removed = ch.desired.filter(symbol => !wanted.includes(symbol));
+    const added = wanted.filter(symbol => !ch.desired.includes(symbol));
+    ch.desired = wanted;
+    for (const symbol of removed) { ch.ack.delete(symbol); ch.items.delete(symbol); }
+    if (ch.connected) {
+      this.subscribe(market, "unsubscribe", removed);
+      this.subscribe(market, "subscribe", added);
+    } else this.connect(market);
+  }
+  snapshot(market, symbol, at = this.now()) {
+    if (!MARKETS.includes(market) || typeof symbol !== "string" || !USDT.test(symbol)
+        || !validTime(at)) throw failure();
+    const ch = this.channels.get(market), item = ch.items.get(symbol);
+    const unavailable = reason => ({ ready: false, symbol, market, reason,
+      buyUsdt: null, sellUsdt: null, deltaUsdt: null, imbalance: null, trades: 0, firstPrice: null, lastPrice: null });
+    if (!ch.connected || !ch.ack.has(symbol) || !item
+        || at - item.startedAt < LOOKBACK || !item.lastAt || at - item.lastAt > MAX_AGE) {
+      return unavailable("Poloq strategy: zbieranie pełnego 3-minutowego okna transakcji WebSocket.");
+    }
+    const window = item.events.filter(row => row.time >= at - LOOKBACK && row.time <= at);
+    if (!window.length) return unavailable("Poloq strategy: brak świeżych wykonanych transakcji.");
+    let buyUsdt = 0, sellUsdt = 0;
+    for (const row of window) { buyUsdt += row.buy; sellUsdt += row.sell; }
+    const total = buyUsdt + sellUsdt, deltaUsdt = buyUsdt - sellUsdt;
+    const imbalance = total ? deltaUsdt / total : 0;
+    const firstPrice = window[0].price, lastPrice = window.at(-1).price;
+    const enough = window.length >= MIN_TRADES && total >= MIN_NOTIONAL;
+    return { market, symbol, ready: enough, trades: window.length,
+      buyUsdt, sellUsdt, deltaUsdt, imbalance, firstPrice, lastPrice,
+      time: at, reason: enough ? null : "Poloq strategy: zbyt mało transakcji lub wartości obrotu w oknie." };
+  }
+  close() {
+    this.closed = true;
+    for (const ch of this.channels.values()) {
+      if (ch.reconnect) clearTimeout(ch.reconnect);
+      ch.reconnect = null;
+      const socket = ch.socket; ch.socket = null;
+      this.clear(ch);
+      try { socket?.close(); } catch { /* safe shutdown */ }
+    }
+  }
+}
+
+// Persist measured outcomes of prior trade-flow conditions, not merely
+// price forecasts: no candles, no API credentials and no backfilled missing trades.
+class PoloqResearch {
+  constructor(root) {
+    this.store = new Store(root, ENV);
+    const loaded = this.store.load();
+    this.state = loaded?.snapshot ?? { environment: ENV, rows: [] };
+    if (this.state.environment !== ENV || !Array.isArray(this.state.rows)
+        || this.state.rows.length > MAX_SAMPLES || this.state.rows.some(row =>
+          !MARKETS.includes(row.market) || !USDT.test(row.symbol)
+          || !validTime(row.time) || !["long", "short"].includes(row.side)
+          || !number(row.entry) || row.entry <= 0 || !number(row.costPct)
+          || row.costPct < 0 || row.costPct > 5 || !number(row.imbalance)
+          || row.imbalance < -1 || row.imbalance > 1 || row.netPct != null && !number(row.netPct))) {
+      this.store.close(); throw failure();
+    }
+    this.revision = loaded?.revision ?? this.store.save(this.state, 0, { type: "initialize" });
+  }
+  commit(rows) {
+    const next = { environment: ENV, rows: rows.slice(-MAX_SAMPLES) };
+    const revision = this.store.save(next, this.revision, { type: "orderflow-sample" });
+    this.state = next;
+    this.revision = revision;
+  }
+  // One non-overlapping 15min observation per symbol; price is an up-to-date quote,
+  // not a retrospective candle. Delay settlement until a future quote is available.
+  observe(market, symbol, snapshot, mid, costPct, at) {
+    if (!MARKETS.includes(market) || !USDT.test(symbol) || !validTime(at)
+        || !number(mid) || mid <= 0 || !number(costPct) || costPct < 0 || costPct > 5) throw failure();
+    const rows = [...this.state.rows];
+    let changed = false;
+    for (const row of rows) {
+      if (row.market !== market || row.symbol !== symbol || row.netPct !== null) continue;
+      if (at - row.time >= HORIZON && at - row.time <= 3 * HORIZON) {
+        const move = row.side === "long" ? mid / row.entry - 1 : 1 - mid / row.entry;
+        row.netPct = 100 * move - row.costPct; row.closedAt = at; changed = true;
+      } else if (at - row.time > 3 * HORIZON) {
+        // This is a gap: discard, do not manufacture a delayed outcome.
+        row.netPct = null; row.expired = true; changed = true;
+      }
+    }
+    if (snapshot?.ready && Number.isFinite(snapshot.imbalance)
+        && Math.abs(snapshot.imbalance) >= MIN_IMBALANCE) {
+      const bucket = Math.floor(at / BUCKET);
+      if (!rows.some(row => row.market === market && row.symbol === symbol
+          && Math.floor(row.time / BUCKET) === bucket)) {
+        rows.push({ market, symbol, time: at, side: snapshot.imbalance > 0 ? "long" : "short",
+          entry: mid, costPct, imbalance: snapshot.imbalance, netPct: null });
+        changed = true;
+      }
+    }
+    if (changed) this.commit(rows);
+  }
+  grade(market, symbol, side, at) {
+    const { dayUtc, hourUtc } = utcSlot(at);
+    const group = dayUtc >= 5 ? "weekend" : "weekday";
+    const band = Math.floor(hourUtc / 6);
+    const samples = this.state.rows.filter(row =>
+      row.market === market && row.symbol === symbol && row.side === side
+      && number(row.netPct) && row.time < at - HORIZON
+      && ((utcSlot(row.time).dayUtc >= 5 ? "weekend" : "weekday") === group)
+      && Math.floor(utcSlot(row.time).hourUtc / 6) === band)
+      .sort((a, b) => a.time - b.time);
+    if (samples.length < MIN_RESEARCH) return { ready: false, samples: samples.length,
+      reason: "Poloq strategy: uczę się skuteczności w tej porze tygodnia (minimum 30 historycznych pomiarów)." };
+    const split = Math.floor(samples.length * 0.6);
+    const training = samples.slice(0, split), evaluation = samples.slice(split);
+    const avg = list => list.reduce((sum, item) => sum + item.netPct, 0) / list.length;
+    const trainingNet = avg(training), evaluationNet = avg(evaluation);
+    const wins = evaluation.filter(row => row.netPct > 0).length;
+    const winRate = wins / evaluation.length;
+    const ready = trainingNet > 0 && evaluationNet > 0 && winRate > 0.55;
+    const edgeNetPct = ready ? Math.min(trainingNet, evaluationNet, 2) : null;
+    return { ready, samples: samples.length, evaluationTrades: evaluation.length, winRate,
+      trainingNet, evaluationNet, edgeNetPct,
+      reason: ready ? "Wstępnie dodatni wynik badania przepływu dla tej pory tygodnia."
+        : "Poloq strategy: brak dodatniego wyniku w późniejszym okresie badania." };
+  }
+  summary(market) {
+    const rows = this.state.rows.filter(row => row.market === market);
+    const settled = rows.filter(row => number(row.netPct));
+    return { market, observations: rows.length, settled: settled.length,
+      byUtcTime: Array.from({ length: 168 }, (_, slot) => {
+        const entries = settled.filter(row => utcSlot(row.time).slot === slot);
+        return { dayUtc: Math.floor(slot / 24), hourUtc: slot % 24, samples: entries.length,
+          avgNetPct: entries.length ? entries.reduce((sum, row) => sum + row.netPct, 0) / entries.length : null };
+      }) };
+  }
+  close() { this.store.close(); }
+}
+
+class PoloqEngine {
+  constructor(root, { now = Date.now, WebSocketImpl = globalThis.WebSocket } = {}) {
+    this.now = now;
+    this.flow = new PoloqFlow({ now, WebSocketImpl });
+    this.research = new PoloqResearch(root);
+    this.storageFailed = false;
+  }
+  watch(market, symbols) { this.flow.watch(market, symbols); }
+  evaluate(market, symbol, side, mid, costPct, at = this.now()) {
+    const snapshot = this.flow.snapshot(market, symbol, at);
+    let grade = { ready: false, samples: 0, reason: "Poloq strategy: brak wystarczających danych." };
+    if (!this.storageFailed) {
+      try {
+        this.research.observe(market, symbol, snapshot, mid, costPct, at);
+        grade = this.research.grade(market, symbol, side, at);
+      } catch { this.storageFailed = true; }
+    }
+    const aligned = side === "long" ? snapshot.imbalance >= MIN_IMBALANCE : snapshot.imbalance <= -MIN_IMBALANCE;
+    const ready = snapshot.ready && aligned && grade.ready && !this.storageFailed;
+    const estimated = ready ? grade.edgeNetPct : null;
+    return { strategy: "poloq", ready, grossPct: estimated === null ? 0 : estimated + costPct,
+      netPct: estimated, validationTrades: grade.evaluationTrades ?? 0,
+      validationNetPct: grade.evaluationNet ?? null,
+      flow: { buyUsdt: snapshot.buyUsdt, sellUsdt: snapshot.sellUsdt,
+        deltaUsdt: snapshot.deltaUsdt, imbalance: snapshot.imbalance, trades: snapshot.trades,
+        trainedSamples: grade.samples ?? 0, time: snapshot.time ?? null },
+      reason: this.storageFailed ? "Poloq strategy: błąd zapisu wyników badania; wejścia zablokowane."
+        : !snapshot.ready ? snapshot.reason : !aligned ? "Poloq strategy: brak wystarczającej agresji " +
+          (side === "long" ? "kupujących." : "sprzedających.")
+          : grade.reason };
+  }
+  summary(market) { return this.research.summary(market); }
+  close() { this.flow.close(); this.research.close(); }
+}
+
+module.exports = { PoloqFlow, PoloqResearch, PoloqEngine, parseBatch, LOOKBACK, MIN_IMBALANCE };
