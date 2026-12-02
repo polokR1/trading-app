@@ -35,7 +35,7 @@ To nie jest instrukcja bezpiecznego handlu rzeczywistymi środkami. Lokalne stop
 
 ## Trening Poloq strategy na historii 1/3/7/30 dni
 
-W Ustawieniach automatu → **Poloq strategy · trening na transakcjach historycznych** wybierz rynek (określa go aktywny panel Spot/Futures), parę USDT, zakres **1, 3, 7 lub 30 zakończonych dni UTC**, datę ostatniego dnia, horyzont ruchu ceny **15, 30 lub 60 minut** i oszacowanie łącznego kosztu wejścia/wyjścia. Kliknij **Trenuj na historii Bybit**. W każdej chwili możesz anulować długie pobieranie; wcześniejszy model pozostanie bez zmian. Po zakończeniu wyniki i grupy godzinowe są zapisywane lokalnie w SQLite: `poloq-history/state.sqlite`.
+W Ustawieniach automatu → **Poloq strategy · trening na transakcjach historycznych** wybierz rynek (określa go aktywny panel Spot/Futures), parę USDT, zakres **1, 3, 7 lub 30 zakończonych dni UTC**, datę ostatniego dnia, horyzont ruchu ceny **15, 30 lub 60 minut** i oszacowanie łącznego kosztu wejścia/wyjścia. Kliknij **Trenuj na historii Bybit**. W każdej chwili możesz anulować długie pobieranie; wcześniejszy model pozostanie bez zmian. Po zakończeniu wyniki i grupy godzinowe są zapisywane lokalnie w SQLite: `poloq-history/state.sqlite`. Profile dla 1/3/7/30 dni oraz różnych horyzontów są przechowywane oddzielnie (maksymalnie 20 zapisanych zestawów, ostatni model dla konkretnej kombinacji pary/rynku/zakresu/horyzontu zastępuje jej starszą wersję). W panelu można je porównać obok siebie.
 
 Źródłem są **publiczne dzienne archiwa wykonanych transakcji Bybit**, a nie świece OHLC:
 - Spot: `https://public.bybit.com/spot/BTCUSDT/BTCUSDT_YYYY-MM-DD.csv.gz`;
@@ -46,6 +46,8 @@ Parser odczytuje dane strumieniowo w izolowanym workerze: stronę inicjującą B
 Moduł zlicza agresywne zakupy/sprzedaże w przedziałach pięciominutowych. Dla niezależnych próbek wybiera odstępy 15, 30 lub 60 minut, zgodnie z badanym horyzontem, i sprawdza w nich, czy dominowała któraś strona (imbalance co najmniej 30%, minimum 36 transakcji i 10 000 USDT). Następnie ustala rzeczywisty ruch ceny w wybranym horyzoncie 15/30/60 minut i odejmuje zadany szacunkowy koszt transakcji.
 
 Próbki dzieli chronologicznie: około **70% na uczenie, 30% na późniejszy test**. Pomiędzy zbiorami stosuje embargo odpowiadające horyzontowi, żeby wynik ostatnich próbek treningowych nie korzystał z ceny należącej do okresu testowego. Raportuje skuteczność osobno dla dni roboczych/weekendów, sześciogodzinnych bloków i każdej godziny UTC oraz kierunku i siły agresji. Grupę uznaje wstępnie za dodatnią dopiero przy minimalnej liczbie prób w obu częściach i średnim wyniku dodatnim po kosztach oraz większości zyskownych prób testowych. **Wybieranie najlepszej z wielu grup na podstawie tych samych wyników może nadal powodować nadmierne dopasowanie** — do wiarygodnej oceny potrzebny jest jeszcze osobny, niewykorzystany w procesie wyboru, test walk-forward.
+
+Silnik preferuje najdłuższą dostępną i aktualną historię danej pary zamiast wybierać spośród kilku zakresów ten, który przypadkiem pokazał najwyższy wynik.
 
 Zapisany model historyczny jest wykorzystywany wyłącznie w Poloq strategy na **Paper i Bybit Demo**, gdy archiwum jest niedawne (najwyżej 14 dni), profil pasuje do kierunku/agresji i **aktualny** strumień WebSocket ma pełne, świeże okno transakcji. Model z archiwum nie zastępuje wymogu aktualnego rynku ani nie uruchamia automatu. Poloq strategy na **Live nadal jest tylko obserwacyjna**.
 
