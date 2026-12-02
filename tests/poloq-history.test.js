@@ -94,6 +94,13 @@ test("15m non-overlapping orderflow features predict later returns and never lab
     && ["day-0", "day-1", "day-2", "day-3", "day-4", "day-5", "day-6"].includes(row.kind)));
   assert.equal(model.testNetPct > 0, true);
   assert.ok(model.validatedGroups > 0);
+  const model30 = buildModel(validateOptions({ ...base, days: 30,
+    endDate: "2026-11-30", costPct: .05, horizonMinutes: 30 }, NOW), buckets, NOW);
+  const model60 = buildModel(validateOptions({ ...base, days: 30,
+    endDate: "2026-11-30", costPct: .05, horizonMinutes: 60 }, NOW), buckets, NOW);
+  assert.ok(model30.totalSamples < model.totalSamples);
+  assert.ok(model60.totalSamples < model30.totalSamples);
+  assert.ok(model60.testSamples > 100, "long horizons still have a chronological test");
   const missingFuture = new Map([...buckets.entries()].filter(([time]) => time % (60 * 60_000) === 10 * 60_000));
   assert.throws(() => buildModel(opts, missingFuture, NOW), { code: "TRAIN_INSUFFICIENT" });
 });
