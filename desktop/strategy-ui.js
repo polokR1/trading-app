@@ -124,6 +124,33 @@
       }
     }
     hourly.hidden = !slots.length;
+    const poloq = data?.poloqResearch;
+    const observations = Array.isArray(poloq?.byUtcTime)
+      ? poloq.byUtcTime.filter(row => Number.isInteger(row.samples) && row.samples > 0) : [];
+    const researchStatus = byId(panel, "poloq-status");
+    researchStatus.textContent = data?.poloqStorageError
+      ? "Błąd zapisu badania Poloq strategy. Nowe wejścia tej strategii są zablokowane."
+      : "Poloq strategy · zapisane obserwacje: " + val(poloq?.observations)
+        + " · rozliczone: " + val(poloq?.settled)
+        + ". Kolumna pokazuje wyłącznie warunkowy wynik historyczny po kosztach."
+        + " Puste okna i niewystarczająca historia nie są sygnałami do handlu.";
+    researchStatus.classList.toggle("negative", Boolean(data?.poloqStorageError));
+    const flowTable = $(panel.prefix + "-poloq-hours");
+    const signatureFlow = JSON.stringify([i18n?.locale, observations]);
+    if (mode.renderedFlow !== signatureFlow) {
+      mode.renderedFlow = signatureFlow;
+      flowTable.tBodies[0].replaceChildren();
+      for (const item of observations) {
+        const row = flowTable.tBodies[0].insertRow();
+        for (const value of [
+          ["Pon", "Wt", "Śr", "Czw", "Pt", "Sob", "Nd"][item.dayUtc] ?? "—",
+          String(item.hourUtc).padStart(2, "0") + ":00",
+          val(item.samples), val(item.avgNetPct)
+        ]) row.insertCell().textContent = value;
+        row.cells[3].className = item.avgNetPct < 0 ? "negative" : item.avgNetPct > 0 ? "positive" : "";
+      }
+    }
+    flowTable.hidden = observations.length === 0;
   }
 
   async function load(panel, mode) {
