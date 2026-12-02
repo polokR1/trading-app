@@ -47,7 +47,7 @@ async function fetchBatch(bybit, signal) {
   return [instruments.value, news.status === "fulfilled" ? news.value : null];
 }
 
-async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS, visitedSymbols, selection) {
+async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS, visitedSymbols, selection, poloqFlow) {
   const [list, newsFeed] = await fetchBatch(bybit, signal);
   const at = now();
   if (!recent(list.time, at, FEED_MAX_AGE_MS)) throw new Error("Instrument list expired.");
@@ -60,6 +60,9 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     return tradable(ticker, settings) ? [{ ticker, instrument }] : [];
   }).sort((left, right) => right.ticker.turnover - left.ticker.turnover);
 
+  const poloqOnly = selection?.includes("poloq")
+    && !selection.some(id => ["model", "trend", "breakout"].includes(id));
+  if (selection?.includes("poloq")) poloqFlow?.watch("spot", eligible.slice(0, 8).map(item => item.ticker.symbol));
   const candidates = [];
   async function analyzeInstrument({ ticker, instrument }) {
     const candidate = {
@@ -67,31 +70,39 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
       validationTrades: 0, validationNetPct: null, eligible: false,
       reason: "Brak ciągłej historii aktualnych świec."
     };
-    let history;
-    try { history = await bybit.spotCandles(ticker.symbol, { signal }); }
-    catch (error) {
-      signal.throwIfAborted();
-      if (error?.code === "BYBIT_RATE_LIMITED") throw error;
-      return candidate;
+    // Poloq strategy reads only executed market orders, not OHLC candles.
+    // The trade stream is independent of historical price-model availability.
+    const flowResult = selection?.includes("poloq")
+      ? poloqFlow?.evaluate("spot", ticker.symbol, "long",
+        (ticker.bid + ticker.ask) / 2, candidate.costPct, market.time) : null;
+    let history = null;
+    if (!poloqOnly) {
+      try { history = await bybit.spotCandles(ticker.symbol, { signal }); }
+      catch (error) {
+        signal.throwIfAborted();
+        if (error?.code === "BYBIT_RATE_LIMITED") throw error;
+      }
     }
     signal.throwIfAborted();
-    const last = history.candles.at(-1);
-    if (!recent(history.time, now(), FEED_MAX_AGE_MS) || last?.time !== latestClosedBar(history.time)
-        || latestClosedBar(history.time) !== latestClosedBar(market.time)) return candidate;
-    // The chosen strategy creates the signal. Only an explicitly selected
-    // "model" strategy calls the regression model.
-    const model = !selection || selection.includes("model")
-      ? analyze(history.candles, { costPct: candidate.costPct }) : null;
+    const last = history?.candles?.at(-1);
+    const validHistory = recent(history?.time, now(), FEED_MAX_AGE_MS)
+      && last?.time === latestClosedBar(history.time)
+      && latestClosedBar(history.time) === latestClosedBar(market.time);
+    const candles = validHistory ? history.candles : null;
+    const model = (!selection || selection.includes("model")) && candles
+      ? analyze(candles, { costPct: candidate.costPct }) : null;
     const signalResult = selection
-      ? selectSignal(history.candles, market.time, "long", selection, candidate.costPct, "spot", model)
+      ? selectSignal(candles, market.time, "long", selection, candidate.costPct, "spot", model, flowResult)
       : model;
     if (!signalResult) return candidate;
     Object.assign(candidate, {
       netPct: signalResult.netPct, validationTrades: signalResult.validationTrades,
-      validationNetPct: signalResult.validationNetPct, reference: last.close,
-      target: last.close * (1 + Math.min((signalResult.grossPct ?? 0) / 100, TAKE_PCT)),
+      validationNetPct: signalResult.validationNetPct,
+      reference: last?.close ?? (ticker.bid + ticker.ask) / 2,
+      target: (last?.close ?? (ticker.bid + ticker.ask) / 2)
+        * (1 + Math.min((signalResult.grossPct ?? 0) / 100, TAKE_PCT)),
       eligible: signalResult.ready,
-      ...(selection ? { strategy: signalResult.strategy } : {}),
+      ...(selection ? { strategy: signalResult.strategy, ...(signalResult.flow ? { flow: signalResult.flow } : {}) } : {}),
       reason: signalResult.reason ?? (signalResult.ready
         ? "Spełnia warunki modelu." : "Brak wystarczającej przewagi po kosztach.")
     });
@@ -105,7 +116,8 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     return candidate;
   }
 
-  const { batch: shortlist, scanned, nextVisitedSymbols } = selectScanBatch(eligible, settings.analysisSize, visitedSymbols);
+  const { batch: shortlist, scanned, nextVisitedSymbols } = selectScanBatch(
+    poloqOnly ? eligible.slice(0, 8) : eligible, settings.analysisSize, visitedSymbols);
   for (let start = 0; start < shortlist.length; start += 3) {
     const batch = await Promise.all(shortlist.slice(start, start + 3).map(analyzeInstrument));
     candidates.push(...batch);
