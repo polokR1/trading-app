@@ -4,6 +4,7 @@ const { analyzePair, netReturn, MIN_NET_PCT, BAR_MS, HOLD_MS, TAKE_PCT } = requi
 const { SCAN_DEFAULTS } = require("./app-settings");
 const { USDT_SYMBOL } = require("./bybit");
 const { selectScanBatch } = require("./scan-rotation");
+const { applyStrategyGate } = require("./strategy-policy");
 
 // Simulation assumptions, not the user's exchange fee tier. 0.06% per execution.
 const FEE = 0.0006;
@@ -39,7 +40,7 @@ function newsBlocks(instrument, news) {
   return news.some(item => (["delistings", "suspensions", "maintenance_updates"].includes(item.type)
     || /\b(delist(?:ing|ed)?|suspend(?:ed|s)?|suspension|maintenance)\b/i.test(item.title)) && asset.test(item.title));
 }
-async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS, visitedSymbols) {
+async function scan(bybit, market, signal, now, analyze = analyzePair, settings = SCAN_DEFAULTS, visitedSymbols, selection) {
   const [listResult, newsResult] = await Promise.allSettled([
     bybit.linearInstruments({ signal }), bybit.spotNews({ signal })
   ]);
@@ -85,6 +86,7 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
         candidate.eligible = false;
         candidate.reason = newsTime === null ? "Brak aktualnego odczytu komunikatów Bybit." : "Ostrzeżenie w komunikatach Bybit.";
       }
+      applyStrategyGate(candidate, history.candles, market.time, candidate.side, selection);
     }
     return candidates;
   }
