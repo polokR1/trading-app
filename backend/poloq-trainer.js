@@ -51,8 +51,13 @@ class PoloqTrainer {
     const generation = ++this.generation;
     let worker;
     try {
+      const safeOptions = {
+        market: checked.market, symbol: checked.symbol, days: checked.days,
+        endDate: checked.endDate, horizonMinutes: checked.horizonMinutes,
+        costPct: checked.costPct
+      };
       worker = new this.WorkerImpl(path.join(__dirname, "poloq-train-worker.js"), {
-        workerData: { options, now: this.now() }
+        workerData: { options: safeOptions, now: this.now() }
       });
     } catch { throw Object.assign(new Error("Nie udało się uruchomić izolowanego treningu."),
       { code: "VALIDATION_ERROR" }); }
