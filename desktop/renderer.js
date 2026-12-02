@@ -543,6 +543,13 @@
       percent(candidate.netPct), percent(candidate.costPct), count(candidate.validationTrades),
       percent(candidate.validationNetPct), candidate.reason || (candidate.eligible ? "Spełnia warunki" : "Pominięta")
     ]));
+    window.poloqpFinancial?.table("auto-candidates", 4,
+      (snapshot?.candidates ?? []).map(candidate =>
+        Number.isFinite(candidate.flow?.imbalance) ? candidate.flow.imbalance : null));
+    window.poloqpFinancial?.table("auto-candidates", 5,
+      (snapshot?.candidates ?? []).map(candidate => candidate.netPct));
+    window.poloqpFinancial?.table("auto-candidates", 6,
+      (snapshot?.candidates ?? []).map(candidate => candidate.costPct), "cost");
     renderTable("auto-positions", (snapshot?.positions || []).map(position => [
       position.symbol, date(position.openedAt), price(position.qty), price(position.entry), price(position.mark),
       price(position.stop) + " / " + price(position.take), number(position.net)
