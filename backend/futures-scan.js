@@ -124,6 +124,7 @@ function rankCandidates(analysis, market, now, minNetPct = MIN_NET_PCT) {
     const mid = (ticker.bid + ticker.ask) / 2;
     const currentCost = Math.max(view.costPct, costPct(ticker, instrument));
     const basis = view.side === "long" ? Math.max(reference, mid) : Math.min(reference, mid);
+    if (view.strategy === "poloq" && view.netPct === null) return { ...view, costPct: currentCost };
     const gross = 100 * (view.side === "long" ? target / basis - 1 : 1 - target / basis);
     const priced = { ...view, costPct: currentCost, netPct: netReturn(gross, currentCost) };
     if (!view.eligible) return priced;
