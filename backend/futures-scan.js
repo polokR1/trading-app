@@ -4,7 +4,7 @@ const { analyzePair, netReturn, MIN_NET_PCT, BAR_MS, HOLD_MS, TAKE_PCT } = requi
 const { SCAN_DEFAULTS } = require("./app-settings");
 const { USDT_SYMBOL } = require("./bybit");
 const { selectScanBatch } = require("./scan-rotation");
-const { applyStrategyGate } = require("./strategy-policy");
+const { selectSignal } = require("./strategy-policy");
 
 // Simulation assumptions, not the user's exchange fee tier. 0.06% per execution.
 const FEE = 0.0006;
@@ -72,21 +72,25 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     const last = history.candles.at(-1);
     if (!recent(history.time, now(), FEED_MAX_AGE_MS) || last?.time !== latestClosedBar(history.time)
       || latestClosedBar(history.time) !== latestClosedBar(market.time)) return candidates;
-    const model = analyze(history.candles, { costPct: candidates[0].costPct });
-    if (!model) return candidates;
+    const model = !selection || selection.includes("model")
+      ? analyze(history.candles, { costPct: candidates[0].costPct }) : null;
     for (const candidate of candidates) {
-      const result = model[candidate.side];
+      const result = selection
+        ? selectSignal(history.candles, market.time, candidate.side, selection,
+          candidate.costPct, "futures", model?.[candidate.side])
+        : model?.[candidate.side];
       if (!result) continue;
       const direction = candidate.side === "long" ? 1 : -1;
       Object.assign(candidate, { netPct: result.netPct, validationTrades: result.validationTrades,
         validationNetPct: result.validationNetPct, reference: last.close,
-        target: last.close * (1 + direction * Math.min(result.grossPct / 100, TAKE_PCT)),
-        eligible: result.ready, reason: result.ready ? "Spełnia warunki modelu Futures." : "Brak wystarczającej przewagi po kosztach." });
+        target: last.close * (1 + direction * Math.min((result.grossPct ?? 0) / 100, TAKE_PCT)),
+        eligible: result.ready, ...(selection ? { strategy: result.strategy } : {}),
+        reason: result.reason ?? (result.ready
+          ? "Spełnia warunki modelu Futures." : "Brak wystarczającej przewagi po kosztach.") });
       if (newsTime === null || newsBlocks(instrument, news)) {
         candidate.eligible = false;
         candidate.reason = newsTime === null ? "Brak aktualnego odczytu komunikatów Bybit." : "Ostrzeżenie w komunikatach Bybit.";
       }
-      applyStrategyGate(candidate, history.candles, market.time, candidate.side, selection);
     }
     return candidates;
   }
