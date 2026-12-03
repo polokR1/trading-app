@@ -100,8 +100,104 @@ if (!process.versions.electron) {
     assert.equal(result.ok, true, JSON.stringify(result));
     return result.snapshot;
   }
+  async function subtab(window, section) {
+    await page(window, `document.getElementById('section-tab-' + ${JSON.stringify(section)}).click()`);
+    await until(window, `document.getElementById('section-tab-' + ${JSON.stringify(section)}).getAttribute('aria-pressed') === 'true'`, "subtab " + section);
+  }
+  async function visible(window, selector) {
+    return page(window, `document.querySelector(${JSON.stringify(selector)})?.checkVisibility() === true`);
+  }
+  async function exerciseResearchCenter(window) {
+    await page(window, "document.getElementById('paper-tab').click()");
+    await until(window, "!document.getElementById('settings-fields').disabled", "Paper loaded for navigation");
+    await subtab(window, "positions");
+    assert.equal(await visible(window, "#strategy-panel"), true);
+    assert.equal(await visible(window, "#history-panel"), false);
+    await page(window, "const draft = document.getElementById('size'); draft.value = '713'; draft.dispatchEvent(new Event('input'));");
+    await subtab(window, "history");
+    assert.equal(await visible(window, "#history-panel"), true);
+    assert.equal(await visible(window, "#safety-panel"), true);
+    await subtab(window, "positions");
+    assert.equal(await page(window, "document.getElementById('size').value"), "713");
+    assert.equal((await snapshot(window)).configs.spot.size, 1000);
+    await page(window, "document.getElementById('discard').click()");
+    await until(window, "document.getElementById('size').value === '1000'", "discard draft");
+    for (const [tab, control, targets] of [
+      ["paper-auto-tab", "#auto-stop", { overview: "#auto-daily-goal", market: "[aria-labelledby=auto-market-heading]", positions: "[aria-labelledby=auto-positions-heading]", history: "[aria-labelledby=auto-trades-heading]", compare: "[aria-labelledby=spot-study-heading]", strategies: "#paper-spot-model-strategy-panel", training: "[aria-labelledby=paper-spot-model-train-heading]", settings: "#paper-spot-model-form", journal: ".activity-panel" }],
+      ["paper-futures-tab", "#futures-start", { overview: "#futures-auto-panel > .metrics", market: "[aria-labelledby=futures-market-heading]", positions: "[aria-labelledby=futures-positions-heading]", history: "[aria-labelledby=futures-trades-heading]", strategies: "#paper-futures-model-strategy-panel", training: "[aria-labelledby=paper-futures-model-train-heading]", settings: "#paper-futures-model-form", journal: ".activity-panel" }],
+      ["exchange-auto-tab", "#exchange-stop", { overview: "[aria-labelledby=exchange-wallet-heading]", market: "[aria-labelledby=exchange-scanner-heading]", positions: "[aria-labelledby=exchange-position-heading]", history: "[aria-labelledby=exchange-orders-heading]", strategies: "#exchange-model-strategy-panel", training: "[aria-labelledby=exchange-model-train-heading]", settings: "#exchange-config-form", account: "[aria-labelledby=exchange-account-heading]", journal: ".activity-panel" }]
+    ]) {
+      await page(window, `document.getElementById(${JSON.stringify(tab)}).click()`);
+      for (const [section, selector] of Object.entries(targets)) {
+        await subtab(window, section);
+        assert.equal(await visible(window, selector), true, tab + " / " + section);
+        assert.equal(await visible(window, control), true, "controls stay visible across subtabs");
+      }
+      await subtab(window, "overview");
+    }
+    await page(window, "document.getElementById('paper-futures-tab').click()");
+    await until(window, "!document.getElementById('futures-paper-leverage').disabled", "Paper leverage ready");
+    assert.equal(await page(window, "document.getElementById('futures-paper-leverage').value"), "1");
+    await page(window, `{
+      const field = document.getElementById('futures-paper-leverage');
+      field.value = '2'; field.dispatchEvent(new Event('change'));
+      document.getElementById('futures-paper-leverage-save').click();
+    }`);
+    await until(window, "window.poloqp.futuresAutoSnapshot().then(r => r.snapshot?.leverage === 2)", "saved simulation leverage");
+    await until(window, "document.getElementById('futures-paper-leverage-status').textContent.includes('2×')", "rendered simulation leverage");
+    await page(window, `{
+      const field = document.getElementById('futures-paper-leverage');
+      field.value = '1'; field.dispatchEvent(new Event('change'));
+      document.getElementById('futures-paper-leverage-save').click();
+    }`);
+    await until(window, "window.poloqp.futuresAutoSnapshot().then(r => r.snapshot?.leverage === 1)", "restored leverage");
+    await page(window, "document.getElementById('research-center-tab').click()");
+    await until(window, "document.getElementById('research-status').dataset.status === 'ready'", "research center loaded");
+    assert.equal(await visible(window, "#research-center"), true);
+    assert.equal(await visible(window, "#futures-auto-panel"), false);
+    await page(window, `{
+      const field = document.getElementById('research-fixed'); field.value='BTCUSDT, ETHUSDT, OUSDT'; field.dispatchEvent(new Event('input'));
+      document.getElementById('research-monitor-form').requestSubmit();
+    }`);
+    await until(window, "window.poloqp.researchSnapshot().then(r => r.snapshot?.monitors.spot.fixed.includes('OUSDT'))", "fixed monitoring saved");
+    await until(window, "document.getElementById('research-monitor-summary').textContent.includes('OUSDT')", "monitor rendering");
+    await subtab(window, "models");
+    assert.equal(await visible(window, "[data-research-section=models]"), true);
+    await page(window, `{
+      const mode=document.getElementById('research-model-mode'); mode.value='realtime'; mode.dispatchEvent(new Event('change'));
+      document.getElementById('research-model-form').requestSubmit();
+    }`);
+    await until(window, "window.poloqp.researchSnapshot().then(r => r.snapshot?.monitors.spot.mode === 'realtime')", "Paper model selection saved");
+    await subtab(window, "decisions");
+    assert.equal(await visible(window, "#research-decision-list"), true);
+    await subtab(window, "outcomes");
+    assert.equal(await visible(window, "#research-outcome-list"), true);
+    await subtab(window, "risk");
+    await page(window, `document.getElementById('research-risk-form').requestSubmit()`);
+    await until(window, "document.getElementById('research-risk-output').children.length >= 7", "Futures risk calculator output");
+    const risk = await page(window, "window.poloqp.riskQuote({side:'long',notionalUsdt:100,leverage:2,entry:100,stop:99,take:102,feeBps:6,slippageBps:2,maintenanceMarginPct:.5})");
+    assert.equal(risk.ok, true);
+    assert.equal(risk.snapshot.marginUsdt, 50);
+    await subtab(window, "scalp");
+    await page(window, "document.getElementById('research-scalp-form').requestSubmit()");
+    await until(window, "window.poloqp.researchSnapshot().then(r => r.snapshot?.scalp.active === true)", "Scalping Paper started");
+    await until(window, "!document.getElementById('research-scalp-stop').disabled", "Scalping stop enabled");
+    await page(window, "document.getElementById('research-scalp-stop').click()");
+    await until(window, "window.poloqp.researchSnapshot().then(r => r.snapshot?.scalp.active === false)", "Scalping stopped");
+    for (const venue of ["live-trading", "demo-trading"]) for (const market of ["spot", "futures"]) {
+      const snapshot = await exchangeSnapshot(window, venue, market);
+      assert.equal(snapshot.running, false);
+      assert.equal(snapshot.poloqArmed, false);
+    }
+    await subtab(window, "monitor");
+    await capture(window, "desktop-research-smoke.png");
+    await page(window, "document.getElementById('paper-tab').click()");
+    assert.equal(await visible(window, "#research-center"), false);
+    assert.equal(await visible(window, "#strategy-panel"), true, "previous subtab remembered");
+  }
   async function exerciseExchangePanel(window, markKeyPresent) {
     await page(window, "document.getElementById('exchange-auto-tab').click()");
+    await subtab(window, "settings");
     await until(window, "!document.getElementById('exchange-config-fields').disabled", "Bybit settings ready");
     assert.equal(await page(window, "document.getElementById('exchange-environment').value"), "demo-trading");
     assert.equal((await exchangeSnapshot(window, "demo-trading", "spot")).running, false);
@@ -201,6 +297,7 @@ if (!process.versions.electron) {
     await capture(window, "desktop-exchange-live-smoke.png");
   }
   async function exerciseExchangeWallet(window, reads) {
+    await subtab(window, "overview");
     await until(window, "document.getElementById('exchange-wallet-refresh')?.matches(':enabled')", "Live wallet preview ready");
     await page(window, "document.getElementById('exchange-wallet-refresh').click()");
     await until(window, "document.getElementById('exchange-wallet-usdt')?.textContent === '12,34 USDT'", "Live USDT balance");
@@ -228,6 +325,7 @@ if (!process.versions.electron) {
       ["paper-futures-tab", "paper-futures-model", "paper-futures", "futures", 120, 6]
     ]) {
       await page(window, `document.getElementById(${JSON.stringify(tab)}).click()`);
+      await subtab(window, "settings");
       await until(window, `document.getElementById('${prefix}-hold')?.matches(':enabled')`, "settings ready in " + tab);
       await page(window, `{
         for (const [id, value] of [['${prefix}-hold', '${hold}'], ['${prefix}-batch', '${batch}']]) {
@@ -241,6 +339,7 @@ if (!process.versions.electron) {
         r.snapshot?.settings.maxHoldMinutes === ${hold} && r.snapshot?.settings.analysisSize === ${batch})`, "local settings saved");
     }
     await page(window, "document.getElementById('paper-auto-tab').click()");
+    await subtab(window, "settings");
     await until(window, "document.getElementById('paper-spot-model-suggest')?.matches(':enabled')", "proposal available on Spot page");
     await page(window, `{
       const hold = document.getElementById('paper-spot-model-hold');
@@ -273,6 +372,7 @@ if (!process.versions.electron) {
     assert.equal(invalid.error.code, "VALIDATION_ERROR");
     const prefix = "paper-futures-model-train-";
     await page(window, "document.getElementById('paper-futures-tab').click()");
+    await subtab(window, "training");
     await until(window, `document.getElementById('${prefix}start')?.matches(':enabled')`, "training controls ready");
     for (const mode of ["paper-spot-model", "paper-futures-model", "exchange-model"]) {
       const accepts = await page(window, `(() => {
@@ -284,12 +384,14 @@ if (!process.versions.electron) {
         const longest = input.checkValidity();
         input.value = 'USDT';
         const invalid = !input.checkValidity();
+        input.value = 'OUSDT, ETHUSDT, BTCUSDT';
+        const many = input.checkValidity();
         input.value = saved;
-        return short && longest && invalid;
+        return short && longest && invalid && many;
       })()`);
       assert.equal(accepts, true, mode + " accepts Bybit USDT symbol bounds");
     }
-    for (const [field, values] of [["days", ["1", "3", "7", "30"]], ["horizon", ["15", "30", "60"]]]) {
+    for (const [field, values] of [["days", ["1", "3", "7", "30"]], ["horizon", ["1", "3", "5", "15", "30", "60"]]]) {
       assert.deepEqual(await page(window, `[...document.getElementById('${prefix}${field}').options].map(option => option.value)`), values);
     }
     if (process.env.POLOQP_SMOKE_HISTORY_DATA !== "1") return null;
@@ -344,6 +446,7 @@ if (!process.versions.electron) {
   }
   async function exerciseMarkets(window) {
     await page(window, `document.getElementById('paper-market-tab').click()`);
+    await subtab(window, "positions");
     await until(window, `!document.getElementById('step').disabled && document.getElementById('paper-market-tab').getAttribute('aria-pressed')==='true'`, "market Paper ready");
     const evidence = {};
     for (const market of ["spot", "futures"]) {
@@ -380,6 +483,7 @@ if (!process.versions.electron) {
   }
   async function exerciseAuto(window, online) {
     await page(window, "document.getElementById('paper-auto-tab').click()");
+    await subtab(window, "compare");
     await until(window, "!document.getElementById('auto-panel').hidden && !document.getElementById('auto-start').disabled", "Auto Paper loaded");
     const initial = await autoSnapshot(window);
     assert.equal(initial.environment, "paper-auto");
@@ -408,6 +512,7 @@ if (!process.versions.electron) {
         market: active.market, headlines: active.news.length, candidates: active.candidates,
         positions: active.positions, trades: active.trades
       };
+      await subtab(window, "market");
       await capture(window, "desktop-auto-smoke.png");
       window.close();
       assert.equal(window.isVisible(), false);
@@ -458,7 +563,8 @@ if (!process.versions.electron) {
       "exchangeConnection", "exchangeRefresh", "exchangeRiskAdvice", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoNewRiskSession", "futuresAutoSnapshot",
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
       "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "saveStrategySelection", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
-      "status", "step", "strategySnapshot", "poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "suggestModelSettings"].sort());
+      "status", "step", "strategySnapshot", "poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "suggestModelSettings",
+      "researchSnapshot", "researchConfigure", "riskQuote", "riskInstrument", "scalpConfigure", "futuresPaperLeverage"].sort());
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);
@@ -471,6 +577,7 @@ if (!process.versions.electron) {
     await until(window, `!document.getElementById('settings-fields').disabled`, "Paper loaded");
     window.setSize(1280, 1100);
     await capture(window, "desktop-smoke.png");
+    await exerciseResearchCenter(window);
     const unusedMarket = await snapshot(window, "paper-market");
     assert.equal(unusedMarket.accounts.spot, null);
     assert.equal(unusedMarket.feed.spot.status, "idle");
@@ -560,6 +667,7 @@ if (!process.versions.electron) {
     await until(window, `!document.getElementById('settings-fields').disabled && document.getElementById('environment-heading').textContent.startsWith('Live')`, "Live loaded");
     assert.equal(await page(window, `document.getElementById('size').value`), "1000");
     await page(window, `document.getElementById('paper-tab').click()`);
+    await subtab(window, "positions");
     await until(window, `!document.getElementById('settings-fields').disabled && document.getElementById('environment-heading').textContent.startsWith('Paper')`, "Paper selected");
     assert.equal(await page(window, `document.getElementById('size').value`), "1000");
     await page(window, `document.getElementById('size').value='725'; document.getElementById('size').dispatchEvent(new Event('input')); document.getElementById('save').click()`);
@@ -573,9 +681,11 @@ if (!process.versions.electron) {
     const realized = closedSnapshot.figures.spot.realized;
     assert.ok(realized < 0, "Opening and closing at the same price incurs fees");
     assert.equal(closedSnapshot.accounts.spot.trades[0].pnl, realized);
+    await subtab(window, "history");
     await page(window, `window.scrollTo(0, document.body.scrollHeight)`);
     await capture(window, "desktop-paper-history-smoke.png");
     await page(window, `window.scrollTo(0, 0)`);
+    await subtab(window, "positions");
     await page(window, `document.getElementById('long').click()`);
     await until(window, `!document.getElementById('close').disabled`, "Paper position reopened");
     const position = (await snapshot(window)).accounts.spot.position;

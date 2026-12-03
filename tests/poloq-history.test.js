@@ -8,7 +8,7 @@ const { mkdtempSync, rmSync } = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { EventEmitter } = require("node:events");
-const { validateOptions, archiveUrl, readArchive, buildModel, FIVE_MIN_MS, MODEL_VERSION } = require("../backend/poloq-history");
+const { validateOptions, archiveUrl, readArchive, buildModel, FIVE_MIN_MS, SCALP_BUCKET_MS, MODEL_VERSION } = require("../backend/poloq-history");
 const { PoloqTrainer } = require("../backend/poloq-trainer");
 
 const NOW = Date.parse("2026-12-03T09:00:00Z");
@@ -20,6 +20,32 @@ const gzipResponse = text => {
     start(controller) { controller.enqueue(zip); controller.close(); }
   }), { status: 200, headers: { "content-length": String(zip.length) } });
 };
+test("a training queue uses one worker at a time and keeps successful models after a missing archive", t => {
+  const workers = [];
+  class QueueWorker extends EventEmitter {
+    constructor(_, { workerData }) { super(); this.input = workerData.options; workers.push(this); }
+    terminate() { return Promise.resolve(0); }
+  }
+  const root = mkdtempSync(path.join(os.tmpdir(), "poloq-training-queue-"));
+  const trainer = new PoloqTrainer(root, { now: () => NOW, WorkerImpl: QueueWorker });
+  t.after(() => { trainer.close(); rmSync(root, { recursive: true, force: true }); });
+  const { symbol, ...common } = base;
+  assert.throws(() => trainer.start({ ...common, symbols: [symbol, symbol] }), { code: "VALIDATION_ERROR" });
+  const started = trainer.start({ ...common, symbols: [symbol, "BTCUSDT"] });
+  assert.equal(started.queue.current, symbol);
+  workers[0].emit("message", { kind: "complete", model: { ...workers[0].input, version: MODEL_VERSION, byHour: [], byTime: [], byWeekHour: [] } });
+  assert.equal(workers.length, 1);
+  workers[0].emit("exit", 0);
+  assert.equal(workers.length, 2);
+  assert.equal(trainer.snapshot().queue.current, "BTCUSDT");
+  workers[1].emit("message", { kind: "error", code: "TRAIN_MISSING_DAY", message: "Brak dnia." });
+  workers[1].emit("exit", 1);
+  const snapshot = trainer.snapshot();
+  assert.equal(snapshot.state, "partial");
+  assert.equal(snapshot.queue.completed, 2);
+  assert.deepEqual(snapshot.models.map(m => m.symbol), [symbol]);
+  assert.equal(snapshot.queue.failures[0].code, "TRAIN_MISSING_DAY");
+});
 test("archive options whitelist completed UTC days, a symbol and limited training horizons", () => {
   assert.equal(validateOptions(base, NOW).days, 7);
   for (const days of [1, 3, 7, 30]) assert.equal(validateOptions({ ...base, days }, NOW).days, days);
@@ -27,7 +53,7 @@ test("archive options whitelist completed UTC days, a symbol and limited trainin
   assert.throws(() => validateOptions({ ...base, symbol: "../ETHUSDT" }, NOW), { code: "VALIDATION_ERROR" });
   assert.throws(() => validateOptions({ ...base, endDate: "2026-12-03" }, NOW), { code: "VALIDATION_ERROR" });
   assert.equal(validateOptions({ ...base, endDate: "2026-12-02" }, NOW).endExclusive, Date.parse("2026-12-03T00:00:00Z"));
-  assert.throws(() => validateOptions({ ...base, horizonMinutes: 5 }, NOW), { code: "VALIDATION_ERROR" });
+  assert.throws(() => validateOptions({ ...base, horizonMinutes: 2 }, NOW), { code: "VALIDATION_ERROR" });
   assert.equal(archiveUrl("spot", "ETHUSDT", "2026-12-01"),
     "https://public.bybit.com/spot/ETHUSDT/ETHUSDT_2026-12-01.csv.gz");
   assert.equal(archiveUrl("futures", "ETHUSDT", "2026-12-01"),
@@ -172,6 +198,21 @@ test("15m non-overlapping orderflow features predict later returns and never lab
   assert.ok(model60.testSamples > 100, "long horizons still have a chronological test");
   const missingFuture = new Map([...buckets.entries()].filter(([time]) => time % (60 * 60_000) === 10 * 60_000));
   assert.throws(() => buildModel(opts, missingFuture, NOW), { code: "TRAIN_INSUFFICIENT" });
+});
+test("scalp archive uses true 15-second buckets and shorter independent forward observations", async () => {
+  const date = "2026-12-01", start = Date.parse(date + "T00:00:00Z");
+  const lines = ["id,timestamp,price,volume,side"];
+  for (let i = 0; i < 400; i++) for (let j = 0; j < 10; j++) {
+    lines.push(`${i * 10 + j},${start + i * SCALP_BUCKET_MS + 14_000 + j},${100 + i * .08},2,buy`);
+  }
+  const opts = validateOptions({ ...base, market: "spot", days: 1, horizonMinutes: 1, endDate: date, costPct: .05 }, NOW);
+  const { buckets, records } = await readArchive(opts, date, { fetchImpl: async () => gzipResponse(lines.join("\n")) });
+  assert.equal(records, 4000); assert.equal(buckets.size, 400);
+  const short = buildModel(opts, buckets, NOW), medium = buildModel({ ...opts, horizonMinutes: 3 }, buckets, NOW);
+  assert.equal(short.kind, "scalping"); assert.equal(short.horizonMinutes, 1);
+  assert.ok(short.totalSamples > medium.totalSamples && medium.totalSamples > 6);
+  assert.equal(short.validatedGroups, 0, "one-day historical report is descriptive");
+  assert.ok(short.testNetPct > 0);
 });
 test("trained model records are versioned and persist through SQLite restarts", t => {
   const root = mkdtempSync(path.join(os.tmpdir(), "poloq-history-test-"));

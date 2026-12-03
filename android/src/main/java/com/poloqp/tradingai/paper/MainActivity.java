@@ -16,6 +16,10 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -23,6 +27,7 @@ import android.widget.Toast;
 import java.text.DateFormat;
 import java.text.NumberFormat;
 import java.util.Date;
+import java.util.function.IntConsumer;
 
 public final class MainActivity extends Activity {
     private static final int NOTIFICATION_PERMISSION = 1;
@@ -49,6 +54,7 @@ public final class MainActivity extends Activity {
     private Button futuresSettings;
     private Button spotResults;
     private Button futuresResults;
+    private Button futuresLeverage;
     private boolean resumed;
     private boolean readingSettings;
     private String settingsReadError;
@@ -58,6 +64,16 @@ public final class MainActivity extends Activity {
     private PoloqTrainingDialog trainingDialog;
     private View alertPermissionStatus;
     private PaperService.State lastState;
+    private ResearchCenter researchCenter;
+    private TextView homeSummary, spotHistory, futuresHistory;
+    private int mainPage, subPage, paperPage;
+    private final int[] lastSubpages = new int[5];
+    private final int[] paperSubpages = new int[2];
+    private static final String[] MAIN_TABS = {"Pulpit", "Paper", "Live", "Centrum Poloq", "Ustawienia"};
+    private static final String[] PAPER_TABS = {"Spot", "Futures", "Porównanie"};
+    private static final String[] PAPER_SECTIONS = {"Przegląd", "Pozycje i historia", "Ustawienia"};
+    private static final String[] LIVE_TABS = {"Sterowanie", "Pozycja i zlecenia", "Limity i API"};
+    private static final String[] RESEARCH_TABS = {"Monitoring", "Modele", "Decyzje", "Trening", "Scalping", "Kalkulator Futures"};
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             render();
@@ -95,6 +111,7 @@ public final class MainActivity extends Activity {
         futuresResults = findViewById(R.id.futures_results);
         spotSettingsStatus = findViewById(R.id.spot_settings_status);
         futuresSettingsStatus = findViewById(R.id.futures_settings_status);
+        futuresLeverage = PoloqTrainingDialog.button(findViewById(R.id.futures_options), "Dźwignia Paper Futures", this::editLeverage);
         spotAction.setOnClickListener(v -> toggle(PaperService.SPOT));
         futuresAction.setOnClickListener(v -> toggle(PaperService.FUTURES));
         cooldownAction.setOnClickListener(v -> toggle(PaperService.SPOT_COOLDOWN));
@@ -104,12 +121,106 @@ public final class MainActivity extends Activity {
         futuresResults.setOnClickListener(v -> showResults(PaperService.FUTURES));
         findViewById(R.id.app_notification_options).setOnClickListener(v -> showAlertOptions());
         findViewById(R.id.poloq_strategy).setOnClickListener(v -> PoloqTrainingDialog.showStrategies(this));
-        findViewById(R.id.poloq_training).setOnClickListener(v -> trainingDialog = new PoloqTrainingDialog(this));
-        findViewById(R.id.live_panel).setOnClickListener(v -> liveDialog = new LiveDialog(this));
+        trainingDialog = new PoloqTrainingDialog(this, findViewById(R.id.page_poloq));
+        findViewById(R.id.poloq_training).setVisibility(View.GONE);
+        liveDialog = new LiveDialog(this, findViewById(R.id.page_live));
+        findViewById(R.id.live_panel).setVisibility(View.GONE);
+        researchCenter = new ResearchCenter(this, findViewById(R.id.page_research));
+        homeSummary = findViewById(R.id.home_summary);
+        spotHistory = findViewById(R.id.spot_history_summary);
+        futuresHistory = findViewById(R.id.futures_history_summary);
+        findViewById(R.id.pause_everything).setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setTitle(R.string.navigation_pause_all)
+            .setMessage("Wstrzymaj Paper, nowe wejścia Live, symulację scalpingu i trening. Otwarte pozycje Live nie są zamykane tym przyciskiem; lokalna ochrona może nadal pracować.")
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton("Wstrzymaj", (dialog, button) ->
+                startService(new Intent(this, PaperService.class).setAction(PaperService.STOP)))
+            .show());
+        var prefs = getPreferences(MODE_PRIVATE);
+        mainPage = clampPage(prefs.getInt("mainPage", 0), MAIN_TABS.length);
+        paperPage = clampPage(prefs.getInt("paperPage", 0), PAPER_TABS.length);
+        for (int i = 0; i < lastSubpages.length; i++) lastSubpages[i] = prefs.getInt("subPage" + i, 0);
+        for (int i = 0; i < paperSubpages.length; i++) paperSubpages[i] = prefs.getInt("paperSub" + i, 0);
         if (saved != null) {
             pendingMarket = saved.getInt(PENDING_MARKET);
             pendingRiskConfirmation = saved.getBoolean(PENDING_RISK_CONFIRMATION);
         }
+        applyNavigation(false);
+    }
+
+    private static int clampPage(int page, int count) { return page >= 0 && page < count ? page : 0; }
+    private void showOnly(int selected, int... ids) {
+        for (int i = 0; i < ids.length; i++) findViewById(ids[i]).setVisibility(i == selected ? View.VISIBLE : View.GONE);
+    }
+
+    private void tabs(int id, String[] names, int selected, IntConsumer click) {
+        LinearLayout row = findViewById(id);
+        row.removeAllViews();
+        row.setVisibility(names.length == 0 ? View.GONE : View.VISIBLE);
+        ((View) row.getParent()).setVisibility(names.length == 0 ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < names.length; i++) {
+            final int index = i;
+            Button button = new Button(this);
+            button.setAllCaps(false);
+            button.setText(names[i]);
+            button.setSelected(i == selected);
+            button.setTextColor(i == selected ? 0xFF90E2C2 : 0xFFF2F6F7);
+            button.setMinHeight(Math.round(48 * getResources().getDisplayMetrics().density));
+            button.setOnClickListener(v -> click.accept(index));
+            row.addView(button);
+            if (i == selected && row.getParent() instanceof HorizontalScrollView horizontal) {
+                horizontal.post(() -> horizontal.smoothScrollTo(button.getLeft(), 0));
+            }
+        }
+    }
+
+    private void applyNavigation(boolean scrollToTop) {
+        String[] subs = switch (mainPage) {
+            case 1 -> PAPER_TABS;
+            case 2 -> LIVE_TABS;
+            case 3 -> RESEARCH_TABS;
+            default -> new String[0];
+        };
+        subPage = clampPage(lastSubpages[mainPage], subs.length);
+        if (mainPage == 1) paperPage = subPage;
+        tabs(R.id.main_tabs, MAIN_TABS, mainPage, index -> {
+            mainPage = index; applyNavigation(true);
+        });
+        tabs(R.id.sub_tabs, subs, subPage, index -> {
+            lastSubpages[mainPage] = index; applyNavigation(true);
+        });
+        int visible = switch (mainPage) {
+            case 0 -> 0;
+            case 1 -> 1;
+            case 2 -> 2;
+            case 3 -> subPage == 3 ? 3 : 4;
+            default -> 5;
+        };
+        showOnly(visible, R.id.page_home, R.id.page_paper, R.id.page_live, R.id.page_poloq,
+            R.id.page_research, R.id.page_more);
+        if (mainPage == 1) {
+            showOnly(paperPage, R.id.page_spot, R.id.page_futures, R.id.page_compare);
+            if (paperPage < 2) {
+                int section = clampPage(paperSubpages[paperPage], PAPER_SECTIONS.length);
+                tabs(R.id.paper_tabs, PAPER_SECTIONS, section, index -> {
+                    paperSubpages[paperPage] = index; applyNavigation(true);
+                });
+                if (paperPage == 0) showOnly(section, R.id.spot_overview, R.id.spot_history, R.id.spot_options);
+                else showOnly(section, R.id.futures_overview, R.id.futures_history, R.id.futures_options);
+            } else tabs(R.id.paper_tabs, new String[0], 0, ignored -> {});
+        }
+        if (visible == 2) liveDialog.setSection(subPage);
+        liveDialog.setActive(resumed && visible == 2);
+        trainingDialog.setActive(resumed && visible == 3);
+        if (visible == 4) researchCenter.setSection(subPage);
+        researchCenter.setActive(resumed && visible == 4);
+        if (scrollToTop) ((ScrollView) findViewById(R.id.content_scroll)).scrollTo(0, 0);
+        var edit = getPreferences(MODE_PRIVATE).edit().putInt("mainPage", mainPage).putInt("paperPage", paperPage);
+        for (int i = 0; i < lastSubpages.length; i++) edit.putInt("subPage" + i, lastSubpages[i]);
+        for (int i = 0; i < paperSubpages.length; i++) edit.putInt("paperSub" + i, paperSubpages[i]);
+        edit.apply();
+        lastState = null;
+        if (resumed) render();
     }
 
     @Override protected void onResume() {
@@ -118,12 +229,16 @@ public final class MainActivity extends Activity {
         refreshNotificationStatus();
         lastState = null;
         if (PaperService.state().report() == null) readSettings(null);
+        applyNavigation(false);
         refresh.run();
     }
 
     @Override protected void onPause() {
         resumed = false;
         handler.removeCallbacks(refresh);
+        liveDialog.setActive(false);
+        trainingDialog.setActive(false);
+        researchCenter.setActive(false);
         super.onPause();
     }
 
@@ -132,6 +247,7 @@ public final class MainActivity extends Activity {
         if (paperResults != null) paperResults.dismiss();
         if (liveDialog != null) liveDialog.dismiss();
         if (trainingDialog != null) trainingDialog.dismiss();
+        if (researchCenter != null) researchCenter.setActive(false);
         super.onDestroy();
     }
 
@@ -274,6 +390,24 @@ public final class MainActivity extends Activity {
         return resumed && (state.requestedMarkets() & market) == 0 && state.phase() != PaperService.Phase.STOPPING;
     }
 
+    private void editLeverage() {
+        var current = PaperService.state();
+        var m = current.report() == null ? null : current.report().futures();
+        if (m == null || !canEdit(current, PaperService.FUTURES) || !m.positions().isEmpty() || !m.fundingComplete()) return;
+        LinearLayout contents = PoloqTrainingDialog.column(this);
+        PoloqTrainingDialog.label(contents, "Dźwignia 1–10× dotyczy tylko symulacji Paper Futures. Live pozostaje 1×. Większa dźwignia zwiększa ekspozycję względem depozytu i ryzyko likwidacji.");
+        Spinner choice = PoloqTrainingDialog.select(contents, "Dźwignia Paper", new String[]{"1","2","3","4","5","6","7","8","9","10"});
+        choice.setSelection(Math.max(0, Math.min(9, m.leverage() - 1)));
+        new AlertDialog.Builder(this).setTitle("Dźwignia Futures Paper").setView(contents)
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton("Zapisz", (dialog, button) -> {
+                PaperService.saveFuturesLeverage(this, choice.getSelectedItemPosition() + 1, (report, error) -> {
+                    if (isDestroyed()) return;
+                    if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+                    else readSettings(null);
+                });
+            }).show();
+    }
+
     private void render() {
         PaperService.State current = PaperService.state();
         if (current.equals(lastState)) return;
@@ -293,6 +427,10 @@ public final class MainActivity extends Activity {
         futuresSettings.setEnabled(!readingSettings && canEdit(current, PaperService.FUTURES));
         spotResults.setEnabled(report != null);
         futuresResults.setEnabled(report != null);
+        var future = report == null ? null : report.futures();
+        futuresLeverage.setEnabled(future != null && canEdit(current, PaperService.FUTURES)
+            && future.positions().isEmpty() && future.fundingComplete());
+        futuresLeverage.setText("Dźwignia Paper Futures · " + (future == null ? "—" : future.leverage() + "×"));
         spotSettings.setText(spot ? R.string.settings_pause_spot : R.string.settings_spot);
         futuresSettings.setText(futures ? R.string.settings_pause_futures : R.string.settings_futures);
         int phaseText = switch (phase) {
@@ -314,6 +452,16 @@ public final class MainActivity extends Activity {
         renderCooldown(study, cooldown);
         renderSettings(spotSettingsStatus, report == null ? null : report.spot(), true);
         renderSettings(futuresSettingsStatus, report == null ? null : report.futures(), false);
+        if (mainPage == 0) {
+            homeSummary.setText("Paper Spot: " + spotStatus.getText() + "\n\nPaper Futures: " + futuresStatus.getText()
+                + "\n\nPorównanie: " + cooldownStatus.getText()
+                + "\n\nLive: wejdź do zakładki Live, aby zobaczyć stan rachunku. Zmiana zakładki nie aktywuje Live.");
+        }
+        if (mainPage == 1 && paperPage < 2 && paperSubpages[paperPage] == 1) {
+            TextView history = paperPage == 0 ? spotHistory : futuresHistory;
+            int id = paperPage == 0 ? PaperService.SPOT : PaperService.FUTURES;
+            history.setText(report == null ? getString(R.string.no_quote) : new PaperResultsDialog(this, id, report.market(id)).preview());
+        }
     }
 
     private void renderCooldown(PaperService.SpotCooldown study, boolean requested) {

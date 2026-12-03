@@ -10,7 +10,8 @@ const DAY_MS = 86_400_000;
 const FIVE_MIN_MS = 300_000;
 const FLOW_WINDOW_MS = 180_000;
 const SUPPORTED_DAYS = Object.freeze([1, 3, 7, 30]);
-const SUPPORTED_HORIZONS = Object.freeze([15, 30, 60]);
+const SUPPORTED_HORIZONS = Object.freeze([1, 3, 5, 15, 30, 60]);
+const SCALP_BUCKET_MS = 15_000;
 const MAX_ARCHIVE_COMPRESSED = 512 * 1024 * 1024;
 const MAX_ARCHIVE_EXPANDED = 3 * 1024 * 1024 * 1024;
 const MAX_ROWS_PER_DAY = 12_000_000;
@@ -91,8 +92,8 @@ function parseRow(line, columns, market, symbol, start, end) {
   return { time, side, price, notional: price * volume };
 }
 
-function addRow(buckets, row) {
-  const stamp = Math.floor(row.time / FIVE_MIN_MS) * FIVE_MIN_MS;
+function addRow(buckets, row, bucketMs = FIVE_MIN_MS) {
+  const stamp = Math.floor(row.time / bucketMs) * bucketMs;
   let bucket = buckets.get(stamp);
   if (!bucket) {
     bucket = { time: stamp, trades: 0, buyUsdt: 0, sellUsdt: 0,
@@ -102,7 +103,7 @@ function addRow(buckets, row) {
   bucket.trades++;
   if (row.side === "buy") bucket.buyUsdt += row.notional;
   else bucket.sellUsdt += row.notional;
-  if (row.time >= stamp + FIVE_MIN_MS - FLOW_WINDOW_MS) {
+  if (row.time >= stamp + bucketMs - FLOW_WINDOW_MS) {
     bucket.flowTrades++;
     if (row.side === "buy") bucket.flowBuyUsdt += row.notional;
     else bucket.flowSellUsdt += row.notional;
@@ -161,7 +162,7 @@ async function readArchive(options, date, { fetchImpl = globalThis.fetch, signal
         newestFirst = row.time < previousTime;
       }
       previousTime = row.time;
-      addRow(buckets, row);
+      addRow(buckets, row, options.horizonMinutes < 15 ? SCALP_BUCKET_MS : FIVE_MIN_MS);
     }
     await task;
   } catch (error) {
@@ -227,6 +228,7 @@ function tableFor(samples, trainCount, testStart, grouping, allowEntry) {
 // avoids overlapping position windows. A chronological embargo also separates
 // the train and validation regimes.
 function buildModel(options, buckets, generatedAt = Date.now()) {
+  if (options.horizonMinutes < 15) return buildScalpModel(options, buckets, generatedAt);
   const horizon = options.horizonMinutes * 60_000;
   const keys = [...buckets.keys()].sort((a, b) => a - b);
   const samples = [];
@@ -249,11 +251,47 @@ function buildModel(options, buckets, generatedAt = Date.now()) {
       strength: Math.abs(imbalance) >= .6 ? "high" : "medium", netPct, movementPct });
     if (samples.length > MAX_SAMPLES) throw fail("TRAIN_LIMIT", "Zbyt dużo obserwacji w modelu.");
   }
+  return summarizeModel(options, samples, generatedAt, FLOW_WINDOW_MS);
+}
+
+// Distinct observational scalp model: executed-trade flow only, measured at
+// 15 and 60 seconds and sampled at a non-overlapping 1/3/5 minute horizon.
+// Does not claim order-book reconstruction or use the later exit as a feature.
+function buildScalpModel(options, buckets, generatedAt = Date.now()) {
+  const horizon = options.horizonMinutes * 60_000, samples = [];
+  const keys = [...buckets.keys()].sort((a, b) => a - b);
+  for (const stamp of keys) {
+    const close = stamp + SCALP_BUCKET_MS;
+    if (close - 60_000 < options.start || close % horizon !== 0 || close + horizon > options.endExclusive) continue;
+    const short = buckets.get(stamp), future = buckets.get(stamp + horizon);
+    if (!short || !future || short.trades < 10 || !short.lastPrice || !future.lastPrice
+        || short.lastAt < close - 12_000 || future.lastAt < close + horizon - 12_000) continue;
+    const shortVolume = short.buyUsdt + short.sellUsdt;
+    if (shortVolume < 1000) continue;
+    let buy = 0, sell = 0, trades = 0;
+    for (let j = 0; j < 4; j++) {
+      const prev = buckets.get(stamp - j * SCALP_BUCKET_MS);
+      if (prev) { buy += prev.buyUsdt; sell += prev.sellUsdt; trades += prev.trades; }
+    }
+    if (trades < 20 || buy + sell <= 0) continue;
+    const imbalance = (short.buyUsdt - short.sellUsdt) / shortVolume, longer = (buy - sell) / (buy + sell);
+    const side = imbalance > 0 ? "long" : "short", d = side === "long" ? 1 : -1;
+    if (d * imbalance < .35 || d * longer < .20 || (options.market === "spot" && side === "short")) continue;
+    const movementPct = 100 * (future.lastPrice / short.lastPrice - 1);
+    samples.push({ time: close - 1, exitAt: future.lastAt, side,
+      strength: Math.abs(imbalance) >= .6 ? "high" : "medium", movementPct, netPct: d * movementPct - options.costPct });
+    if (samples.length > 43_200) throw fail("TRAIN_LIMIT", "Zbyt dużo obserwacji scalpingu.");
+  }
+  return { ...summarizeModel(options, samples, generatedAt, 60_000), kind: "scalping",
+    note: "Scalping — raport obserwacyjny przepływu 15/60 s i wyniku po 1/3/5 min. Bez arkusza zleceń, SL/TP i rzeczywistych wykonań. Nie uruchamia wejść Poloq ani Live." };
+}
+
+function summarizeModel(options, samples, generatedAt, featureWindowMs) {
   if (samples.length < 6) throw fail("TRAIN_INSUFFICIENT",
     "Za mało niezależnych sygnałów historycznych nawet do raportu opisowego (minimum 6).");
   const split = Math.floor(samples.length * .7);
   const test = samples.slice(split);
-  const firstTestWindowStart = test[0].time + 1 - FLOW_WINDOW_MS;
+  const firstTestWindowStart = test[0].time + 1 - featureWindowMs;
   const train = samples.slice(0, split).filter(row => row.exitAt < firstTestWindowStart);
   const allowEntry = options.days > 1;
   const byTime = tableFor(samples, train.length, split, "period", allowEntry);
@@ -294,4 +332,4 @@ async function downloadAndTrain(input, { fetchImpl = globalThis.fetch, signal, p
 }
 
 module.exports = { validateOptions, archiveUrl, parseRow, schema, addRow, readArchive, buildModel,
-  downloadAndTrain, SUPPORTED_DAYS, SUPPORTED_HORIZONS, FIVE_MIN_MS, DAY_MS, MODEL_VERSION };
+  downloadAndTrain, SUPPORTED_DAYS, SUPPORTED_HORIZONS, FIVE_MIN_MS, SCALP_BUCKET_MS, DAY_MS, MODEL_VERSION };

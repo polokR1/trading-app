@@ -17,6 +17,9 @@ const { ModelSettings, modelCommand, MODEL_COMMANDS } = require("./model-setting
 const { StrategyMemory } = require("./strategy-memory");
 const { PoloqEngine } = require("./poloq-flow");
 const { PoloqTrainer } = require("./poloq-trainer");
+const { PoloqInsights } = require("./poloq-insights");
+const { riskQuote, ScalpResearch } = require("./research-tools");
+const { SCAN_DEFAULTS } = require("./app-settings");
 const { AppOperations, APP_COMMANDS } = require("./app-operations");
 const { DemoOrders, DEMO_ORDER_COMMANDS } = require("./demo-orders");
 const { ExchangeTrading, EXCHANGE_COMMANDS } = require("./exchange-trading");
@@ -121,7 +124,16 @@ class TradingService {
       this.poloqTrainer = null;
       try { this.poloqTrainer = new PoloqTrainer(root, { now, WorkerImpl: trainingWorkerImpl }); }
       catch { this.log("operation-error", { operation: "poloq-history", errorCode: "STORAGE_ERROR", status: "error" }); }
-      this.poloqEngine = new PoloqEngine(root, { now, WebSocketImpl, trainer: this.poloqTrainer });
+      this.poloqInsights = null;
+      try { this.poloqInsights = new PoloqInsights(root, { now, trainer: this.poloqTrainer }); }
+      catch { this.log("operation-error", { operation: "poloq-insights", errorCode: "STORAGE_ERROR", status: "error" }); }
+      this.poloqEngine = new PoloqEngine(root, { now, WebSocketImpl, trainer: this.poloqTrainer, insights: this.poloqInsights, insightsRequired: true });
+      this.scalp = null;
+      try { this.scalp = new ScalpResearch(root, { now, flow: this.poloqEngine.flow, bybit: () => this.getBybit() }); }
+      catch { this.log("operation-error", { operation: "poloq-scalping", errorCode: "STORAGE_ERROR", status: "error" }); }
+      this.scalpCatalog = new RequestSlot();
+      this.scalpWatchMarket = null;
+      this.nextResearchWatch = 0;
       this.strategyLearningFailed = false;
       const spotSettings = () => this.modelSettings.settingsFor("paper-auto", "spot");
       const futuresSettings = () => this.modelSettings.settingsFor("paper-futures", "futures");
@@ -243,6 +255,85 @@ class TradingService {
     this.autoPaper?.stop();
     this.futuresPaper?.stop();
     this.spotStudy?.stop();
+    this.stopScalp();
+  }
+
+  stopScalp() {
+    if (this.scalp?.active) {
+      try { this.scalp.configure({ enabled: false }); }
+      catch { this.scalp.active = false; }
+    }
+    if (this.scalpWatchMarket) this.poloqEngine?.flow.unwatch(this.scalpWatchMarket, "scalp/" + this.scalpWatchMarket);
+    this.scalpWatchMarket = null;
+    this.scalpCatalog?.cancel();
+    if (this.scalpCatalog) this.scalpCatalog.nextAt = 0;
+  }
+
+  researchSnapshot() {
+    const research = this.poloqInsights?.snapshot(this.poloqEngine.flow) ?? { status: "unavailable", monitors: {},
+      models: [], decisions: [], counts: { evaluated: 0, eligible: 0, rejected: 0, reasons: [] }, rejectedOutcomes: [] };
+    return { ...research, scalp: this.scalp?.snapshot() ?? null, paperFuturesLeverage: this.futuresPaper.state.leverage ?? 1 };
+  }
+
+  tickResearch() {
+    const insights = this.poloqInsights, flow = this.poloqEngine.flow;
+    const scalpMarket = this.scalp?.active ? this.scalp.state.settings.market : null;
+    if (this.scalpWatchMarket !== scalpMarket) {
+      if (this.scalpWatchMarket) flow.unwatch(this.scalpWatchMarket, "scalp/" + this.scalpWatchMarket);
+      this.scalpCatalog.cancel();
+      this.scalpCatalog.nextAt = 0;
+      this.scalpWatchMarket = scalpMarket;
+      this.nextResearchWatch = 0;
+    }
+    const now = this.now();
+    const positionsByMarket = { spot: this.autoPaper.state.positions.map(p => p.symbol), futures: this.futuresPaper.state.positions.map(p => p.symbol) };
+    for (const book of this.exchangeTrading.books.values()) {
+      if (book.state.position?.symbol) positionsByMarket[book.market].push(book.state.position.symbol);
+      if (book.state.pending?.symbol) positionsByMarket[book.market].push(book.state.pending.symbol);
+    }
+    if (scalpMarket) positionsByMarket[scalpMarket].push(...this.scalp.positions.map(p => p.symbol));
+    for (const market of schema.MARKETS) {
+      insights?.setPositions(market, positionsByMarket[market]);
+      const paper = market === "spot" ? ["paper-auto", this.autoPaper] : ["paper-futures", this.futuresPaper];
+      const active = (paper[1].running && this.strategyMemory.selected(paper[0], market).includes("poloq"))
+        || ["demo-trading", "live-trading"].some(env => this.exchangeTrading.isActive(env, market)
+          && this.strategyMemory.selected(env, market).includes("poloq")) || scalpMarket === market;
+      flow.protect(market, active ? positionsByMarket[market] : []);
+    }
+    if (scalpMarket) {
+      const result = this.scalpCatalog.take();
+      if (result?.ok && recent(result.value?.time, now, 15_000) && insights) {
+        const { time, tickers, instruments } = result.value;
+        const valid = instruments.filter(i => i.quote === "USDT" && i.symbol === i.base + i.quote
+          && (scalpMarket === "spot" || i.settle === "USDT"));
+        const bySymbol = new Map(tickers.map(ticker => [ticker.symbol, ticker]));
+        const eligible = valid.flatMap(instrument => {
+          const ticker = bySymbol.get(instrument.symbol);
+          return ticker?.ask > 0 && ticker.bid > 0 && ticker.ask >= ticker.bid
+            && ticker.turnover >= SCAN_DEFAULTS.minTurnover
+            && 100 * (ticker.ask - ticker.bid) / ticker.ask <= SCAN_DEFAULTS.maxSpreadPct ? [{ ticker, instrument }] : [];
+        }).sort((a, b) => b.ticker.turnover - a.ticker.turnover);
+        insights.plan(scalpMarket, eligible, valid.map(i => i.symbol), time);
+        this.nextResearchWatch = 0;
+      }
+      // In an isolated scalping session we still maintain the fixed list and a
+      // dynamic public-market ranking, without using private exchange endpoints.
+      if (this.monotonicNow() >= this.nextResearchWatch) {
+        this.nextResearchWatch = this.monotonicNow() + 30_000;
+        const runtime = insights?.runtime[scalpMarket];
+        if (runtime?.known) flow.watch(scalpMarket, [...insights.fixedForWatch(scalpMarket), ...runtime.rotating], "scalp/" + scalpMarket);
+      }
+      this.scalpCatalog.start(this.monotonicNow(), 60_000, async signal => {
+        const bybit = this.getBybit();
+        const [quotes, catalog] = await Promise.all(scalpMarket === "spot"
+          ? [bybit.spotTickers({ signal }), bybit.spotInstruments({ signal })]
+          : [bybit.linearTickers({ signal }), bybit.linearInstruments({ signal })]);
+        signal.throwIfAborted();
+        return { time: quotes.time, tickers: quotes.tickers, instruments: catalog.instruments };
+      });
+      this.scalp.tick(Object.fromEntries(schema.MARKETS.map(m => [m, flow.watching(m)])));
+    }
+    insights?.flush();
   }
 
   advance(next, market, quote) {
@@ -337,6 +428,50 @@ class TradingService {
     if (MODEL_COMMANDS.includes(command?.type)) return this.dispatchModelSettings(command);
     if (STRATEGY_COMMANDS.includes(command?.type)) return this.dispatchStrategySettings(command);
     if (HISTORY_COMMANDS.includes(command?.type)) return this.dispatchPoloqTraining(command);
+    if (command?.type === "riskQuote") {
+      if (Reflect.ownKeys(command).length !== 2 || !Object.hasOwn(command, "input")) throw error("VALIDATION_ERROR", "Nieprawidłowe wywołanie kalkulatora Futures.");
+      return riskQuote(command.input);
+    }
+    if (command?.type === "riskInstrument") {
+      if (Reflect.ownKeys(command).length !== 3 || typeof command.symbol !== "string"
+        || !require("./bybit").USDT_SYMBOL.test(command.symbol) || typeof command.notionalUsdt !== "number"
+        || !Number.isFinite(command.notionalUsdt) || command.notionalUsdt < 1 || command.notionalUsdt > 1e9) {
+        throw error("VALIDATION_ERROR", "Podaj poprawną parę USDT i wartość pozycji.");
+      }
+      return Promise.resolve().then(() => this.getBybit().linearRiskSpec(command.symbol, command.notionalUsdt))
+        .catch(cause => { throw error(cause?.code === "VALIDATION_ERROR" ? "VALIDATION_ERROR" : "MARKET_UNAVAILABLE",
+          cause?.code === "VALIDATION_ERROR" ? "Nieprawidłowe parametry instrumentu." : "Nie można zweryfikować aktualnych limitów ryzyka Bybit."); });
+    }
+    if (command?.type === "researchSnapshot") {
+      if (Reflect.ownKeys(command).length !== 1) throw error("VALIDATION_ERROR", "Nieprawidłowy odczyt obserwacji Poloq.");
+      return this.researchSnapshot();
+    }
+    if (command?.type === "researchConfigure") {
+      if (Reflect.ownKeys(command).length !== 2 || !Object.hasOwn(command, "options") || !this.poloqInsights)
+        throw error("VALIDATION_ERROR", "Nie można zmienić ustawień obserwacji Poloq.");
+      if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
+      const market = command.options?.market;
+      if (!schema.MARKETS.includes(market) || [market === "spot" ? "paper-auto" : "paper-futures", "demo-trading", "live-trading"].some(env => this.isModelActive(env, market))
+          || (this.scalp?.active && this.scalp.state.settings.market === market))
+        throw error("VALIDATION_ERROR", "Zatrzymaj automaty na tym rynku przed zmianą wyboru modelu i monitorowanych par.");
+      this.poloqInsights.configure(command.options);
+      return this.researchSnapshot();
+    }
+    if (command?.type === "scalpConfigure") {
+      if (Reflect.ownKeys(command).length !== 2 || !Object.hasOwn(command, "options") || !this.scalp || !this.poloqInsights)
+        throw error("VALIDATION_ERROR", "Scalping Paper jest niedostępny.");
+      if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
+      const result = this.scalp.configure(command.options);
+      if (!result.active) this.stopScalp();
+      this.nextResearchWatch = 0;
+      return result;
+    }
+    if (command?.type === "futuresPaperLeverage") {
+      if (Reflect.ownKeys(command).length !== 2 || !Object.hasOwn(command, "leverage"))
+        throw error("VALIDATION_ERROR", "Nieprawidłowa dźwignia Paper Futures.");
+      if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
+      return this.futuresPaper.configureLeverage(command.leverage);
+    }
     if (EXCHANGE_COMMANDS.includes(command?.type)) {
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
       if (command.type === "exchangeStart" && command.environment === "live-trading"
@@ -369,6 +504,7 @@ class TradingService {
       this.autoPaper.emergencyStop();
       this.futuresPaper.emergencyStop();
       this.spotStudy.stop();
+      this.stopScalp();
       for (const book of schema.PAPER_ENVIRONMENTS) this.commit(book, { ...this.states[book], halted: true }, { type });
       return this.snapshot(environment);
     }
@@ -523,6 +659,8 @@ class TradingService {
     }
     this.spotStudy.tick();
     this.exchangeTrading.tick();
+    try { this.tickResearch(); }
+    catch { this.stopScalp(); this.log("operation-error", { operation: "poloq-scalping", errorCode: "STORAGE_ERROR", status: "error" }); }
     if (this.monotonicNow() >= this.nextHeartbeatAt) {
       this.nextHeartbeatAt = this.monotonicNow() + 60000;
       for (const [environment, book] of [["paper-auto", this.autoPaper], ["paper-futures", this.futuresPaper]]) {
@@ -575,6 +713,8 @@ class TradingService {
     this.exchangeTrading?.close();
     this.modelSettings?.close();
     this.strategyMemory?.close();
+    this.scalp?.close();
+    this.poloqInsights?.close();
     this.poloqEngine?.close();
     this.poloqTrainer?.close();
     this.appSettings?.close();

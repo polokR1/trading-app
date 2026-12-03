@@ -22,16 +22,18 @@ import org.json.JSONObject;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 
 final class PoloqTrainingDialog {
     static final String[] MARKETS = {"Spot", "Futures USDT"};
     private static final String[] PERIODS = {"1", "3", "7", "30"};
-    private static final String[] HORIZONS = {"15", "30", "60"};
+    private static final String[] HORIZONS = {"1", "3", "5", "15", "30", "60"};
     private static final String[] DAYS = {"Niedziela", "Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota"};
     private final Activity activity;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final AlertDialog dialog;
+    private boolean active;
     private final Spinner market, days, horizon, view, day;
     private final EditText symbol, end, cost;
     private final TextView status;
@@ -45,7 +47,7 @@ final class PoloqTrainingDialog {
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
-            if (!dialog.isShowing()) return;
+            if (!visible()) return;
             if (pending || lastReport == null || "running".equals(lastReport.optString("state"))
                     || reportedMarket != market.getSelectedItemPosition() || !pair().equals(reportedPair)
                     || PaperService.state().phase() != PaperService.Phase.IDLE) refresh();
@@ -54,14 +56,19 @@ final class PoloqTrainingDialog {
         }
     };
 
-    PoloqTrainingDialog(Activity activity) {
+    PoloqTrainingDialog(Activity activity) { this(activity, null); }
+
+    PoloqTrainingDialog(Activity activity, LinearLayout parent) {
         this.activity = activity;
         LinearLayout form = column(activity);
         market = select(form, "Rynek", MARKETS);
-        symbol = input(form, "Para USDT", "BTCUSDT", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        symbol = input(form, "Do 5 par USDT oddzielonych przecinkami", "BTCUSDT", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        label(form, "Wiele par jest trenowanych kolejno. Raport poniżej podsumowuje pierwszą wpisaną parę; pozostałe znajdziesz w bibliotece modeli.");
         days = select(form, "Pełne dni UTC", PERIODS);
         days.setSelection(2);
         horizon = select(form, "Horyzont w minutach", HORIZONS);
+        horizon.setSelection(3);
+        label(form, "Horyzont 1/3/5 min: raport badawczy scalpingu, bez aktywacji handlu. Horyzont 15/30/60 min: standardowa Poloq strategy.");
         end = input(form, "Ostatni dzień UTC (RRRR-MM-DD)", LocalDate.now(ZoneOffset.UTC).minusDays(1).toString(), InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_DATE);
         cost = input(form, "Łączny koszt (%)", "0.20", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         start = button(form, "Trenuj na historii Bybit", this::start);
@@ -72,14 +79,28 @@ final class PoloqTrainingDialog {
         day = select(form, "Dzień tygodnia", DAYS);
         day.setEnabled(false);
         status = label(form, "Odczytywanie modeli…");
-        dialog = new AlertDialog.Builder(activity).setTitle(R.string.poloq_training).setView(scroll(form))
-            .setPositiveButton("Zamknij", null).create();
-        dialog.setOnDismissListener(ignored -> handler.removeCallbacks(poll));
-        dialog.show();
-        poll.run();
+        if (parent == null) {
+            dialog = new AlertDialog.Builder(activity).setTitle(R.string.poloq_training).setView(scroll(form))
+                .setPositiveButton("Zamknij", null).create();
+            dialog.setOnDismissListener(ignored -> setActive(false));
+            dialog.show();
+            setActive(true);
+        } else {
+            dialog = null;
+            form.setPadding(0, 0, 0, 0);
+            parent.addView(form);
+        }
     }
 
-    void dismiss() { dialog.dismiss(); }
+    private boolean visible() { return active && (dialog == null || dialog.isShowing()); }
+    void setActive(boolean enabled) {
+        if (active == enabled) return;
+        active = enabled;
+        handler.removeCallbacks(poll);
+        if (enabled) { refresh(); poll.run(); }
+    }
+
+    void dismiss() { setActive(false); if (dialog != null) dialog.dismiss(); }
 
     private void cancel() {
         PaperService.cancelTraining(activity, (report, error) -> {
@@ -90,22 +111,25 @@ final class PoloqTrainingDialog {
 
     private void start() {
         try {
-            String pair = symbol.getText().toString().trim().toUpperCase(Locale.ROOT);
+            var pairs = pairs();
+            if (pairs.isEmpty()) throw new IllegalArgumentException();
             LocalDate date = LocalDate.parse(end.getText().toString().trim());
             double fee = Double.parseDouble(cost.getText().toString().replace(',', '.'));
-            if (!pair.matches("[A-Z0-9]{1,32}USDT") || !date.isBefore(LocalDate.now(ZoneOffset.UTC))
+            if (!date.isBefore(LocalDate.now(ZoneOffset.UTC))
                     || !Double.isFinite(fee) || fee < 0.05 || fee > 3) throw new IllegalArgumentException();
             var options = new JSONObject().put("market", market.getSelectedItemPosition() == 0 ? "spot" : "futures")
-                .put("symbol", pair).put("days", Integer.parseInt(days.getSelectedItem().toString()))
+                .put("days", Integer.parseInt(days.getSelectedItem().toString()))
                 .put("endDate", date.toString()).put("horizonMinutes", Integer.parseInt(horizon.getSelectedItem().toString()))
                 .put("costPct", fee);
+            if (pairs.size() == 1) options.put("symbol", pairs.iterator().next());
+            else options.put("symbols", new JSONArray(pairs));
             PaperService.startTraining(activity, options);
             pending = true;
             emptyReads = 0;
             start.setEnabled(false);
             status.setText("Uruchamianie treningu…");
         } catch (RuntimeException | JSONException error) {
-            status.setText("Sprawdź parę USDT, datę zakończonego dnia UTC i koszt od 0,05% do 3%.");
+            status.setText("Sprawdź do 5 unikalnych par USDT, datę zakończonego dnia UTC i koszt od 0,05% do 3%.");
         }
     }
 
@@ -116,7 +140,7 @@ final class PoloqTrainingDialog {
         String selectedPair = pair();
         PaperService.readTraining(activity, marketId(selectedMarket), selectedPair, (report, error) -> {
             reading = false;
-            if (!dialog.isShowing() || selectedMarket != market.getSelectedItemPosition() || !selectedPair.equals(pair())) return;
+            if (!visible() || selectedMarket != market.getSelectedItemPosition() || !selectedPair.equals(pair())) return;
             if (error != null) { pending = false; start.setEnabled(true); status.setText(error); }
             else {
                 reportedMarket = selectedMarket;
@@ -127,9 +151,19 @@ final class PoloqTrainingDialog {
         });
     }
 
+    private LinkedHashSet<String> pairs() {
+        var result = new LinkedHashSet<String>();
+        for (String token : symbol.getText().toString().split("[,;\\s]+")) {
+            String value = token.trim().toUpperCase(Locale.ROOT);
+            if (value.isEmpty()) continue;
+            if (!value.matches("[A-Z0-9]{1,32}USDT") || !result.add(value) || result.size() > 5) return new LinkedHashSet<>();
+        }
+        return result;
+    }
+
     private String pair() {
-        String value = symbol.getText().toString().trim().toUpperCase(Locale.ROOT);
-        return value.matches("[A-Z0-9]{1,32}USDT") ? value : "";
+        var pairs = pairs();
+        return pairs.isEmpty() ? "" : pairs.iterator().next();
     }
 
     private void render(JSONObject report, String pair) {
@@ -144,6 +178,16 @@ final class PoloqTrainingDialog {
         JSONObject progress = report.optJSONObject("progress");
         if (working && progress != null) text.append("\nDni: ").append(progress.optInt("finished"))
             .append('/').append(progress.optInt("total")).append(" · transakcje: ").append(progress.optLong("rows"));
+        JSONObject queue = report.optJSONObject("queue");
+        if (queue != null) {
+            text.append("\nKolejka ").append(queue.optInt("completed")).append('/').append(queue.optInt("total"));
+            if (!queue.isNull("current")) text.append(" · ").append(queue.optString("current"));
+            JSONArray failures = queue.optJSONArray("failures");
+            if (failures != null) for (int i = 0; i < failures.length(); i++) {
+                JSONObject item = failures.optJSONObject(i);
+                if (item != null) text.append("\n").append(item.optString("symbol")).append(" — ").append(item.optString("message"));
+            }
+        }
         JSONArray models = report.optJSONArray("models");
         int period = Integer.parseInt(days.getSelectedItem().toString());
         int movement = Integer.parseInt(horizon.getSelectedItem().toString());

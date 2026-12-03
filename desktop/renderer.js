@@ -708,6 +708,7 @@
       ? { environment: autoBook, market: "spot", ready: ready(), running: snapshot?.running } : null);
     window.poloqpModelSettings?.update("paper-futures-model", activeEnvironment === futuresBook
       ? { environment: futuresBook, market: "futures", ready: ready(), running: snapshot?.running } : null);
+    window.poloqpNavigation?.update(activeEnvironment, ready(), busy);
     if (activeEnvironment === futuresBook || exchange) { ui?.update(activeEnvironment, snapshot, engineStatus); return; }
     if (auto) {
       renderAuto(snapshot);
@@ -771,6 +772,7 @@
   }
 
   function select(environment, market) {
+    window.poloqpNavigation?.close();
     activeEnvironment = environment;
     activeMarket = market;
     displayedConfig = null;

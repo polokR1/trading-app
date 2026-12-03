@@ -394,6 +394,9 @@ class ExchangeBook {
         ...(typeof candidate.strategy === "string" ? { strategy: candidate.strategy } : {}) };
       const reason = await this.checkEntry(client, auth, signal, candidate, scan.time);
       signal.throwIfAborted();
+      this.poloqFlow?.recordEntry?.(this.environment, this.market, candidate.symbol, candidate.side,
+        this.now(), reason ? "blocked" : this.state.pending ? "sent" : "accepted",
+        reason ? reasonText(reason, reason) : this.state.pending ? "Zlecenie wysłano do sprawdzenia przez Bybit." : "Sygnał przeszedł ocenę; sprawdź historię zleceń.");
       if (!reason) {
         const row = this.lastScan.reviewed.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
         if (row) row.reason = this.state.pending ? "Zlecenie wysłano do sprawdzenia przez Bybit." : "Sygnał przeszedł ocenę, sprawdź historię zleceń.";

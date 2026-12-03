@@ -7,13 +7,15 @@ const MARKET_REQUEST_TIMEOUT_MS = 7500;
 const MARKET_PATHS = new Set([
   "/v5/market/tickers",
   "/v5/market/instruments-info",
+  "/v5/market/risk-limit",
+  "/v5/market/orderbook",
   "/v5/market/kline",
   "/v5/market/funding/history",
   "/v5/announcements/index"
 ]);
 const MARKET_METHODS = [
   "spotTickers", "spotInstruments", "spotCandles", "spotNews",
-  "linearTickers", "linearInstruments", "linearCandles", "linearFundingHistory"
+  "linearTickers", "linearInstruments", "linearCandles", "linearFundingHistory", "linearRiskSpec", "publicOrderbook"
 ];
 const LIVE_ORIGIN = "https://api.bybit.com";
 const LIVE_GET_PATHS = new Set([
@@ -116,6 +118,7 @@ function marketStatus(snapshot, settings) {
     funding: snapshot.funding ?? null,
     drawdownPct: snapshot.drawdownPct,
     fundingComplete: snapshot.fundingComplete ?? true,
+    leverage: snapshot.leverage ?? 1,
     openPositions: snapshot.positions.map(({ symbol, side, entry, mark, net, openedAt, stop, take }) => ({
       symbol, side: side ?? "long", entry, mark, net, openedAt, stop, take
     })),
@@ -247,6 +250,9 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     saveRisk(market, risk) {
       command(market, "Configure", { risk });
     },
+    saveFuturesLeverage(leverage) {
+      return service.dispatch({ type: "futuresPaperLeverage", leverage });
+    },
     saveSettings(market, settings) {
       const { environment } = paperMarket(market);
       service.dispatch({ type: "saveModelSettings", environment, market, settings });
@@ -279,6 +285,22 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     },
     trainingRunning() {
       return service.poloqTrainer?.status.state === "running";
+    },
+    researchSnapshot() {
+      return service.dispatch({ type: "researchSnapshot" });
+    },
+    researchConfigure(options) {
+      paperMarket(options?.market);
+      return service.dispatch({ type: "researchConfigure", options });
+    },
+    riskQuote(input) {
+      return service.dispatch({ type: "riskQuote", input });
+    },
+    riskInstrument(symbol, notionalUsdt) {
+      return service.dispatch({ type: "riskInstrument", symbol, notionalUsdt });
+    },
+    scalpConfigure(options) {
+      return service.dispatch({ type: "scalpConfigure", options });
     },
     setLiveCredentials(key, secret) {
       if (typeof key !== "string" || typeof secret !== "string"

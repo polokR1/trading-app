@@ -32,10 +32,15 @@ const REASON_TEXT = Object.freeze({
   "Poloq strategy: zbyt mało transakcji lub wartości obrotu w oknie.": "poloq-low-flow",
   "Poloq strategy: uczę się skuteczności w tej porze tygodnia (minimum 30 historycznych pomiarów).": "poloq-insufficient-research",
   "Poloq strategy: brak wystarczających danych.": "poloq-insufficient-research",
+  "Przypięty model nie jest dostępny dla tej pary lub stracił aktualność.": "poloq-model-unavailable",
+  "Przypięty model nie kwalifikuje się do wejścia.": "poloq-model-unavailable",
+  "Brak zgodnego kierunku lub danych do oceny modelu historycznego.": "poloq-model-unavailable",
+  "Brak zwalidowanej grupy dla aktualnego dnia, godziny, kierunku i siły przepływu.": "poloq-model-unavailable",
   "Poloq strategy: brak dodatniego wyniku w późniejszym okresie badania.": "poloq-unprofitable-validation",
   "Poloq strategy: brak wystarczającej agresji kupujących.": "poloq-insufficient-aggression",
   "Poloq strategy: brak wystarczającej agresji sprzedających.": "poloq-insufficient-aggression",
   "Poloq strategy: błąd zapisu wyników badania; wejścia zablokowane.": "poloq-storage-error",
+  "Poloq strategy: konfiguracja monitorowania niedostępna; wejścia zablokowane.": "poloq-storage-error",
   "Poloq strategy: sygnał wygasł lub strumień agresywnych transakcji został przerwany.": "poloq-flow-stale",
   "Poloq strategy: Live tylko do podglądu w tej sesji.": "poloq-observation-only",
   "Wstępnie dodatni wynik badania przepływu dla tej pory tygodnia.": "poloq-research-ready",
@@ -70,7 +75,7 @@ const OPERATIONS = new Set(["autoStart", "autoStop", "autoConfigure", "autoFutur
   "saveAppSettings", "manageConnection", "demoOrderConnection", "demoPlaceOrder", "demoCancelOrder", "demoResolveUnknown",
   "refreshAccount", "refreshDemo", "demoRefreshOrders", "saveModelSettings", "exchangeConfigure", "exchangeStart", "exchangeStop",
   "exchangeRefresh", "exchangeRiskAdvice", "exchangeClose", "exchangeConnection", "exchangeSettle",
-  "strategy-memory", "poloq-history"]);
+  "strategy-memory", "poloq-history", "poloq-insights", "poloq-scalping"]);
 const ENUMS = {
   environment: new Set(["paper-auto", "paper-futures", "paper", "paper-market", "bybit-demo", "live", "demo-trading", "live-trading"]),
   market: new Set(["spot", "futures"]), risk: new Set(["low", "medium", "high"]), side: new Set(["long", "short"]),

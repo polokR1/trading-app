@@ -19,6 +19,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -46,6 +47,8 @@ final class LiveDialog {
     private final Activity activity;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final AlertDialog dialog;
+    private final LinearLayout form, controlGroup, settingsGroup, positionsGroup;
+    private boolean active;
     private final Spinner market;
     private final TextView state;
     private final Button start, stop, refreshExchange, close, configure, removeKey;
@@ -57,7 +60,7 @@ final class LiveDialog {
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
-            if (!dialog.isShowing()) return;
+            if (!visible()) return;
             var phase = PaperService.state().phase();
             if (shownMarket != currentMarket() || SystemClock.elapsedRealtime() < busyUntil
                     || phase != lastPhase || phase != PaperService.Phase.IDLE) refresh();
@@ -65,34 +68,66 @@ final class LiveDialog {
         }
     };
 
-    LiveDialog(Activity activity) {
+    LiveDialog(Activity activity) { this(activity, null); }
+
+    LiveDialog(Activity activity, LinearLayout parent) {
         this.activity = activity;
-        var form = column(activity);
+        form = column(activity);
         label(form, "Rzeczywiste pieniądze · Poloq strategy. " + LOCAL_PROTECTION);
         label(form, "Spot bez pożyczki. Futures USDT wymaga trybu jednokierunkowego, izolowanego depozytu i dźwigni 1×.");
         market = select(form, "Rynek", PoloqTrainingDialog.MARKETS);
         state = label(form, "Odczytywanie stanu Live…");
-        button(form, "Dodaj lub zmień API Bybit Global", this::editKey);
-        removeKey = button(form, "Usuń klucz z telefonu", this::confirmKeyRemoval);
-        configure = button(form, "Ustaw limity Live", this::editLimits);
-        refreshExchange = button(form, "Odśwież stan giełdy", () -> command(PaperService.LiveAction.REFRESH, currentMarket()));
-        start = button(form, "Sprawdź start Live", this::confirmStart);
         stop = button(form, "Wstrzymaj nowe wejścia", () -> command(PaperService.LiveAction.STOP, currentMarket()));
-        close = button(form, "Zamknij pozycję automatu", this::confirmClose);
+        controlGroup = section(form);
+        settingsGroup = section(form);
+        positionsGroup = section(form);
+        start = button(controlGroup, "Sprawdź start Live", this::confirmStart);
+        button(settingsGroup, "Dodaj lub zmień API Bybit Global", this::editKey);
+        removeKey = button(settingsGroup, "Usuń klucz z telefonu", this::confirmKeyRemoval);
+        configure = button(settingsGroup, "Ustaw limity Live", this::editLimits);
+        refreshExchange = button(positionsGroup, "Odśwież stan giełdy", () -> command(PaperService.LiveAction.REFRESH, currentMarket()));
+        close = button(positionsGroup, "Zamknij pozycję automatu", this::confirmClose);
         for (Button button : new Button[]{start, stop, refreshExchange, close, configure, removeKey}) button.setEnabled(false);
-        dialog = new AlertDialog.Builder(activity).setTitle(R.string.live_panel).setView(scroll(form))
-            .setPositiveButton("Zamknij", null).create();
-        dialog.setOnDismissListener(ignored -> handler.removeCallbacks(poll));
-        dialog.show();
-        poll.run();
+        if (parent == null) {
+            dialog = new AlertDialog.Builder(activity).setTitle(R.string.live_panel).setView(scroll(form))
+                .setPositiveButton("Zamknij", null).create();
+            dialog.setOnDismissListener(ignored -> setActive(false));
+            dialog.show();
+            setActive(true);
+        } else {
+            dialog = null;
+            form.setPadding(0, 0, 0, 0);
+            parent.addView(form);
+        }
     }
 
-    void dismiss() { dialog.dismiss(); }
+    private static LinearLayout section(LinearLayout parent) {
+        var group = new LinearLayout(parent.getContext());
+        group.setOrientation(LinearLayout.VERTICAL);
+        parent.addView(group);
+        return group;
+    }
+
+    void setSection(int index) {
+        controlGroup.setVisibility(index == 0 ? View.VISIBLE : View.GONE);
+        positionsGroup.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
+        settingsGroup.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
+    }
+
+    private boolean visible() { return active && (dialog == null || dialog.isShowing()); }
+    void setActive(boolean enabled) {
+        if (active == enabled) return;
+        active = enabled;
+        handler.removeCallbacks(poll);
+        if (enabled) { shownMarket = -1; poll.run(); }
+    }
+
+    void dismiss() { setActive(false); if (dialog != null) dialog.dismiss(); }
 
     private int currentMarket() { return marketId(market.getSelectedItemPosition()); }
 
     private void refresh() {
-        if (reading || !dialog.isShowing()) return;
+        if (reading || !visible()) return;
         int selected = currentMarket();
         if (shownMarket != selected) {
             snapshot = null;
@@ -102,7 +137,7 @@ final class LiveDialog {
         var phase = PaperService.state().phase();
         PaperService.liveSettings(activity, PaperService.LiveAction.SNAPSHOT, selected, null, null, (report, error) -> {
             reading = false;
-            if (!dialog.isShowing() || selected != currentMarket()) return;
+            if (!visible() || selected != currentMarket()) return;
             lastPhase = phase;
             shownMarket = selected;
             snapshot = report;

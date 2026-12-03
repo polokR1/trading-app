@@ -60,7 +60,12 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
   const poloqOnly = selection?.includes("poloq")
     && !selection.some(id => ["model", "trend", "breakout"].includes(id));
   const observeAlongsideOtherStrategies = poloqFlow?.observationOnly && !poloqOnly;
-  if (selection?.includes("poloq")) poloqFlow?.watch("futures", eligible.slice(0, 8).map(item => item.ticker.symbol), "paper-futures/futures");
+  let poloqUniverse = eligible.slice(0, 8);
+  if (selection?.includes("poloq")) {
+    if (poloqFlow?.watchCandidates) poloqUniverse = poloqFlow.watchCandidates("futures", eligible,
+      active.map(i => i.symbol), "paper-futures/futures");
+    else poloqFlow?.watch("futures", poloqUniverse.map(item => item.ticker.symbol), "paper-futures/futures");
+  }
   async function analyzeInstrument({ ticker, instrument }) {
     const candidates = ["long", "short"].map(side => ({ symbol: ticker.symbol, side, instrument,
       costPct: Math.ceil(costPct(ticker, instrument) * 20) / 20, netPct: null, validationTrades: 0,
@@ -84,7 +89,7 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     for (const candidate of candidates) {
       const flowResult = selection?.includes("poloq")
         ? poloqFlow?.evaluate("futures", ticker.symbol, candidate.side,
-          (ticker.bid + ticker.ask) / 2, candidate.costPct, market.time) : null;
+          (ticker.bid + ticker.ask) / 2, candidate.costPct, market.time, "paper-futures/futures") : null;
       const result = selection
         ? selectSignal(candles, market.time, candidate.side, selection,
           candidate.costPct, "futures", model?.[candidate.side], observeAlongsideOtherStrategies ? null : flowResult)
@@ -100,6 +105,8 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
         eligible: result.ready,
         ...(selection ? { strategy: result.strategy } : {}),
         ...(flow ? { flow } : {}),
+        ...(flowResult?.flow?.diagnostics ? { poloqAssessment: { ready: flowResult.ready,
+          reason: flowResult.reason, diagnostics: flowResult.flow.diagnostics } } : {}),
         reason: result.reason ?? (result.ready
           ? "Spełnia warunki modelu Futures." : "Brak wystarczającej przewagi po kosztach.") });
       if (newsTime === null || newsBlocks(instrument, news)) {
@@ -110,7 +117,7 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     return candidates;
   }
   const { batch: shortlist, scanned, nextVisitedSymbols } = selectScanBatch(
-    poloqOnly ? eligible.slice(0, 8) : eligible, settings.analysisSize, visitedSymbols);
+    poloqOnly ? poloqUniverse : eligible, settings.analysisSize, visitedSymbols);
   const candidates = [];
   for (let start = 0; start < shortlist.length; start += 3) {
     candidates.push(...(await Promise.all(shortlist.slice(start, start + 3).map(analyzeInstrument))).flat());

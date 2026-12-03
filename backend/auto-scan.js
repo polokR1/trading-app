@@ -63,7 +63,12 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
   const poloqOnly = selection?.includes("poloq")
     && !selection.some(id => ["model", "trend", "breakout"].includes(id));
   const observeAlongsideOtherStrategies = poloqFlow?.observationOnly && !poloqOnly;
-  if (selection?.includes("poloq")) poloqFlow?.watch("spot", eligible.slice(0, 8).map(item => item.ticker.symbol), "paper-auto/spot");
+  let poloqUniverse = eligible.slice(0, 8);
+  if (selection?.includes("poloq")) {
+    if (poloqFlow?.watchCandidates) poloqUniverse = poloqFlow.watchCandidates("spot", eligible,
+      active.map(i => i.symbol), "paper-auto/spot");
+    else poloqFlow?.watch("spot", poloqUniverse.map(item => item.ticker.symbol), "paper-auto/spot");
+  }
   const candidates = [];
   async function analyzeInstrument({ ticker, instrument }) {
     const candidate = {
@@ -75,7 +80,7 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     // The trade stream is independent of historical price-model availability.
     const flowResult = selection?.includes("poloq")
       ? poloqFlow?.evaluate("spot", ticker.symbol, "long",
-        (ticker.bid + ticker.ask) / 2, candidate.costPct, market.time) : null;
+        (ticker.bid + ticker.ask) / 2, candidate.costPct, market.time, "paper-auto/spot") : null;
     let history = null;
     if (!poloqOnly) {
       try { history = await bybit.spotCandles(ticker.symbol, { signal }); }
@@ -107,6 +112,8 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
       eligible: signalResult.ready,
       ...(selection ? { strategy: signalResult.strategy } : {}),
       ...(flow ? { flow } : {}),
+      ...(flowResult?.flow?.diagnostics ? { poloqAssessment: { ready: flowResult.ready,
+        reason: flowResult.reason, diagnostics: flowResult.flow.diagnostics } } : {}),
       reason: signalResult.reason ?? (signalResult.ready
         ? "Spełnia warunki modelu." : "Brak wystarczającej przewagi po kosztach.")
     });
@@ -121,7 +128,7 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
   }
 
   const { batch: shortlist, scanned, nextVisitedSymbols } = selectScanBatch(
-    poloqOnly ? eligible.slice(0, 8) : eligible, settings.analysisSize, visitedSymbols);
+    poloqOnly ? poloqUniverse : eligible, settings.analysisSize, visitedSymbols);
   for (let start = 0; start < shortlist.length; start += 3) {
     const batch = await Promise.all(shortlist.slice(start, start + 3).map(analyzeInstrument));
     candidates.push(...batch);

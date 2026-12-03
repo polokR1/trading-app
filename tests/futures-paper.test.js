@@ -82,6 +82,17 @@ test("independent Futures account opens both directions with isolated collateral
     assert.ok(f.logs.some(e => e.event === "trade-close"));
   }
 });
+test("Paper leverage is durable, bounded and cannot change while running or exposed", async t => {
+  const f = fixture(t);
+  assert.equal(f.auto.configureLeverage(5).leverage, 5);
+  assert.throws(() => f.auto.configureLeverage(11), { code: "VALIDATION_ERROR" });
+  f.restart(); assert.equal(f.auto.snapshot().leverage, 5);
+  f.auto.start();
+  assert.throws(() => f.auto.configureLeverage(1), { code: "VALIDATION_ERROR" });
+  assert.equal((await f.cycle()).positions[0].leverage, 5);
+  f.auto.stop();
+  assert.throws(() => f.auto.configureLeverage(1), { code: "VALIDATION_ERROR" });
+});
 test("funding settles once, survives restart and uses confirmed rate with directional sign", async t => {
   const f = fixture(t, "short");
   f.auto.start();

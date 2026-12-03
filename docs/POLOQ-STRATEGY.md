@@ -1,5 +1,13 @@
 # Poloq strategy — agresja kupna/sprzedaży i cykle tygodnia (wersja badawcza)
 
+## Centrum Poloq (Windows 0.12.0 i Android 0.5.0)
+
+- **Monitoring** zapisuje do pięciu par stałych osobno dla Spot i Futures oraz obserwuje do trzech par z rotacji płynnościowej. Parom z pozycjami przysługuje priorytet subskrypcji. „Włącz sam monitoring” uruchamia publiczne odczyty wybranego rynku bez zleceń i bez symulowanych wejść. Monitoring samodzielny i Scalping dzielą jedną sesję. Po zmianie subskrypcji bufor wymaga ponownego zebrania danych.
+- **Modele i trening** pokazują identyfikator profilu, zakres UTC, próbki i wynik późniejszego testu. Trening przyjmuje do pięciu par oddzielonych przecinkiem, przetwarza je kolejno i zapisuje każdy ukończony model oddzielnie. Wybór źródła Auto, przypięty model lub obserwacje bieżące dotyczy Paper. „Rozważany model” to profil sprawdzony przez silnik, a „użyty model” wskazuje źródło oceny. Przypięcie podlega zwykłym progom strategii.
+- **Decyzje i odrzucone okazje** pokazują pomiar, próg i wynik sprawdzenia. Ocena kandydata i obsługa zlecenia mają osobne statusy. Wynik po odrzuceniu to szacunek na podstawie późniejszej ceny po 15, 30 lub 60 minutach z uwzględnieniem kosztu założonego w ocenie. Przy przerwie w danych wynik pozostaje nieznany. Statystyki obejmują maksymalnie 1200 zachowanych ocen, a obserwacje odrzuceń maksymalnie 300 próbek.
+- **Poloq Scalping Paper** używa publicznych wykonań z 15 i 60 sekund oraz próbkowanego arkusza pięciu najlepszych poziomów. Pozycje są symulowane po bid/ask z założoną prowizją i poślizgiem. Raporty archiwalne 1/3/5 minut korzystają z transakcji i nie odtwarzają arkusza ani ścieżki stop loss. Ich wyniki nie uruchamiają wejść. Symulacja na żywo i raport archiwalny odpowiadają na różne pytania.
+- **Kalkulator Futures** szacuje depozyt, wynik po kosztach i poziom likwidacji dla izolowanego kontraktu USDT. Odczyt parametrów Bybit zależy od pary i nominalnej wielkości pozycji. Automat Futures Paper pozwala zapisać dźwignię 1–10× po zatrzymaniu, zamknięciu pozycji i rozliczeniu fundingu. Futures Live obsługuje 1×.
+
 **Poloq strategy** to autorska strategia w PoloqP Trading AI. Wykorzystuje rzeczywiście wykonane transakcje giełdowe i ich wartość w USDT, stronę agresora oraz badanie pory dnia i dnia tygodnia. **Nie potrzebuje świec OHLC do obliczenia własnego sygnału**. Pozostałe strategie (Model, Trend, Wybicie) zachowują możliwość korzystania ze świec.
 
 ## Co i skąd mierzy

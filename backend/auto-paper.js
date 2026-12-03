@@ -266,6 +266,8 @@ class AutoPaper {
     this.analysis = { ...analysis, expires: this.monotonicNow() + FEED_MAX_AGE_MS };
     this.scanProblem = null;
     const candidates = rankCandidates(this.analysis, this.market, this.now(), undefined, this.poloqFlow);
+    if (this.freshMarket()) this.poloqFlow?.record?.("paper-auto", "spot", candidates,
+      this.market.time, this.market.tickers, this.analysis.settings);
     const rejectionCounts = new Map();
     for (const candidate of candidates) {
       if (candidate.eligible) continue;
@@ -287,6 +289,12 @@ class AutoPaper {
         netPct: candidate.netPct, costPct: candidate.costPct, validationTrades: candidate.validationTrades,
         validationNetPct: candidate.validationNetPct, eligible: candidate.eligible
       })), rejections: [...rejectionCounts].map(([reasonCode, count]) => ({ reasonCode, count })) });
+    if (["positions-limit", "entry-bar-used", "already-positioned", "drawdown", "daily-goal"].includes(reasonCode)) {
+      const reasons = { "positions-limit": "Limit jednoczesnych pozycji Paper.", "entry-bar-used": "Okno wejścia zostało już wykorzystane.",
+        "already-positioned": "Pozycja na parze jest już otwarta.", drawdown: "Limit straty portfela.", "daily-goal": "Dzienny cel został osiągnięty." };
+      for (const candidate of eligible) this.poloqFlow?.recordEntry?.("paper-auto", "spot", candidate.symbol,
+        "long", this.now(), "blocked", reasons[reasonCode]);
+    }
   }
 
   advance(market) {
@@ -326,13 +334,18 @@ class AutoPaper {
       if (candidate) {
         opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time,
           this.scanSettings?.()?.paperSpotHoldMinutes);
+        if (!opened) this.poloqFlow?.recordEntry?.("paper-auto", "spot", candidate.symbol, "long", market.time,
+          "blocked", "Nie spełnia limitów lub minimalnego rozmiaru pozycji Paper.");
         if (opened) entrySignal = { symbol: candidate.symbol, side: "long",
           openedAt: market.time, strategy: candidate.strategy ?? "model" };
       }
     }
     if (changed || closed || opened) this.commit(next, next.halt ? "risk-limit" : dailyPaused ? "daily-goal"
       : closed ? "sell" : opened ? "buy" : "valuation-peak");
-    if (opened) this.lastEntryStrategy = entrySignal;
+    if (opened) {
+      this.lastEntryStrategy = entrySignal;
+      this.poloqFlow?.recordEntry?.("paper-auto", "spot", entrySignal.symbol, "long", market.time, "opened", "Pozycja Paper otwarta.");
+    }
     if (this.state.halt === "drawdown" && this.state.positions.length === 0) this.stop();
   }
 

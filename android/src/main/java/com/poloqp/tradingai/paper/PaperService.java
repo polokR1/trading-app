@@ -47,6 +47,8 @@ public final class PaperService extends Service {
     static final String STOP = "com.poloqp.tradingai.paper.STOP";
     private static final String TRAIN = "com.poloqp.tradingai.paper.TRAIN";
     private static final String TRAIN_OPTIONS = "trainOptions";
+    private static final String SCALP = "com.poloqp.tradingai.paper.SCALP";
+    private static final String SCALP_OPTIONS = "scalpOptions";
     private static final String LIVE = "com.poloqp.tradingai.paper.LIVE";
     private static final String LIVE_ACTION = "liveAction";
     static final String MARKET = "market";
@@ -70,12 +72,15 @@ public final class PaperService extends Service {
     private static final ExecutorService ENGINE = Executors.newSingleThreadExecutor();
     private static final ConcurrentLinkedQueue<SettingsRequest> SETTINGS = new ConcurrentLinkedQueue<>();
     private static final ConcurrentLinkedQueue<ResearchRequest> RESEARCH = new ConcurrentLinkedQueue<>();
+    private static final ConcurrentLinkedQueue<RiskLookup> RISK_LOOKUPS = new ConcurrentLinkedQueue<>();
+    private static final long RISK_LOOKUP_TIMEOUT_MS = 22_000;
     private static final ConcurrentLinkedQueue<LiveRequest> LIVE_SETTINGS = new ConcurrentLinkedQueue<>();
     private static final AtomicBoolean SETTINGS_DRAIN_SCHEDULED = new AtomicBoolean();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile State state = new State(Phase.IDLE, 0, null);
     private static volatile TrainingOutcome trainingOutcome;
     private static volatile String liveError = "";
+    private static volatile String scalpError = "";
     private PowerManager.WakeLock wakeLock;
     private Session session;
     private int notificationText;
@@ -124,7 +129,7 @@ public final class PaperService extends Service {
     record Market(boolean running, String message, long time, List<Position> positions, List<Trade> trades,
                   double cash, double equity, double realized, double fees, double funding,
                   double drawdownPct, boolean fundingComplete, String risk, String halt,
-                  boolean canStartNewRiskSession, ModelSettings settings) {
+                  boolean canStartNewRiskSession, ModelSettings settings, int leverage) {
         static Market read(JSONObject json) throws JSONException {
             return new Market(json.getBoolean("running"), json.getString("message"),
                 json.optLong("time", 0), readRows(json.getJSONArray("openPositions"), Position::read),
@@ -133,7 +138,8 @@ public final class PaperService extends Service {
                 json.getDouble("fees"), json.optDouble("funding"), json.optDouble("drawdownPct"),
                 json.getBoolean("fundingComplete"),
                 json.getString("risk"), json.isNull("halt") ? null : json.getString("halt"),
-                json.getBoolean("canStartNewRiskSession"), ModelSettings.read(json.getJSONObject("settings")));
+                json.getBoolean("canStartNewRiskSession"), ModelSettings.read(json.getJSONObject("settings")),
+                json.optInt("leverage", 1));
         }
     }
 
@@ -177,10 +183,14 @@ public final class PaperService extends Service {
 
     private record SettingsRequest(String market, String risk, String settings, Consumer<String> done) {}
     private record SettingsResult(Report report, String error) {}
-    private enum ResearchAction { STRATEGY, SAVE, STATUS, START, CANCEL }
+    private enum ResearchAction { STRATEGY, SAVE, STATUS, START, CANCEL, INSIGHTS, CONFIGURE, RISK, SCALP, LEVERAGE }
     private record ResearchRequest(ResearchAction action, String market, String value, BiConsumer<JSONObject, String> done) {}
     private record ResearchResult(JSONObject snapshot, String error) {}
-    private record TrainingOutcome(String state, String message) {}
+    private record RiskLookup(String symbol, double notional, BiConsumer<JSONObject, String> done) {}
+    private record PendingRisk(RiskLookup request, long deadline) {}
+    private record TrainingOutcome(String state, String message, String queue) {
+        private TrainingOutcome(String state, String message) { this(state, message, null); }
+    }
     enum LiveAction { SNAPSHOT, CONFIGURE, SAVE_KEY, REMOVE_KEY, START, STOP, REFRESH, CLOSE }
     private record LiveRequest(LiveAction action, int market, String config, LiveCredentialStore.Credentials credentials,
                                BiConsumer<JSONObject, String> done) {}
@@ -197,6 +207,10 @@ public final class PaperService extends Service {
         volatile boolean exiting;
         volatile boolean live;
         volatile boolean stopLive;
+        volatile boolean scalp;
+        volatile boolean stopScalp;
+        PendingRisk pendingRisk;
+        final ConcurrentLinkedQueue<String> scalpRequests = new ConcurrentLinkedQueue<>();
         final ConcurrentLinkedQueue<String> trainingStarts = new ConcurrentLinkedQueue<>();
         final ConcurrentLinkedQueue<LiveRequest> liveRequests = new ConcurrentLinkedQueue<>();
 
@@ -227,6 +241,32 @@ public final class PaperService extends Service {
 
     static void readTraining(Context context, int market, String symbol, BiConsumer<JSONObject, String> done) {
         queueResearch(context, new ResearchRequest(ResearchAction.STATUS, marketName(market), symbol, done));
+    }
+
+    static void readInsights(Context context, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.INSIGHTS, "", "", done));
+    }
+
+    static void configureInsights(Context context, JSONObject options, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.CONFIGURE, "", options.toString(), done));
+    }
+
+    static void saveFuturesLeverage(Context context, int leverage, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.LEVERAGE, "", String.valueOf(leverage), done));
+    }
+
+    static void quoteRisk(Context context, JSONObject values, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.RISK, "", values.toString(), done));
+    }
+
+    static void readRiskInstrument(Context context, String symbol, double notionalUsdt, BiConsumer<JSONObject, String> done) {
+        RISK_LOOKUPS.add(new RiskLookup(symbol, notionalUsdt, done));
+        scheduleSettingsDrain(context.getApplicationContext());
+    }
+
+    static void configureScalp(Context context, JSONObject options) {
+        context.startForegroundService(new Intent(context, PaperService.class).setAction(SCALP)
+            .putExtra(SCALP_OPTIONS, options.toString()));
     }
 
     static void startTraining(Context context, JSONObject options) {
@@ -283,12 +323,14 @@ public final class PaperService extends Service {
                 while ((request = SETTINGS.poll()) != null) applyIdleSettings(app, request);
                 ResearchRequest research;
                 while ((research = RESEARCH.poll()) != null) applyIdleResearch(app, research);
+                RiskLookup lookup;
+                while ((lookup = RISK_LOOKUPS.poll()) != null) applyIdleRisk(app, lookup);
                 LiveRequest live;
                 while ((live = LIVE_SETTINGS.poll()) != null) applyIdleLive(app, live);
             } finally {
                 SETTINGS_DRAIN_SCHEDULED.set(false);
                 // Catch requests queued just after the final poll while this drain was still marked scheduled.
-                if (!SETTINGS.isEmpty() || !RESEARCH.isEmpty() || !LIVE_SETTINGS.isEmpty()) scheduleSettingsDrain(app);
+                if (!SETTINGS.isEmpty() || !RESEARCH.isEmpty() || !LIVE_SETTINGS.isEmpty() || !RISK_LOOKUPS.isEmpty()) scheduleSettingsDrain(app);
             }
         });
     }
@@ -367,6 +409,11 @@ public final class PaperService extends Service {
                                 : paperRuntime.trainingStatus(); break;
                             case 'START': report = paperRuntime.startTraining(JSON.parse(researchValue)); break;
                             case 'CANCEL': report = paperRuntime.cancelTraining(); break;
+                            case 'INSIGHTS': report = paperRuntime.researchSnapshot(); break;
+                            case 'CONFIGURE': report = paperRuntime.researchConfigure(JSON.parse(researchValue)); break;
+                            case 'RISK': report = paperRuntime.riskQuote(JSON.parse(researchValue)); break;
+                            case 'SCALP': report = paperRuntime.scalpConfigure(JSON.parse(researchValue)); break;
+                            case 'LEVERAGE': report = paperRuntime.saveFuturesLeverage(Number(researchValue)); break;
                         }
                         return JSON.stringify({ report });
                     } catch (error) {
@@ -378,10 +425,12 @@ public final class PaperService extends Service {
                 """).executeString());
             if (result.has("error")) return new ResearchResult(null, result.getString("error"));
             JSONObject snapshot = result.getJSONObject("report");
+            if (request.action() == ResearchAction.INSIGHTS) snapshot.put("scalpOperationError", scalpError);
             TrainingOutcome previous = trainingOutcome;
             if (request.action() == ResearchAction.STATUS && previous != null
                     && "idle".equals(snapshot.optString("state"))) {
                 snapshot.put("state", previous.state()).put("message", previous.message());
+                if (previous.queue() != null) snapshot.put("queue", new JSONObject(previous.queue()));
             }
             return new ResearchResult(snapshot, null);
         } catch (Exception | LinkageError error) {
@@ -392,6 +441,93 @@ public final class PaperService extends Service {
 
     private static void completeResearch(ResearchRequest request, ResearchResult result) {
         MAIN.post(() -> request.done().accept(result.snapshot(), result.error()));
+    }
+
+    // A public instrument lookup is asynchronous. In an active engine it is
+    // pumped alongside trading tasks, never by sleeping the protection loop.
+    private static PendingRisk beginRisk(NodeRuntime runtime, RiskLookup request) throws Exception {
+        var globals = runtime.getGlobalObject();
+        globals.set("riskSymbol", request.symbol());
+        globals.set("riskNotional", request.notional());
+        runtime.getExecutor("""
+            (() => {
+                const seq = globalThis.paperRiskLookupSeq = (globalThis.paperRiskLookupSeq ?? 0) + 1;
+                const symbol = riskSymbol, notional = riskNotional;
+                globalThis.paperRiskLookupResult = null;
+                Promise.resolve().then(() => paperRuntime.riskInstrument(symbol, notional))
+                    .then(report => { if (paperRiskLookupSeq === seq) paperRiskLookupResult = { report }; })
+                    .catch(error => {
+                        if (paperRiskLookupSeq === seq) paperRiskLookupResult = {error: error?.code === 'VALIDATION_ERROR'
+                            ? 'Sprawdź parę i wartość pozycji.' : 'Nie udało się pobrać limitów Bybit.'};
+                    });
+            })()
+            """).executeVoid();
+        return new PendingRisk(request, SystemClock.elapsedRealtime() + RISK_LOOKUP_TIMEOUT_MS);
+    }
+
+    private static ResearchResult pollRisk(NodeRuntime runtime, PendingRisk pending) throws Exception {
+        String value = runtime.getExecutor("JSON.stringify(globalThis.paperRiskLookupResult ?? null)").executeString();
+        if (!"null".equals(value)) {
+            JSONObject result = new JSONObject(value);
+            return result.has("error") ? new ResearchResult(null, result.getString("error"))
+                : new ResearchResult(result.getJSONObject("report"), null);
+        }
+        if (SystemClock.elapsedRealtime() >= pending.deadline()) {
+            runtime.getExecutor("globalThis.paperRiskLookupSeq++; globalThis.paperRiskLookupResult = null").executeVoid();
+            return new ResearchResult(null, "Przekroczono czas odczytu limitów Bybit.");
+        }
+        return null;
+    }
+
+    private static void completeRisk(RiskLookup request, ResearchResult result) {
+        MAIN.post(() -> request.done().accept(result.snapshot(), result.error()));
+    }
+
+    private static void applyIdleRisk(Context app, RiskLookup request) {
+        try {
+            var result = withRuntime(app, false, runtime -> {
+                PendingRisk pending = beginRisk(runtime, request);
+                while (true) {
+                    runtime.await(V8AwaitMode.RunNoWait);
+                    var current = pollRisk(runtime, pending);
+                    if (current != null) return current;
+                    SystemClock.sleep(NODE_POLL_MS);
+                }
+            });
+            completeRisk(request, result);
+        } catch (Exception | LinkageError failure) {
+            completeRisk(request, new ResearchResult(null, "Nie udało się pobrać limitów Bybit."));
+        }
+    }
+
+    private static void advanceRisk(NodeRuntime runtime, Session session) {
+        try {
+            if (session.pendingRisk == null) {
+                RiskLookup request = RISK_LOOKUPS.poll();
+                if (request != null) {
+                    try { session.pendingRisk = beginRisk(runtime, request); }
+                    catch (Exception | LinkageError failure) {
+                        completeRisk(request, new ResearchResult(null, "Nie udało się pobrać limitów Bybit."));
+                    }
+                }
+            }
+            if (session.pendingRisk != null) {
+                var result = pollRisk(runtime, session.pendingRisk);
+                if (result != null) {
+                    completeRisk(session.pendingRisk.request(), result);
+                    session.pendingRisk = null;
+                }
+            }
+        } catch (Exception | LinkageError failure) {
+            cancelRisk(session);
+        }
+    }
+
+    private static void cancelRisk(Session session) {
+        if (session.pendingRisk != null) {
+            completeRisk(session.pendingRisk.request(), new ResearchResult(null, "Przerwano odczyt limitów Bybit."));
+            session.pendingRisk = null;
+        }
     }
 
     private static void applyIdleLive(Context context, LiveRequest request) {
@@ -466,6 +602,8 @@ public final class PaperService extends Service {
                     session.trainingStarts.clear();
                     session.stopTraining = true;
                     session.stopLive = true;
+                    session.scalpRequests.clear();
+                    session.stopScalp = true;
                 }
                 var previous = session.request;
                 int markets = previous.markets() & ~intent.getIntExtra(MARKET, ALL_MARKETS);
@@ -493,6 +631,13 @@ public final class PaperService extends Service {
                 Session active = session;
                 if (active == null || !enqueueTraining(active, options)) start(new MarketRequest(0, null), options);
             }
+        } else if (SCALP.equals(action)) {
+            String options = intent.getStringExtra(SCALP_OPTIONS);
+            if (options != null && options.length() <= 4096) {
+                scalpError = "";
+                Session active = session;
+                if (active == null || !enqueueScalp(active, options)) start(new MarketRequest(0, null), null, null, options);
+            } else if (session == null) stopSelf();
         } else if (LIVE.equals(action)) {
             int market = intent.getIntExtra(MARKET, 0);
             String operation = intent.getStringExtra(LIVE_ACTION);
@@ -510,6 +655,14 @@ public final class PaperService extends Service {
         synchronized (active) {
             if (active.exiting) return false;
             active.trainingStarts.add(options);
+            return true;
+        }
+    }
+
+    private static boolean enqueueScalp(Session active, String options) {
+        synchronized (active) {
+            if (active.exiting) return false;
+            active.scalpRequests.add(options);
             return true;
         }
     }
@@ -534,7 +687,8 @@ public final class PaperService extends Service {
         }
         int markets = request.markets();
         Phase phase = markets == 0 && !active.live && active.liveRequests.isEmpty()
-            && !active.training && active.trainingStarts.isEmpty() ? Phase.STOPPING : state.phase();
+            && !active.training && active.trainingStarts.isEmpty() && !active.scalp && active.scalpRequests.isEmpty()
+            ? Phase.STOPPING : state.phase();
         state = new State(phase, markets, state.report());
         if (phase == Phase.STOPPING) publishNotification(R.string.engine_stopping);
     }
@@ -544,7 +698,12 @@ public final class PaperService extends Service {
     }
 
     private void start(MarketRequest request, String trainingOptions, LiveRequest liveRequest) {
+        start(request, trainingOptions, liveRequest, null);
+    }
+
+    private void start(MarketRequest request, String trainingOptions, LiveRequest liveRequest, String scalpOptions) {
         Session active = new Session(request);
+        if (scalpOptions != null) active.scalpRequests.add(scalpOptions);
         if (trainingOptions != null) active.trainingStarts.add(trainingOptions);
         if (liveRequest != null) active.liveRequests.add(liveRequest);
         session = active;
@@ -591,6 +750,7 @@ public final class PaperService extends Service {
                 trainingOutcome = new TrainingOutcome("error", getString(R.string.poloq_failed));
             }
         }
+        cancelRisk(active);
         boolean hadError = failed;
         Report finalReport = stopped;
         MAIN.post(() -> finish(active, hadError, finalReport));
@@ -652,7 +812,7 @@ public final class PaperService extends Service {
                 appliedRequest = request;
                 nextTick = now + TICK_INTERVAL_MS;
                 nextStatus = nextLog = 0;
-            } else if ((requested != 0 || active.live) && now >= nextTick) {
+            } else if ((requested != 0 || active.live || active.scalp) && now >= nextTick) {
                 runtime.getExecutor("""
                     if (globalThis.paperRuntimeError) throw paperRuntimeError;
                     paperRuntime.tick();
@@ -661,9 +821,10 @@ public final class PaperService extends Service {
             }
             advanceTraining(runtime, active);
             advanceLive(runtime, active);
+            advanceScalp(runtime, active);
             synchronized (active) {
                 if (active.request == request && requested == 0 && !active.training && active.trainingStarts.isEmpty()
-                        && !active.live && active.liveRequests.isEmpty()) {
+                        && !active.live && active.liveRequests.isEmpty() && !active.scalp && active.scalpRequests.isEmpty()) {
                     active.exiting = true;
                 }
             }
@@ -678,7 +839,8 @@ public final class PaperService extends Service {
                 String error = validationError;
                 boolean training = active.training;
                 boolean live = active.live;
-                MAIN.post(() -> showStatus(active, request, report, training, live, error));
+                boolean scalp = active.scalp;
+                MAIN.post(() -> showStatus(active, request, report, training, live, scalp, error));
                 nextStatus = now + STATUS_INTERVAL_MS;
                 if (now >= nextLog) {
                     Log.i(TAG, "Paper status Spot=" + report.spot().running() + " Futures=" + report.futures().running()
@@ -694,6 +856,7 @@ public final class PaperService extends Service {
             if (researchRequest != null) completeResearch(researchRequest, applyResearch(this, runtime, researchRequest));
             LiveRequest liveRequest = LIVE_SETTINGS.poll();
             if (liveRequest != null) completeLive(liveRequest, applyLive(this, runtime, liveRequest));
+            advanceRisk(runtime, active);
             SystemClock.sleep(NODE_POLL_MS);
         }
         return null;
@@ -714,6 +877,22 @@ public final class PaperService extends Service {
         if (active.live) active.live = runtime.getExecutor("paperRuntime.liveActive()").executeBoolean();
     }
 
+    private void advanceScalp(NodeRuntime runtime, Session active) {
+        if (active.stopScalp) {
+            active.stopScalp = false;
+            active.scalpRequests.clear();
+            var result = applyResearch(this, runtime, new ResearchRequest(ResearchAction.SCALP, "", "{\"enabled\":false}", null));
+            if (result.error() == null) active.scalp = false;
+            else scalpError = result.error();
+        }
+        String options = active.scalpRequests.poll();
+        if (options != null) {
+            var result = applyResearch(this, runtime, new ResearchRequest(ResearchAction.SCALP, "", options, null));
+            scalpError = result.error() == null ? "" : result.error();
+            if (result.error() == null) active.scalp = result.snapshot().optBoolean("active");
+        }
+    }
+
     private void advanceTraining(NodeRuntime runtime, Session active) throws Exception {
         if (active.stopTraining) {
             active.stopTraining = false;
@@ -727,7 +906,9 @@ public final class PaperService extends Service {
         }
         if (active.training && !runtime.getExecutor("paperRuntime.trainingRunning()").executeBoolean()) {
             var outcome = new JSONObject(runtime.getExecutor("JSON.stringify(paperRuntime.trainingStatus())").executeString());
-            trainingOutcome = new TrainingOutcome(outcome.optString("state"), outcome.optString("message"));
+            JSONObject queue = outcome.optJSONObject("queue");
+            trainingOutcome = new TrainingOutcome(outcome.optString("state"), outcome.optString("message"),
+                queue == null ? null : queue.toString());
             active.training = false;
         }
     }
@@ -780,20 +961,22 @@ public final class PaperService extends Service {
         }
     }
 
-    private void showStatus(Session active, MarketRequest request, Report report, boolean training, boolean live, String error) {
+    private void showStatus(Session active, MarketRequest request, Report report, boolean training, boolean live, boolean scalp, String error) {
         if (session != active || active.request != request) return;
         int markets = report.runningMarkets();
         if (markets != request.markets()) {
             active.request = new MarketRequest(markets, (markets & FUTURES) == 0 ? null : request.futuresConfirmation());
         }
         if (!error.isEmpty()) Toast.makeText(this, error, Toast.LENGTH_LONG).show();
-        if (markets == 0 && !live && active.liveRequests.isEmpty() && !training && active.trainingStarts.isEmpty()) {
+        if (markets == 0 && !live && active.liveRequests.isEmpty() && !training && active.trainingStarts.isEmpty()
+                && !scalp && active.scalpRequests.isEmpty()) {
             state = new State(Phase.STOPPING, 0, report);
             publishNotification(R.string.engine_stopping);
             return;
         }
         state = new State(Phase.RUNNING, markets, report);
-        publishNotification(live ? R.string.live_notification : training ? R.string.poloq_training_notification : R.string.engine_running);
+        publishNotification(live ? R.string.live_notification : training ? R.string.poloq_training_notification
+            : scalp ? R.string.scalp_notification : R.string.engine_running);
     }
 
     private void finish(Session active, boolean failed, Report report) {

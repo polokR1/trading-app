@@ -682,6 +682,75 @@ class BybitClient {
     throw new BybitError("BYBIT_INVALID_RESPONSE");
   }
 
+  // Public risk information for the calculator only. No account or leverage
+  // setting is changed by this request. Select the tier by nominal USDT size.
+  async linearRiskSpec(symbol, notionalUsdt, { signal } = {}) {
+    if (typeof symbol !== "string" || !USDT_SYMBOL.test(symbol) || typeof notionalUsdt !== "number"
+        || !Number.isFinite(notionalUsdt) || notionalUsdt <= 0 || notionalUsdt > 1e9) throw new BybitError("VALIDATION_ERROR");
+    const instrumentReply = await this.#linearGet(`${PUBLIC_ORIGIN}/v5/market/instruments-info?category=linear&symbol=${symbol}`, signal);
+    const instruments = linearList(instrumentReply.result, 1), instrument = instruments[0];
+    requireResponse(instruments.length === 1 && instrument?.symbol === symbol && linearInstrument(instrument));
+    const filter = instrument.leverageFilter;
+    const minLeverage = strictNumber(filter?.minLeverage), instrumentMaxLeverage = strictNumber(filter?.maxLeverage);
+    const leverageStep = strictNumber(filter?.leverageStep);
+    requireResponse(minLeverage >= 1 && instrumentMaxLeverage >= minLeverage && leverageStep > 0);
+    let cursor = "", time = instrumentReply.time;
+    const tiers = [], cursors = new Set();
+    const numeric = value => typeof value === "number" && Number.isFinite(value) ? value : strictNumber(value);
+    for (let page = 0; page < 8; page++) {
+      const suffix = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
+      const reply = await this.#linearGet(`${PUBLIC_ORIGIN}/v5/market/risk-limit?category=linear&symbol=${symbol}${suffix}`, signal);
+      time = Math.min(time, reply.time);
+      for (const row of linearList(reply.result, 200)) {
+        const riskLimitValue = numeric(row?.riskLimitValue), rate = numeric(row?.maintenanceMargin), initial = numeric(row?.initialMargin);
+        const maxLeverage = numeric(row?.maxLeverage);
+        // Bybit returns an empty deduction string on the lowest tier.
+        const deduction = row?.isLowestRisk === 1 && row.mmDeduction === "" ? 0 : numeric(row?.mmDeduction ?? 0);
+        requireResponse(row?.symbol === symbol && riskLimitValue > 0 && rate > 0 && rate < 1 && initial >= rate
+          && initial <= 1 && maxLeverage >= 1 && deduction >= 0);
+        tiers.push({ riskLimitValue, maintenanceMarginPct: 100 * rate, initialMarginPct: 100 * initial,
+          maxLeverage, maintenanceDeductionUsdt: deduction });
+      }
+      const next = pageCursor(reply.result.nextPageCursor ?? "");
+      requireResponse(!cursors.has(next));
+      if (!next) break;
+      requireResponse(page < 7);
+      cursors.add(next); cursor = next;
+    }
+    const tier = tiers.sort((a, b) => a.riskLimitValue - b.riskLimitValue).find(t => t.riskLimitValue >= notionalUsdt);
+    if (!tier) throw new BybitError("VALIDATION_ERROR");
+    const maxLeverage = Math.min(instrumentMaxLeverage, tier.maxLeverage);
+    requireResponse(maxLeverage >= minLeverage);
+    return { symbol, time, ...tier, minLeverage, instrumentMaxLeverage, maxLeverage, leverageStep,
+      source: "public-bybit-v5", notionalUsdt, estimateOnly: true };
+  }
+
+  async publicOrderbook(market, symbol, { signal } = {}) {
+    const category = tradingCategory(market);
+    tradingBase(symbol);
+    const { result, time } = await this.#get(`${PUBLIC_ORIGIN}/v5/market/orderbook?category=${category}&symbol=${symbol}&limit=5`, signal);
+    const side = (rows, bid) => {
+      requireResponse(Array.isArray(rows) && rows.length > 0 && rows.length <= 5);
+      const levels = rows.map(pair => {
+        requireResponse(Array.isArray(pair) && pair.length === 2);
+        const price = strictNumber(pair[0]), size = strictNumber(pair[1]);
+        requireResponse(price > 0 && size > 0 && Number.isFinite(price * size));
+        return { price, size };
+      });
+      requireResponse(levels.every((level, i) => i === 0 || (bid ? level.price < levels[i - 1].price : level.price > levels[i - 1].price)));
+      return { best: levels[0].price, topUsdt: levels[0].price * levels[0].size,
+        totalUsdt: levels.reduce((sum, level) => sum + level.price * level.size, 0) };
+    };
+    requireResponse(result.s === symbol && validTimestamp(result.ts) && validTimestamp(time)
+      && result.ts <= time + 2000 && time - result.ts <= 10_000);
+    const bids = side(result.b, true), asks = side(result.a, false);
+    requireResponse(asks.best >= bids.best && Number.isFinite(bids.totalUsdt + asks.totalUsdt));
+    const mid = (asks.best + bids.best) / 2;
+    return { symbol, market, time: result.ts, bid: bids.best, ask: asks.best, bidTopUsdt: bids.topUsdt, askTopUsdt: asks.topUsdt,
+      spreadPct: 100 * (asks.best - bids.best) / mid,
+      imbalance: (bids.totalUsdt - asks.totalUsdt) / (bids.totalUsdt + asks.totalUsdt) };
+  }
+
   async linearCandles(symbol, { signal } = {}) {
     if (typeof symbol !== "string" || !USDT_SYMBOL.test(symbol)) throw new BybitError("VALIDATION_ERROR");
     const url = `${PUBLIC_ORIGIN}/v5/market/kline?category=linear&symbol=${symbol}&interval=${CANDLE_MINUTES}&limit=${CANDLE_LIMIT}`;

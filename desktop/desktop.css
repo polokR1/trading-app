@@ -218,4 +218,40 @@ footer p { margin-bottom: 0; }
 .poloq-train-fields input, .poloq-train-fields select { width: 100%; }
 .poloq-history table { font-size: .86rem; font-variant-numeric: tabular-nums; }
 .poloq-history .table-wrap { margin-top: 12px; max-height: 360px; overflow: auto; }
+
+/* Navigation filters existing sections without recreating forms or overriding
+   the renderer's [hidden] state for trade safety, asynchronous reads and tables. */
+.subtab-filtered { display: none !important; }
+.section-navigation {
+  position: sticky; top: 0; z-index: 3; margin: 0 0 12px; padding: 9px 0;
+  display: flex; align-items: center; gap: 6px; overflow-x: auto; background: #0e141d;
+  border-bottom: 1px solid #344760; scrollbar-width: thin;
+}
+.section-navigation button { flex: 0 0 auto; font-size: .86rem; font-weight: 650; white-space: nowrap; padding: 8px 13px; }
+.section-navigation button.active { background: #193d36; border-color: #75ebbb; color: #b4ffdf; }
+.section-navigation button:focus-visible { outline: 2px solid #8fdcfa; outline-offset: -3px; }
+.research-open #standard-dashboard, .research-open #auto-panel, .research-open #futures-auto-panel,
+.research-open #exchange-auto-panel { display: none !important; }
+.dashboard-grid > div:not(:has(> section:not([hidden]):not(.subtab-filtered))) { display: none; }
+.dashboard-grid:has(> .subtab-filtered), .dashboard-grid:not(:has(> div > section:not([hidden]):not(.subtab-filtered))) { grid-template-columns: minmax(0, 1fr); }
+.dashboard-grid:not(:has(> section:not([hidden]):not(.subtab-filtered), > div > section:not([hidden]):not(.subtab-filtered))) { display: none; }
+.exchange-grid:has(> .subtab-filtered) { grid-template-columns: minmax(0, 1fr); }
+.exchange-grid:not(:has(> section:not([hidden]):not(.subtab-filtered))) { display: none; }
+.research-summary, .research-section { margin-bottom: 14px; min-width: 0; }
+.research-section h3 { margin-top: 0; }
+.research-fields { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin: 12px 0; }
+.research-fields input, .research-fields select { width: 100%; min-width: 0; }
+.research-metrics { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 14px 0; }
+.research-table { max-height: 460px; overflow: auto; margin: 10px 0; }
+.research-table table { min-width: 740px; width: 100%; font-size: .86rem; font-variant-numeric: tabular-nums; }
+.research-table th { position: sticky; top: 0; background: #151e2a; }
+.research-table td { overflow-wrap: anywhere; max-width: 340px; }
+.research-table td details { min-width: 20ch; }
+.research-table td details summary { cursor: pointer; }
+.research-table td details[open] summary { color: #b4ffdf; margin-bottom: 8px; }
+.research-reasons { padding: 0 0 0 18px; line-height: 1.6; font-size: .9rem; }
+.research-instrument-controls, .futures-leverage-controls { align-items: flex-end; flex-wrap: wrap; }
+.research-instrument-controls label, .futures-leverage-controls label { display: grid; gap: 4px; }
+#research-scalp-status[data-status="running"] { color: #75ebbb; }
+@media (min-width: 961px) { .mode-tabs { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 @media (max-width: 550px) { .poloq-train-fields { grid-template-columns: minmax(0, 1fr); } }

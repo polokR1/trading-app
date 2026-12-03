@@ -13,6 +13,7 @@
   const yesterday = () => new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 - 86_400_000)
     .toISOString().slice(0, 10);
   const id = (panel, suffix) => $(panel.prefix + "-train-" + suffix);
+  const parseSymbols = value => value.toUpperCase().split(/[\s,;]+/).filter(Boolean);
 
   function render(panel) {
     const working = state?.state === "running";
@@ -23,17 +24,21 @@
     id(panel, "refresh").disabled = !ready;
     const message = state?.message ?? "Nie uruchomiono treningu na archiwalnych transakcjach.";
     const progress = state?.progress;
+    const queue = state?.queue;
     id(panel, "status").textContent = error || message
       + (working && progress ? " · dni: " + number(progress.finished)
-        + "/" + number(progress.total) + " · transakcje: " + number(progress.rows) : "");
-    id(panel, "status").classList.toggle("negative", Boolean(error || state?.state === "error" || unavailable));
-    const symbol = id(panel, "symbol").value.trim().toUpperCase();
+        + "/" + number(progress.total) + " · transakcje: " + number(progress.rows) : "")
+      + (queue ? " · kolejka " + queue.completed + "/" + queue.total + (queue.current ? " · " + queue.current : "")
+        + (queue.failures?.length ? " · " + queue.failures.map(item => item.symbol + " — " + item.message).join(" | ") : "") : "");
+    id(panel, "status").classList.toggle("negative", Boolean(error || ["error", "partial"].includes(state?.state) || unavailable));
+    const [symbol = ""] = parseSymbols(id(panel, "symbol").value);
     const saved = (state?.models ?? []).filter(row => row.market === panel.market && row.symbol === symbol)
       .sort((a, b) => b.days - a.days || b.horizonMinutes - a.horizonMinutes);
     const model = saved.find(row => row.days === Number(id(panel, "days").value)
       && row.horizonMinutes === Number(id(panel, "horizon").value));
     const archivedReport = model?.version === 1;
-    const analysisOnly = archivedReport || model?.days === 1;
+    const scalpReport = model?.horizonMinutes < 15;
+    const analysisOnly = archivedReport || model?.days === 1 || scalpReport;
     id(panel, "summary").textContent = model
       ? "Ostatni zapisany model " + panel.market.toUpperCase() + " " + symbol
         + " · " + model.days + " dni do " + model.endDate + " UTC · ruch po "
@@ -43,7 +48,7 @@
         + " · test późniejszy: " + number(model.testSamples) + " próbek"
         + " · średni wynik testu: " + number(model.testNetPct)
         + "% po kosztach"
-        + (analysisOnly ? ". Raport obserwacyjny."
+        + (analysisOnly ? scalpReport ? ". Scalping — raport obserwacyjny, nie aktywuje wejść." : ". Raport obserwacyjny."
           : " · profile spełniające progi: " + number(model.validatedGroups) + ".")
         + (archivedReport ? " Ruch ceny obejmuje wyłącznie próbę testową." : "")
       : "Brak zapisanego modelu dla wybranej pary, okresu i horyzontu. Możesz uruchomić trening.";
@@ -59,7 +64,7 @@
           entry.days + " dni", entry.horizonMinutes + " min", entry.endDate,
           number(entry.trainSamples), number(entry.testSamples),
           number(entry.testNetPct),
-          entry.version === 1 || entry.days === 1 ? "Tylko obserwacja" : number(entry.validatedGroups)
+          entry.horizonMinutes < 15 ? "Scalping · obserwacja" : entry.version === 1 || entry.days === 1 ? "Tylko obserwacja" : number(entry.validatedGroups)
         ]) row.insertCell().textContent = value;
         row.cells[5].className = entry.testNetPct < 0 ? "negative" : entry.testNetPct > 0 ? "positive" : "";
       }
@@ -119,19 +124,20 @@
     if (!panel.ready || polling || submitting || state?.state === "running" && type === "start") return;
     let input;
     if (type === "start") {
-      const symbol = id(panel, "symbol").value.trim().toUpperCase();
+      const symbols = parseSymbols(id(panel, "symbol").value);
       const days = Number(id(panel, "days").value);
       const endDate = id(panel, "end").value;
       const horizonMinutes = Number(id(panel, "horizon").value);
       const costPct = Number(id(panel, "cost").value);
-      if (!/^[A-Z0-9]{1,32}USDT$/.test(symbol)
-        || ![1, 3, 7, 30].includes(days) || ![15, 30, 60].includes(horizonMinutes)
+      if (!symbols.length || symbols.length > 5 || new Set(symbols).size !== symbols.length
+        || symbols.some(symbol => !/^[A-Z0-9]{1,32}USDT$/.test(symbol))
+        || ![1, 3, 7, 30].includes(days) || ![1, 3, 5, 15, 30, 60].includes(horizonMinutes)
         || !Number.isFinite(costPct) || costPct < .05 || costPct > 3
         || !/^\d{4}-\d\d-\d\d$/.test(endDate) || endDate > yesterday()) {
-        error = "Sprawdź parę USDT, datę zakończonego dnia UTC, długość i koszty.";
+        error = "Wpisz do pięciu różnych par USDT i sprawdź datę UTC, okres oraz koszty.";
         all(); return;
       }
-      input = { market: panel.market, symbol, days, endDate, horizonMinutes, costPct };
+      input = { market: panel.market, ...(symbols.length === 1 ? { symbol: symbols[0] } : { symbols }), days, endDate, horizonMinutes, costPct };
     }
     error = "";
     submitting = true;

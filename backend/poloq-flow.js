@@ -5,6 +5,7 @@
 const { Store } = require("./store");
 const { utcSlot } = require("./market-calendar");
 const { USDT_SYMBOL } = require("./bybit");
+const { metricGate } = require("./poloq-insights");
 
 const ENV = "poloq-orderflow";
 const PUBLIC_URL = Object.freeze({ spot: "wss://stream.bybit.com/v5/public/spot",
@@ -61,7 +62,7 @@ class PoloqFlow {
     this.WebSocketImpl = WebSocketImpl;
     this.closed = false;
     this.channels = new Map(MARKETS.map(market => [market, {
-      socket: null, connected: false, desired: [], owners: new Map(), ack: new Set(), pending: new Map(),
+      socket: null, connected: false, desired: [], protected: [], owners: new Map(), ack: new Set(), pending: new Map(),
       items: new Map(), heartbeat: null, reconnect: null, lastPong: null, req: 0
     }]));
   }
@@ -184,12 +185,26 @@ class PoloqFlow {
     }
     if (symbols.length) ch.owners.set(owner, { time: now, symbols: [...new Set(symbols)].slice(0, 8) });
     else ch.owners.delete(owner);
-    const requested = new Set([...ch.owners.values()].flatMap(info => info.symbols));
+    this.updateDesired(market);
+  }
+  protect(market, symbols) {
+    if (!MARKETS.includes(market) || !Array.isArray(symbols) || symbols.some(s => typeof s !== "string" || !USDT_SYMBOL.test(s))) throw failure();
+    if (this.closed) return;
+    const ch = this.channels.get(market), next = [...new Set(symbols)].slice(0, MAX_SYMBOLS);
+    if (next.join("/") === ch.protected.join("/")) return;
+    ch.protected = next;
+    this.updateDesired(market);
+  }
+  watching(market) { return this.channels.get(market)?.desired.slice() ?? []; }
+  updateDesired(market) {
+    const ch = this.channels.get(market);
+    const requested = new Set([...ch.protected, ...[...ch.owners.values()].flatMap(info => info.symbols)]);
     // Keep already-warmed subscriptions when possible. New symbols consume only
     // available capacity; there is never a flickering cross-market replacement.
     const wanted = [
-      ...ch.desired.filter(symbol => requested.has(symbol)),
-      ...[...requested].filter(symbol => !ch.desired.includes(symbol))
+      ...ch.protected,
+      ...ch.desired.filter(symbol => !ch.protected.includes(symbol) && requested.has(symbol)),
+      ...[...requested].filter(symbol => !ch.protected.includes(symbol) && !ch.desired.includes(symbol))
     ].slice(0, MAX_SYMBOLS);
     const removed = ch.desired.filter(symbol => !wanted.includes(symbol));
     const added = wanted.filter(symbol => !ch.desired.includes(symbol));
@@ -205,16 +220,27 @@ class PoloqFlow {
   }
   unwatch(market, owner = "default") { this.watch(market, [], owner); }
   snapshot(market, symbol, at = this.now()) {
+    return this.windowSnapshot(market, symbol, at, LOOKBACK, MIN_TRADES, MIN_NOTIONAL);
+  }
+  shortSnapshot(market, symbol, at = this.now(), windowMs = 15_000) {
+    if (![15_000, 60_000].includes(windowMs)) throw failure();
+    return this.windowSnapshot(market, symbol, at, windowMs, 1, 0);
+  }
+  windowSnapshot(market, symbol, at, windowMs, minTrades, minNotional) {
     if (!MARKETS.includes(market) || typeof symbol !== "string" || !USDT_SYMBOL.test(symbol)
         || !validTime(at)) throw failure();
     const ch = this.channels.get(market), item = ch.items.get(symbol);
+    const ageMs = item?.lastAt == null ? null : Math.max(0, at - item.lastAt);
+    const warmupMs = item ? Math.max(0, windowMs - (at - item.startedAt)) : windowMs;
     const unavailable = reason => ({ ready: false, symbol, market, reason,
-      buyUsdt: null, sellUsdt: null, deltaUsdt: null, imbalance: null, trades: 0, firstPrice: null, lastPrice: null });
-    if (!ch.connected || !ch.ack.has(symbol) || !item
-        || at - item.startedAt < LOOKBACK || !item.lastAt || at - item.lastAt > MAX_AGE) {
-      return unavailable("Poloq strategy: zbieranie pełnego 3-minutowego okna transakcji WebSocket.");
+      buyUsdt: null, sellUsdt: null, deltaUsdt: null, imbalance: null, trades: 0, firstPrice: null, lastPrice: null,
+      ageMs, warmupMs, connected: ch.connected && ch.ack.has(symbol) });
+    if (!ch.connected || !ch.ack.has(symbol) || !item || at - item.startedAt < windowMs) {
+      return unavailable(windowMs === LOOKBACK ? "Poloq strategy: zbieranie pełnego 3-minutowego okna transakcji WebSocket."
+        : "Poloq Scalping: zbieranie pełnego krótkiego okna transakcji WebSocket.");
     }
-    const from = at - LOOKBACK;
+    if (!item.lastAt || at - item.lastAt > MAX_AGE) return unavailable("Poloq strategy: brak świeżych wykonanych transakcji.");
+    const from = at - windowMs;
     if (item.droppedThrough >= from) {
       return unavailable("Poloq strategy: zbyt wiele transakcji w 3-minutowym oknie. Oczekiwanie na pełne dane.");
     }
@@ -231,10 +257,11 @@ class PoloqFlow {
     if (!trades) return unavailable("Poloq strategy: brak świeżych wykonanych transakcji.");
     const total = buyUsdt + sellUsdt, deltaUsdt = buyUsdt - sellUsdt;
     const imbalance = total ? deltaUsdt / total : 0;
-    const enough = trades >= MIN_TRADES && total >= MIN_NOTIONAL;
+    const enough = trades >= minTrades && total >= minNotional;
     return { market, symbol, ready: enough, trades,
       buyUsdt, sellUsdt, deltaUsdt, imbalance, firstPrice: first.price, lastPrice: last.price,
-      time: at, reason: enough ? null : "Poloq strategy: zbyt mało transakcji lub wartości obrotu w oknie." };
+      time: at, ageMs, warmupMs, connected: true,
+      reason: enough ? null : "Poloq strategy: zbyt mało transakcji lub wartości obrotu w oknie." };
   }
   close() {
     this.closed = true;
@@ -351,10 +378,12 @@ class PoloqResearch {
 }
 
 class PoloqEngine {
-  constructor(root, { now = Date.now, WebSocketImpl = globalThis.WebSocket, trainer = null } = {}) {
+  constructor(root, { now = Date.now, WebSocketImpl = globalThis.WebSocket, trainer = null, insights = null, insightsRequired = false } = {}) {
     this.now = now;
     this.flow = new PoloqFlow({ now, WebSocketImpl });
     this.trainer = trainer;
+    this.insights = insights;
+    this.insightsRequired = insightsRequired;
     this.research = null;
     this.storageFailed = false;
     try { this.research = new PoloqResearch(root); }
@@ -362,7 +391,16 @@ class PoloqEngine {
   }
   watch(market, symbols, owner = "default") { this.flow.watch(market, symbols, owner); }
   unwatch(market, owner = "default") { this.flow.unwatch(market, owner); }
-  evaluate(market, symbol, side, mid, costPct, at = this.now()) {
+  watchCandidates(market, eligible, activeSymbols, owner) {
+    const watched = this.insights ? this.insights.plan(market, eligible, activeSymbols) : eligible.slice(0, 8).map(item => item.ticker.symbol);
+    this.watch(market, watched, owner);
+    // Analyze only currently tradable entries. Fixed pairs and active positions
+    // can remain monitored without qualifying for a new order.
+    return watched.flatMap(symbol => eligible.filter(item => item.ticker.symbol === symbol)).slice(0, 8);
+  }
+  record(...args) { try { this.insights?.record(...args); } catch { /* ancillary diagnostics must not block protective exits */ } }
+  recordEntry(...args) { try { this.insights?.recordEntry(...args); } catch { /* research is separate from order state */ } }
+  evaluate(market, symbol, side, mid, costPct, at = this.now(), owner = "paper") {
     const snapshot = this.flow.snapshot(market, symbol, at);
     let grade = { ready: false, samples: 0, reason: "Poloq strategy: brak wystarczających danych." };
     if (!this.storageFailed) {
@@ -373,19 +411,45 @@ class PoloqEngine {
     }
     // Historical model is learned only from verified Bybit trade archives and
     // chronologically held-out days, never from candle return proxies.
-    const historical = snapshot.ready && !this.storageFailed
-      ? this.trainer?.grade(market, symbol, side, at, snapshot.imbalance, costPct) : null;
-    const evidence = historical?.ready ? historical : grade;
+    // Pinning and experimental source selection are Paper-only. Keep the
+    // original exchange automatic longest-model policy and entry guards.
+    const exchange = typeof owner === "string" && /^(?:live-trading|demo-trading)(?:\/|$)/.test(owner);
+    const policy = exchange ? { mode: "auto", strictLongest: true } : this.insights?.config(market) ?? { mode: "auto" }, trace = {};
+    const historical = snapshot.ready && !this.storageFailed && policy.mode !== "realtime"
+      ? this.trainer?.grade(market, symbol, side, at, snapshot.imbalance, costPct, policy, trace) : null;
+    const evidence = historical?.ready ? historical : policy.mode === "pinned"
+      ? { ready: false, samples: historical?.samples ?? 0, reason: trace.modelReason ?? "Przypięty model nie kwalifikuje się do wejścia." }
+      : grade;
     const aligned = side === "long" ? snapshot.imbalance >= MIN_IMBALANCE : snapshot.imbalance <= -MIN_IMBALANCE;
-    const ready = snapshot.ready && aligned && evidence.ready && !this.storageFailed;
+    const insightsAvailable = !this.insightsRequired || Boolean(this.insights);
+    const ready = snapshot.ready && aligned && evidence.ready && !this.storageFailed && insightsAvailable;
     const estimated = ready ? evidence.edgeNetPct : null;
+    const source = !ready ? "none" : historical?.ready ? "history" : "realtime";
+    const gates = [metricGate("connection", "Potwierdzona subskrypcja WebSocket", snapshot.connected === true, true, snapshot.connected === true),
+      metricGate("warmup", "Pozostałe rozgrzewanie (ms)", snapshot.warmupMs, 0, snapshot.warmupMs === 0),
+      metricGate("fresh", "Wiek ostatniej transakcji (ms)", snapshot.ageMs, MAX_AGE, snapshot.ageMs == null ? false : snapshot.ageMs <= MAX_AGE),
+      metricGate("trades", "Liczba transakcji", snapshot.trades, MIN_TRADES, snapshot.trades >= MIN_TRADES),
+      metricGate("notional", "Wartość transakcji (USDT)", snapshot.buyUsdt === null ? null : snapshot.buyUsdt + snapshot.sellUsdt, MIN_NOTIONAL,
+        snapshot.buyUsdt === null ? null : snapshot.buyUsdt + snapshot.sellUsdt >= MIN_NOTIONAL),
+      metricGate("imbalance", "Agresja (%)", snapshot.imbalance === null ? null : snapshot.imbalance * 100, side === "long" ? 30 : -30,
+        snapshot.imbalance === null ? null : aligned),
+      metricGate("archive", "Zwalidowana przewaga archiwalna (%)", historical?.edgeNetPct ?? null, .15, historical?.ready === true),
+      metricGate("realtime", "Liczba obserwacji bieżących", grade.samples, MIN_RESEARCH, grade.ready),
+      metricGate("evidence", "Wybrane źródło potwierdza sygnał", evidence.ready === true, true, evidence.ready === true),
+      metricGate("storage", "Baza obserwacji działa", !this.storageFailed, true, !this.storageFailed),
+      metricGate("settings", "Konfiguracja monitorowania dostępna", insightsAvailable, true, insightsAvailable)];
     return { strategy: "poloq", ready, grossPct: estimated === null ? 0 : estimated + costPct,
       netPct: estimated, validationTrades: evidence.evaluationTrades ?? 0,
       validationNetPct: evidence.evaluationNet ?? null,
       flow: { buyUsdt: snapshot.buyUsdt, sellUsdt: snapshot.sellUsdt,
         deltaUsdt: snapshot.deltaUsdt, imbalance: snapshot.imbalance, trades: snapshot.trades,
-        trainedSamples: evidence.samples ?? 0, source: historical?.ready ? "history" : "realtime", time: snapshot.time ?? null },
-      reason: this.storageFailed ? "Poloq strategy: błąd zapisu wyników badania; wejścia zablokowane."
+        trainedSamples: evidence.samples ?? 0, source, time: snapshot.time ?? null,
+        diagnostics: { source, modelId: ready && historical?.ready ? historical.modelId ?? trace.candidateModelId ?? null : null,
+          candidateModelId: trace.candidateModelId ?? null, profile: trace.profile ?? null,
+          modelReason: trace.modelReason ?? (policy.mode === "realtime" ? "Wybrano tylko obserwacje bieżące."
+            : !snapshot.ready ? "Ocena historyczna czeka na komplet świeżych transakcji." : "Brak danych archiwum."), gates } },
+      reason: !insightsAvailable ? "Poloq strategy: konfiguracja monitorowania niedostępna; wejścia zablokowane."
+        : this.storageFailed ? "Poloq strategy: błąd zapisu wyników badania; wejścia zablokowane."
         : !snapshot.ready ? snapshot.reason : !aligned ? "Poloq strategy: brak wystarczającej agresji " +
           (side === "long" ? "kupujących." : "sprzedających.")
           : evidence.reason };
@@ -395,7 +459,7 @@ class PoloqEngine {
     try {
       const current = this.flow.snapshot(market, symbol, at);
       return current.ready && (side === "long" ? current.imbalance >= MIN_IMBALANCE
-        : current.imbalance <= -MIN_IMBALANCE) && !this.storageFailed;
+        : current.imbalance <= -MIN_IMBALANCE) && !this.storageFailed && (!this.insightsRequired || Boolean(this.insights));
     } catch { return false; }
   }
   summary(market) { return this.research?.summary(market) ?? null; }

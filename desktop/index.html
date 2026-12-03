@@ -17,6 +17,8 @@
   <script defer src="poloq-train-ui.js"></script>
   <script defer src="exchange-ui.js"></script>
   <script defer src="spot-study-ui.js"></script>
+  <script defer src="navigation-ui.js"></script>
+  <script defer src="research-center-ui.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body>
@@ -33,10 +35,12 @@
       <button id="bybit-demo-tab" type="button" aria-pressed="false">Bybit Demo</button>
       <button id="live-tab" type="button" aria-pressed="false">Live · podgląd</button>
       <button id="exchange-auto-tab" type="button" aria-controls="exchange-auto-panel" aria-pressed="false">Automat Bybit</button>
+      <button id="research-center-tab" type="button" aria-controls="research-center" aria-pressed="false">Poloq · Centrum</button>
     </nav>
 
     <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
     <div id="operation-feedback" class="operation-feedback" role="status" aria-live="polite" hidden><strong id="operation-title"></strong><span id="operation-detail"></span></div>
+    <nav id="section-navigation" class="section-navigation" aria-label="Podzakładki wybranego środowiska" data-i18n-skip></nav>
     <div id="standard-dashboard">
     <section class="toolbar" aria-label="Środowisko, rynek i sterowanie">
       <div><h2 id="environment-heading">Paper · syntetyczny</h2><p id="market-states" class="muted hint">Wczytywanie stanu rynków…</p></div>
@@ -302,13 +306,13 @@
               <h4 id="paper-spot-model-train-heading">Poloq strategy · trening na transakcjach historycznych</h4>
               <p class="muted hint">Wybierz ostatnie 1, 3, 7 albo 30 pełnych dni UTC oraz parę. Trening pobiera publiczne archiwa transakcji Bybit, porównuje agresję kupujących ze zmianą ceny i oddziela wcześniejsze 70% danych od późniejszych 30% (bez przecieku etykiet). Dane po przetworzeniu są zapisywane lokalnie.</p>
               <div class="fields poloq-train-fields">
-                <label>Para USDT<input id="paper-spot-model-train-symbol" type="text" value="BTCUSDT" maxlength="36" pattern="[A-Z0-9]{1,32}USDT" autocomplete="off"></label>
+                <label>Pary USDT (do 5, oddziel przecinkiem)<input id="paper-spot-model-train-symbol" type="text" value="BTCUSDT" maxlength="190" pattern="[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt](?:[ ,;]+[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt]){0,4}" autocomplete="off"></label>
                 <label>Okres<select id="paper-spot-model-train-days">
                     <option value="1">1 dzień</option><option value="3">3 dni</option><option value="7" selected>7 dni</option><option value="30">30 dni</option>
                 </select></label>
                 <label>Ostatni dzień (UTC)<input id="paper-spot-model-train-end" type="date"></label>
                 <label>Badany ruch po<select id="paper-spot-model-train-horizon">
-                    <option value="15" selected>15 minutach</option><option value="30">30 minutach</option><option value="60">60 minutach</option>
+                    <option value="1">1 minucie (Scalping · raport)</option><option value="3">3 minutach (Scalping · raport)</option><option value="5">5 minutach (Scalping · raport)</option><option value="15" selected>15 minutach</option><option value="30">30 minutach</option><option value="60">60 minutach</option>
                 </select></label>
                 <label>Szac. koszt w obie strony (%)<input id="paper-spot-model-train-cost" type="number" min="0.05" max="3" step="0.05" value="0.3"></label>
               </div>
@@ -484,7 +488,8 @@
           <div><dt>Próg zatrzymania przy obsunięciu</dt><dd id="futures-drawdown-limit">—</dd></div>
         </dl>
         <p id="futures-risk-description" class="muted hint footnote">Poziom ryzyka ustala budżet straty na pozycję, limity liczby pozycji i zaangażowania oraz próg obsunięcia.</p>
-        <p class="muted footnote">Model depozytu izolowanego 1× uwzględnia umowną prowizję 0,06% od wykonania oraz depozyt utrzymania 0,5%. Kwotę fundingu wylicza z publicznych stawek Bybit i wartości pozycji przy otwarciu.</p>
+        <div class="actions futures-leverage-controls"><label>Dźwignia Paper<select id="futures-paper-leverage" disabled><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="5">5×</option><option value="6">6×</option><option value="7">7×</option><option value="8">8×</option><option value="9">9×</option><option value="10">10×</option></select></label><button id="futures-paper-leverage-save" type="button" disabled>Zapisz dźwignię Paper</button><span id="futures-paper-leverage-status" class="muted hint" role="status">—</span></div>
+        <p class="muted footnote">Model depozytu izolowanego Paper uwzględnia wybraną dźwignię, umowną prowizję 0,06% od wykonania oraz depozyt utrzymania 0,5%. Zmiana dźwigni wymaga zatrzymanego automatu bez otwartych pozycji i zaległego fundingu. Nie zmienia dźwigni Bybit Live (1×).</p>
       </section>
       <section class="metrics auto-metrics futures-metrics financial-metrics" aria-label="Wynik rachunku Futures Paper">
         <div><span>Dostępne środki</span><strong id="futures-cash">—</strong></div>
@@ -530,13 +535,13 @@
               <h4 id="paper-futures-model-train-heading">Poloq strategy · trening na transakcjach historycznych</h4>
               <p class="muted hint">Wybierz ostatnie 1, 3, 7 albo 30 pełnych dni UTC oraz parę. Trening pobiera publiczne archiwa transakcji Bybit, porównuje agresję kupujących ze zmianą ceny i oddziela wcześniejsze 70% danych od późniejszych 30% (bez przecieku etykiet). Dane po przetworzeniu są zapisywane lokalnie.</p>
               <div class="fields poloq-train-fields">
-                <label>Para USDT<input id="paper-futures-model-train-symbol" type="text" value="BTCUSDT" maxlength="36" pattern="[A-Z0-9]{1,32}USDT" autocomplete="off"></label>
+                <label>Pary USDT (do 5, oddziel przecinkiem)<input id="paper-futures-model-train-symbol" type="text" value="BTCUSDT" maxlength="190" pattern="[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt](?:[ ,;]+[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt]){0,4}" autocomplete="off"></label>
                 <label>Okres<select id="paper-futures-model-train-days">
                     <option value="1">1 dzień</option><option value="3">3 dni</option><option value="7" selected>7 dni</option><option value="30">30 dni</option>
                 </select></label>
                 <label>Ostatni dzień (UTC)<input id="paper-futures-model-train-end" type="date"></label>
                 <label>Badany ruch po<select id="paper-futures-model-train-horizon">
-                    <option value="15" selected>15 minutach</option><option value="30">30 minutach</option><option value="60">60 minutach</option>
+                    <option value="1">1 minucie (Scalping · raport)</option><option value="3">3 minutach (Scalping · raport)</option><option value="5">5 minutach (Scalping · raport)</option><option value="15" selected>15 minutach</option><option value="30">30 minutach</option><option value="60">60 minutach</option>
                 </select></label>
                 <label>Szac. koszt w obie strony (%)<input id="paper-futures-model-train-cost" type="number" min="0.05" max="3" step="0.05" value="0.3"></label>
               </div>
@@ -683,6 +688,7 @@
           </div>
         </div>
         <p id="exchange-operation" class="action-status" role="status" aria-live="polite" data-i18n-skip hidden></p>
+        <p id="exchange-pending" class="environment-notice exchange-pending" role="status" data-i18n-skip hidden></p>
         <p class="muted hint">Odśwież stan giełdy, aby sprawdzić klucz handlowy i uzgodnić stan już wysłanych zleceń.</p>
         <p class="muted hint">Wstrzymaj nowe wejścia nie wyłącza monitorowania otwartej pozycji w tej samej sesji aplikacji. Pozycja pozostaje na giełdzie; przerwa internetu, uśpienie lub zamknięcie całego programu przerywają lokalną ochronę. Wcześniej wysłane zlecenia mogą się jeszcze wykonać.</p>
         <details class="exchange-help">
@@ -741,13 +747,13 @@
               <h4 id="exchange-model-train-heading">Poloq strategy · trening na transakcjach historycznych</h4>
               <p class="muted hint">Wybierz ostatnie 1, 3, 7 albo 30 pełnych dni UTC oraz parę. Trening pobiera publiczne archiwa transakcji Bybit, porównuje agresję kupujących ze zmianą ceny i oddziela wcześniejsze 70% danych od późniejszych 30% (bez przecieku etykiet). Dane po przetworzeniu są zapisywane lokalnie.</p>
               <div class="fields poloq-train-fields">
-                <label>Para USDT<input id="exchange-model-train-symbol" type="text" value="BTCUSDT" maxlength="36" pattern="[A-Z0-9]{1,32}USDT" autocomplete="off"></label>
+                <label>Pary USDT (do 5, oddziel przecinkiem)<input id="exchange-model-train-symbol" type="text" value="BTCUSDT" maxlength="190" pattern="[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt](?:[ ,;]+[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt]){0,4}" autocomplete="off"></label>
                 <label>Okres<select id="exchange-model-train-days">
                     <option value="1">1 dzień</option><option value="3">3 dni</option><option value="7" selected>7 dni</option><option value="30">30 dni</option>
                 </select></label>
                 <label>Ostatni dzień (UTC)<input id="exchange-model-train-end" type="date"></label>
                 <label>Badany ruch po<select id="exchange-model-train-horizon">
-                    <option value="15" selected>15 minutach</option><option value="30">30 minutach</option><option value="60">60 minutach</option>
+                    <option value="1">1 minucie (Scalping · raport)</option><option value="3">3 minutach (Scalping · raport)</option><option value="5">5 minutach (Scalping · raport)</option><option value="15" selected>15 minutach</option><option value="30">30 minutach</option><option value="60">60 minutach</option>
                 </select></label>
                 <label>Szac. koszt w obie strony (%)<input id="exchange-model-train-cost" type="number" min="0.05" max="3" step="0.05" value="0.3"></label>
               </div>
@@ -961,7 +967,6 @@
 
       <section class="panel exchange-card" aria-labelledby="exchange-orders-heading">
         <h3 id="exchange-orders-heading">Zlecenia i wykonania automatu</h3>
-        <p id="exchange-pending" class="environment-notice exchange-pending" role="status" data-i18n-skip hidden></p>
         <p id="exchange-orders-empty" class="muted hint" data-i18n-skip></p>
         <div id="exchange-orders-region" class="table-wrap auto-history" tabindex="0" role="region" aria-labelledby="exchange-orders-heading" hidden>
           <table id="exchange-orders" aria-labelledby="exchange-orders-heading" hidden>
@@ -969,6 +974,96 @@
             <tbody data-i18n-skip></tbody>
           </table>
         </div>
+      </section>
+    </section>
+
+    <section id="research-center" hidden aria-labelledby="research-center-heading" data-i18n-skip>
+      <div class="panel research-summary">
+        <div class="panel-head"><div><h2 id="research-center-heading">Centrum Poloq</h2><p class="muted hint">Monitoring, modele, decyzje oraz bezpieczne badania na danych publicznych.</p></div><button type="button" id="research-refresh">Odśwież stan</button></div>
+        <p id="research-status" class="connection-state" role="status" aria-live="polite">Oczekiwanie na dane silnika…</p>
+        <p class="muted hint">Ta zakładka nie uruchamia handlu Live. Aby sterować rzeczywistym automatem, wróć do zakładki Automat Bybit.</p>
+        <div class="actions"><button id="research-open-spot" type="button">Sterowanie Spot Paper</button><button id="research-open-futures" type="button">Sterowanie Futures Paper</button><button id="research-open-exchange" type="button">Sterowanie Demo / Live</button></div>
+      </div>
+      <section class="panel research-section" data-research-section="monitor" aria-labelledby="research-monitor-heading">
+        <h3 id="research-monitor-heading">Stała i dynamiczna grupa obserwacji</h3>
+        <p class="muted hint">W osobnej konfiguracji Spot i Futures wybierz od zera do pięciu stałych par. Skaner może dobierać do trzech dodatkowych płynnych par; otwarte pozycje mają pierwszeństwo monitorowania. Stała lista nie omija warunków wejścia.</p>
+        <form id="research-monitor-form">
+          <div class="fields research-fields"><label>Rynek<select id="research-monitor-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label><label>Stałe pary USDT (rozdziel przecinkami)<input id="research-fixed" type="text" maxlength="190" autocomplete="off" placeholder="BTCUSDT, ETHUSDT, SOLUSDT"></label></div>
+          <button type="submit" class="primary" id="research-monitor-save">Zapisz listę monitorowania</button>
+        </form>
+        <div class="actions"><button type="button" id="research-monitor-start">Włącz sam monitoring</button><button type="button" id="research-monitor-stop">Wstrzymaj monitoring</button></div>
+        <p id="research-monitor-feedback" class="action-status" role="status"></p>
+        <p id="research-monitor-summary" class="muted hint">—</p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-monitor-heading"><thead><tr><th>Para</th><th>Grupa</th><th>Stan</th><th>Transakcje</th><th>Kupno (USDT)</th><th>Sprzedaż (USDT)</th><th>Agresja</th><th>Wiek danych</th><th>Czas zbierania / powód</th></tr></thead><tbody id="research-monitor-list"></tbody></table></div>
+        <p class="muted footnote">Brak połączenia lub pełnego okresu pomiaru oznacza brak podstaw do decyzji. Stała lista nie oznacza, że dane są dostępne po wyłączeniu procesu.</p>
+      </section>
+      <section class="panel research-section" data-research-section="models" aria-labelledby="research-model-heading">
+        <h3 id="research-model-heading">Biblioteka modeli i wybór źródła</h3>
+        <p class="muted hint">Model zapisany po treningu nie musi być używany. Sprawdź daty, wynik późniejszego testu i identyfikator rzeczywistego źródła w zakładce Decyzje. Model bez potwierdzonej grupy nie uzasadnia otwarcia pozycji.</p>
+        <form id="research-model-form">
+          <div class="fields research-fields">
+            <label>Rynek<select id="research-model-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
+            <label>Tryb wyboru do badań Paper<select id="research-model-mode"><option value="auto">Automatycznie</option><option value="pinned">Konkretny model</option><option value="realtime">Obserwacje na żywo</option></select></label>
+            <label>Konkretny model<select id="research-model-pin"><option value="">Wybierz model</option></select></label>
+          </div>
+          <button type="submit" id="research-model-save" class="primary">Zapisz wybór modelu</button>
+        </form>
+        <p id="research-model-feedback" class="action-status" role="status"></p><p id="research-active-model" class="muted hint">Nie ma jeszcze zarejestrowanej decyzji.</p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-model-heading"><thead><tr><th>Identyfikator</th><th>Para / rynek</th><th>Zakres UTC</th><th>Horyzont</th><th>Trening</th><th>Próbki</th><th>Test netto (%)</th><th>Wygrane testu</th><th>Profile</th><th>Gotowość</th></tr></thead><tbody id="research-model-list"></tbody></table></div>
+        <div class="actions save-actions"><button type="button" id="research-train-spot">Otwórz trening Spot</button><button type="button" id="research-train-futures">Otwórz trening Futures</button></div>
+      </section>
+      <section class="panel research-section" data-research-section="decisions" aria-labelledby="research-decisions-heading">
+        <h3 id="research-decisions-heading">Decyzje i przyczyny odrzuceń</h3>
+        <div class="metrics financial-metrics research-metrics"><div><small>Zarejestrowane oceny</small><strong id="research-evaluated">—</strong></div><div><small>Zakwalifikowane</small><strong id="research-eligible">—</strong></div><div><small>Odrzucone</small><strong id="research-rejected">—</strong></div></div>
+        <p class="muted hint">Oceny sygnałów to nie liczba transakcji ani gwarancja wykonania zlecenia. Dane są ograniczone do zachowanego dziennika.</p>
+        <div class="fields research-fields"><label>Rynek<select id="research-decision-market"><option value="all">Wszystkie</option><option value="spot">Spot</option><option value="futures">Futures</option></select></label><label>Środowisko<select id="research-decision-environment"><option value="all">Wszystkie</option><option value="paper-auto">Spot Paper</option><option value="paper-futures">Futures Paper</option><option value="demo-trading">Bybit Demo</option><option value="live-trading">Bybit Live</option></select></label><label>Decyzja<select id="research-decision-filter"><option value="all">Wszystkie</option><option value="rejected">Odrzucenia</option><option value="eligible">Zakwalifikowane</option></select></label><label>Statystyka wszystkich ocen<select id="research-decision-period"><option value="hour">Godzina</option><option value="day" selected>Doba</option><option value="week">Tydzień</option><option value="month">30 dni</option><option value="all">Cały zachowany dziennik</option></select></label></div>
+        <p id="research-decision-coverage" class="muted hint"></p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-decisions-heading"><thead><tr><th>Czas</th><th>Środowisko / rynek</th><th>Para</th><th>Kierunek</th><th>Ocena</th><th>Wybrane źródło / model</th><th>Netto / koszt (%)</th><th>Uzasadnienie</th></tr></thead><tbody id="research-decision-list"></tbody></table></div>
+        <h4>Najczęstsze zarejestrowane przyczyny</h4><ul id="research-reasons" class="research-reasons"></ul>
+      </section>
+      <section class="panel research-section" data-research-section="outcomes" aria-labelledby="research-outcomes-heading">
+        <h3 id="research-outcomes-heading">Co stało się po odrzuceniu?</h3>
+        <p class="muted hint">Badanie późniejszego przebiegu ceny po odrzuconym sygnale, nie historia prawdziwych zleceń. Brak późniejszej wiarygodnej ceny nie jest wynikiem zerowym.</p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-outcomes-heading"><thead><tr><th>Obserwacja</th><th>Rynek / para</th><th>Kierunek</th><th>Horyzont</th><th>Powód odmowy</th><th>Wynik netto (%) / stan</th></tr></thead><tbody id="research-outcome-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-research-section="scalp" aria-labelledby="research-scalp-heading">
+        <h3 id="research-scalp-heading">Poloq Scalping · Paper / badanie</h3>
+        <p class="environment-notice">Eksperymentalna obserwacja krótkich zmian na publicznym strumieniu transakcji. Operacje są symulowane; moduł nie składa zleceń Demo ani Live. Wyniki nie gwarantują zysku.</p>
+        <p id="research-scalp-status" class="connection-state" role="status">Oczekiwanie na stan…</p>
+        <form id="research-scalp-form"><div class="fields research-fields">
+          <label>Rynek<select id="research-scalp-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
+          <label>Horyzont<select id="research-scalp-horizon"><option value="1">1 minuta</option><option value="3" selected>3 minuty</option><option value="5">5 minut</option></select></label>
+          <label>Symulowana wartość (USDT)<input id="research-scalp-notional" type="number" min="1" max="100000" step="0.01" value="100" required></label>
+          <label>Prowizja na stronę (bps)<input id="research-scalp-fee" type="number" min="0" max="100" step="0.01" value="6" required></label>
+          <label>Poślizg na stronę (bps)<input id="research-scalp-slippage" type="number" min="0" max="100" step="0.01" value="2" required></label>
+        </div><div class="actions"><button class="primary" id="research-scalp-start" type="submit">Uruchom Scalping Paper</button><button id="research-scalp-stop" type="button" class="danger">Zatrzymaj badanie</button><button id="research-scalp-train" type="button">Otwórz raport archiwalny 1/3/5 min</button></div></form>
+        <p id="research-scalp-feedback" class="action-status" role="status"></p>
+        <p class="muted hint" id="research-scalp-assumptions"></p><p class="muted hint" id="research-scalp-validation"></p>
+        <div class="metrics financial-metrics research-metrics"><div><small>Zamknięte symulacje</small><strong id="research-scalp-closed">—</strong></div><div><small>Udział zysków</small><strong id="research-scalp-wins">—</strong></div><div><small>Netto (USDT)</small><strong id="research-scalp-net">—</strong></div><div><small>Koszty (USDT)</small><strong id="research-scalp-fees">—</strong></div></div>
+        <h4>Sygnały z publicznych transakcji</h4><div class="table-wrap research-table"><table aria-label="Sygnały scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Cena</th><th>Agresja 15 s</th><th>Agresja 60 s</th><th>Transakcje</th><th>Arkusz (5 poziomów)</th><th>Spread (%)</th><th>Ocena</th><th>Powód</th></tr></thead><tbody id="research-scalp-candidates"></tbody></table></div>
+        <h4>Otwarte symulacje</h4><div class="table-wrap research-table"><table aria-label="Otwarte symulacje scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Wejście</th><th>Otwarte</th><th>Termin</th><th>Wynik netto (%)</th></tr></thead><tbody id="research-scalp-positions"></tbody></table></div>
+        <h4>Historia zamkniętych symulacji</h4><div class="table-wrap research-table"><table aria-label="Zamknięte symulacje scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Wejście</th><th>Wyjście</th><th>Czas</th><th>Netto (%)</th><th>P&amp;L (USDT)</th><th>Powód</th></tr></thead><tbody id="research-scalp-history"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-research-section="risk" aria-labelledby="research-risk-heading">
+        <h3 id="research-risk-heading">Kalkulator Futures USDT · depozyt izolowany</h3>
+        <p class="muted hint">Szacunek dla jednej pozycji. Wprowadź wartość ekspozycji niezależnie od dźwigni. Wyższa dźwignia zmniejsza wymagany depozyt, ale nie zwiększa samego wyniku przy niezmienionej wartości pozycji. Likwidacja i stop mogą przebiegać inaczej w rzeczywistym handlu.</p>
+        <div class="actions research-instrument-controls"><label>Kontrakt USDT<input id="research-risk-symbol" type="text" maxlength="36" pattern="[A-Z0-9]{1,32}USDT" autocomplete="off" value="BTCUSDT"></label><button id="research-risk-instrument" type="button">Sprawdź publiczne limity Bybit</button></div>
+        <p id="research-risk-instrument-status" class="muted hint" role="status">Nie pobrano limitów instrumentu. Ręcznie wpisane parametry są jedynie założeniem obliczeń.</p>
+        <form id="research-risk-form"><div class="fields research-fields">
+          <label>Kierunek<select id="research-risk-side"><option value="long">Long</option><option value="short">Short</option></select></label>
+          <label>Wartość pozycji (USDT)<input id="research-risk-notional" type="number" min="1" max="100000000" step="0.01" required value="100"></label>
+          <label>Dźwignia (×)<input id="research-risk-leverage" type="number" min="1" max="200" step="0.1" required value="1"></label>
+          <label>Cena wejścia (USDT)<input id="research-risk-entry" type="number" min="0.00000001" step="any" required value="100"></label>
+          <label>Stop Loss (USDT)<input id="research-risk-stop" type="number" min="0.00000001" step="any" required value="99"></label>
+          <label>Take Profit (USDT)<input id="research-risk-take" type="number" min="0.00000001" step="any" required value="102"></label>
+          <label>Prowizja na stronę (bps)<input id="research-risk-fee" type="number" min="0" max="100" step="0.01" required value="6"></label>
+          <label>Poślizg na stronę (bps)<input id="research-risk-slippage" type="number" min="0" max="100" step="0.01" required value="2"></label>
+          <label>Stopa depozytu utrzymania (%)<input id="research-risk-maintenance" type="number" min="0.01" max="50" step="any" required value="0.5"></label>
+          <label>Rezerwa fundingu (%)<input id="research-risk-funding" type="number" min="0" max="5" step="0.01" required value="0"></label>
+          <label>Budżet straty (USDT, opcjonalny)<input id="research-risk-budget" type="number" min="0.01" max="100000000" step="0.01"></label>
+        </div><button id="research-risk-calculate" type="submit" class="primary">Oblicz szacunek</button></form>
+        <p id="research-risk-status" class="action-status" role="status"></p><dl class="data-pairs model-rules" id="research-risk-output"></dl>
+        <ul id="research-risk-warnings" class="research-reasons"></ul><p class="muted footnote">Kalkulator nie zmienia ustawień rachunków Paper ani Live. Rzeczywiste wartości zależą od reguł kontraktu, ceny mark, stawek, wielkości pozycji i wykonania giełdy.</p>
       </section>
     </section>
 

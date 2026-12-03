@@ -25,6 +25,11 @@ test("the Android feed accepts public Bybit GET endpoints and refuses private or
   assert.equal(await fetch(publicUrl, { method: "GET", headers: { Accept: "application/json" } }), response);
   assert.equal(requests[0].options.redirect, "error");
   assert.equal(requests[0].options.credentials, "omit");
+  for (const route of ["/v5/market/risk-limit", "/v5/market/orderbook"]) {
+    assert.equal(await fetch("https://api.bybit.com" + route, { method: "GET" }), response);
+    await assert.rejects(() => fetch("https://api.bybit.com" + route, { method: "POST" }),
+      { code: "ENVIRONMENT_BLOCKED" });
+  }
 
   for (const [url, options] of [
     [publicUrl, { method: "POST" }],
@@ -36,7 +41,45 @@ test("the Android feed accepts public Bybit GET endpoints and refuses private or
   ]) {
     await assert.rejects(() => fetch(url, options), { code: "ENVIRONMENT_BLOCKED" });
   }
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 3);
+});
+
+test("Android research settings, Paper leverage and scalp activation are separate from Live", t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-insights-"));
+  let requests = 0;
+  const fetch = async () => { requests++; throw new Error("no market request expected"); };
+  let runtime = createPaperRuntime(root, { backend, fetch });
+  t.after(() => {
+    runtime.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const original = runtime.researchSnapshot();
+  assert.equal(original.scalp.active, false);
+  assert.deepEqual(original.monitors.spot.fixed, ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT"]);
+  assert.equal(runtime.researchConfigure({ market: "spot", fixed: ["OUSDT", "BTCUSDT"], mode: "realtime" })
+    .monitors.spot.mode, "realtime");
+  assert.throws(() => runtime.researchConfigure({ market: "spot", fixed: ["BTCUSDT", "BTCUSDT"] }),
+    { code: "VALIDATION_ERROR" });
+  assert.equal(runtime.saveFuturesLeverage(3).leverage, 3);
+  assert.equal(runtime.snapshot().futures.leverage, 3);
+  assert.throws(() => runtime.saveFuturesLeverage(50), { code: "VALIDATION_ERROR" });
+  const quote = runtime.riskQuote({ side: "long", notionalUsdt: 100, leverage: 5, entry: 100,
+    stop: 99, take: 103, feeBps: 5, slippageBps: 2, maintenanceMarginPct: 0.5, fundingPct: 0 });
+  assert.equal(quote.marginUsdt, 20);
+  assert.ok(quote.stopLossUsdt > 1 && quote.estimateOnly);
+  assert.equal(runtime.scalpConfigure({ enabled: true, market: "futures", horizonMinutes: 3 }).active, true);
+  assert.equal(runtime.liveActive(), false);
+  assert.equal(runtime.liveSnapshot("futures").running, false);
+  assert.equal(runtime.snapshot().futures.running, false);
+  runtime.close();
+  runtime = createPaperRuntime(root, { backend, fetch });
+  const reopened = runtime.researchSnapshot();
+  assert.equal(reopened.scalp.active, false);
+  assert.equal(reopened.paperFuturesLeverage, 3);
+  assert.deepEqual(reopened.monitors.spot.fixed, ["OUSDT", "BTCUSDT"]);
+  assert.equal(reopened.monitors.spot.mode, "realtime");
+  assert.equal(runtime.liveActive(), false);
+  assert.equal(requests, 0);
 });
 
 test("the Android Live transport restricts signed requests to the global venue and approved routes", async () => {
@@ -194,7 +237,7 @@ test("the Android bridge persists strategy choices in the matching Paper market 
   assert.deepEqual(reloaded.strategy("spot").selection, ["poloq", "weekday"]);
 });
 
-test("Android history commands validate inputs, return scoped summaries and persist completed models", t => {
+test("Android history commands validate inputs, return scoped summaries and persist completed models", async t => {
   class TrainingWorker extends EventEmitter {
     static current;
     constructor(_path, { workerData }) {
@@ -229,6 +272,8 @@ test("Android history commands validate inputs, return scoped summaries and pers
   assert.equal(paper.trainingRunning(), true);
   assert.equal(paper.cancelTraining().state, "cancelled");
   assert.equal(paper.trainingRunning(), false);
+  assert.throws(() => paper.startTraining(options), { code: "VALIDATION_ERROR" });
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(paper.startTraining(options).state, "running");
   const worker = TrainingWorker.current;
   const progress = { finished: 3, total: 3, date: endDate, rows: 50000 };

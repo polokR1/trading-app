@@ -20,10 +20,15 @@ class ExchangeScanner {
     this.poloqFlow = poloqFlow ? {
       get observationOnly() { return observePoloq(); },
       watch: (market, symbols) => poloqFlow.watch(market, symbols, environment + "/" + market),
+      ...(poloqFlow.watchCandidates ? { watchCandidates: (market, eligible, activeSymbols) =>
+        poloqFlow.watchCandidates(market, eligible, activeSymbols, environment + "/" + market) } : {}),
       unwatch: market => poloqFlow.unwatch?.(market, environment + "/" + market),
-      evaluate: (...args) => poloqFlow.evaluate(...args),
-      isFresh: (...args) => poloqFlow.isFresh(...args)
+      evaluate: (market, symbol, side, mid, cost, at) => poloqFlow.evaluate(market, symbol, side, mid, cost, at, environment + "/" + market),
+      isFresh: (...args) => poloqFlow.isFresh(...args),
+      record: (...args) => poloqFlow.record?.(...args)
     } : null;
+    this.environment = environment;
+    this.market = market;
     this.visitedSymbols = new Set();
   }
 
@@ -89,6 +94,7 @@ class ExchangeScanner {
           ? { ...candidate, eligible: false,
             reason: "Poloq strategy: Live tylko do podglądu w tej sesji." }
           : candidate) : rawRanked;
+      this.poloqFlow?.record?.(this.environment, this.market, ranked, market.time, market.tickers, analysis.settings);
       // These are the pairs actually examined in this scan, not the entire exchange catalog.
       // The UI only receives bounded public assessment fields (no raw feed references).
       const reviewed = ranked.slice(0, 48).map(candidate => ({

@@ -59,4 +59,9 @@
     <string name="settings_saved">Zapisano parametry automatu.</string>
     <string name="settings_risk_saved">Zapisano poziom ryzyka.</string>
     <string name="settings_invalid_number">Wpisz poprawną liczbę.</string>
+    <string name="navigation_pause_all">Wstrzymaj wszystkie nowe wejścia</string>
+    <string name="navigation_overview">Pulpit · stan aplikacji</string>
+    <string name="navigation_help">Wybierz zakładkę, aby przejść do rynku, modułu Poloq, treningu, scalpingu, kalkulatora lub ustawień. Zmiana ekranu nie uruchamia handlu.</string>
+    <string name="navigation_settings">Ustawienia i pomoc</string>
+    <string name="scalp_notification">Poloq Scalping · obserwacja i symulacja Paper</string>
 </resources>
