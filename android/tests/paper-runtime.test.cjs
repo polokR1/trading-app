@@ -9,6 +9,7 @@ const { EventEmitter } = require("node:events");
 const { createHmac } = require("node:crypto");
 const { createPaperRuntime, publicMarketFetch, liveMarketFetch } = require("../src/main/js/android-paper.cjs");
 const { Store } = require("../../backend/store");
+const { StrategyMemory } = require("../../backend/strategy-memory");
 const { MODEL_VERSION } = require("../../backend/poloq-history");
 const { figures, initialize, openPosition, validate } = require("../../backend/futures-portfolio");
 const backend = join(__dirname, "../../backend");
@@ -216,9 +217,10 @@ test("Android history commands validate inputs, return scoped summaries and pers
   const paper = createPaperRuntime(root, { fetch, backend, trainingWorkerImpl: TrainingWorker });
   runtimes.push(paper);
   const endDate = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10);
-  const options = { market: "futures", symbol: "LTCUSDT", days: 3, endDate, horizonMinutes: 30, costPct: .2 };
+  const options = { market: "futures", symbol: "OUSDT", days: 3, endDate, horizonMinutes: 30, costPct: .2 };
   assert.equal(paper.trainingRunning(), false);
   assert.deepEqual(paper.trainingStatus().models, []);
+  assert.deepEqual(paper.trainingStatus("futures", "OUSDT").models, []);
   assert.throws(() => paper.startTraining({ ...options, market: "live" }), { code: "ENVIRONMENT_BLOCKED" });
   assert.throws(() => paper.startTraining({ ...options, symbol: "../LTCUSDT" }), { code: "VALIDATION_ERROR" });
   assert.throws(() => paper.trainingStatus("spot", "../LTCUSDT"), { code: "VALIDATION_ERROR" });
@@ -239,12 +241,12 @@ test("Android history commands validate inputs, return scoped summaries and pers
   assert.equal(paper.trainingStatus().state, "complete");
   assert.equal(paper.trainingRunning(), false);
   assert.equal(Object.hasOwn(paper.trainingStatus().models[0], "byTime"), false);
-  assert.deepEqual(paper.trainingStatus("spot", "LTCUSDT").models, []);
-  assert.deepEqual(paper.trainingStatus("futures", "LTCUSDT").models[0].byWeekHour, []);
+  assert.deepEqual(paper.trainingStatus("spot", "OUSDT").models, []);
+  assert.deepEqual(paper.trainingStatus("futures", "OUSDT").models[0].byWeekHour, []);
   paper.close();
   const reloaded = createPaperRuntime(root, { fetch, backend, trainingWorkerImpl: TrainingWorker });
   runtimes.push(reloaded);
-  assert.equal(reloaded.trainingStatus("futures", "LTCUSDT").models[0].historicalTrades, 50000);
+  assert.equal(reloaded.trainingStatus("futures", "OUSDT").models[0].historicalTrades, 50000);
   assert.equal(reloaded.trainingRunning(), false);
 });
 
@@ -442,7 +444,7 @@ test("the Android bridge drains genuine Paper close and drawdown events once wit
     rmSync(root, { recursive: true, force: true });
   });
   const now = Date.now(), entered = now - 60_000;
-  const ticker = { symbol: "BTCUSDT", bid: 99.99, ask: 100, mark: 100, nextFundingAt: now + 60_000 };
+  const ticker = { symbol: "OUSDT", bid: 99.99, ask: 100, mark: 100, nextFundingAt: now + 60_000 };
   const seeded = initialize();
   assert.ok(openPosition(seeded, ticker, figures(seeded, new Map()), Math.floor(entered / 900_000) * 900_000,
     entered, "long", { qtyStep: 0.001, minOrderQty: 0.001, minNotional: 5 }));
@@ -450,9 +452,15 @@ test("the Android bridge drains genuine Paper close and drawdown events once wit
   const store = new Store(root, "paper-futures");
   try { store.save(seeded, 0, { type: "open-position", market: "futures" }); }
   finally { store.close(); }
+  const memory = new StrategyMemory(root);
+  try {
+    memory.save("paper-futures", "futures", ["poloq"], false);
+    memory.observePaper("paper-futures", "futures", seeded,
+      { symbol: "OUSDT", openedAt: entered, side: "long", strategy: "poloq" });
+  } finally { memory.close(); }
   const fetch = async input => {
     const url = new URL(input);
-    const list = url.pathname.endsWith("/tickers") ? [{ symbol: "BTCUSDT", lastPrice: "50", markPrice: "50",
+    const list = url.pathname.endsWith("/tickers") ? [{ symbol: "OUSDT", lastPrice: "50", markPrice: "50",
       bid1Price: "49.99", ask1Price: "50", turnover24h: "20000000", fundingRate: "0.0001",
       nextFundingTime: String(now + 60_000) }] : [];
     return Response.json({ retCode: 0, time: Date.now(), result: { category: "linear", list } });
@@ -462,7 +470,7 @@ test("the Android bridge drains genuine Paper close and drawdown events once wit
   assert.deepEqual(paper.drainAlerts(), empty);
   const before = paper.snapshot().futures;
   assert.equal(before.positions, 1);
-  assert.equal(before.openPositions[0].symbol, "BTCUSDT");
+  assert.equal(before.openPositions[0].symbol, "OUSDT");
   assert.equal(before.openPositions[0].mark, null);
   assert.equal(before.openPositions[0].net, null);
   assert.equal(before.fees, seeded.fees);
@@ -474,16 +482,20 @@ test("the Android bridge drains genuine Paper close and drawdown events once wit
   }
   assert.equal(paper.snapshot().futures.trades, 1);
   const [closed] = paper.snapshot().futures.closedTrades;
-  assert.equal(closed.symbol, "BTCUSDT");
+  assert.equal(closed.symbol, "OUSDT");
   assert.equal(closed.side, "long");
   assert.ok(Math.abs(closed.gross - closed.fees + closed.funding + closed.adjustment - closed.net) < 1e-8);
   assert.equal(paper.snapshot().futures.halt, "drawdown");
+  assert.equal(paper.strategy("futures").learningError, false);
+  assert.equal(paper.strategy("futures").recent[0].symbol, "OUSDT");
+  assert.equal(paper.strategy("futures").recent[0].strategy, "poloq");
   assert.deepEqual(paper.drainAlerts(), { ...empty, futuresClosed: 1, drawdown: true });
   assert.deepEqual(paper.drainAlerts(), empty);
   paper.close();
   paper = createPaperRuntime(root, { fetch, backend });
   assert.equal(paper.snapshot().futures.trades, 1);
   assert.deepEqual(paper.snapshot().futures.closedTrades, [closed]);
+  assert.equal(paper.strategy("futures").recent[0].symbol, "OUSDT");
   assert.deepEqual(paper.drainAlerts(), empty);
 });
 

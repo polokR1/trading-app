@@ -3,6 +3,7 @@
 const path = require("node:path");
 const { Worker } = require("node:worker_threads");
 const { Store } = require("./store");
+const { USDT_SYMBOL } = require("./bybit");
 const { validateOptions, DAY_MS, MODEL_VERSION } = require("./poloq-history");
 
 const ENV = "poloq-history";
@@ -21,7 +22,7 @@ class PoloqTrainer {
       if (this.state.environment !== ENV || !Array.isArray(this.state.models)
           || this.state.models.length > MAX_MODELS
           || this.state.models.some(m => ![1, MODEL_VERSION].includes(m?.version) || !["spot", "futures"].includes(m.market)
-            || typeof m.symbol !== "string" || !/^[A-Z0-9]{2,30}USDT$/.test(m.symbol)
+            || typeof m.symbol !== "string" || !USDT_SYMBOL.test(m.symbol)
             || !Number.isSafeInteger(m.generatedAt) || !Array.isArray(m.byHour)
             || !Array.isArray(m.byTime) || !Array.isArray(m.byWeekHour))) {
         throw Object.assign(new Error("Uszkodzony zapis modelu Poloq strategy."), { code: "STORE_INVALID" });

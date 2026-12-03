@@ -26,6 +26,21 @@ const REASON_TEXT = Object.freeze({
   "Oczekuje na aktualną analizę Futures.": "analysis-unavailable",
   "Koszty lub płynność zmieniły się po analizie.": "cost-or-liquidity-changed",
   "Aktualna cena nie spełnia warunków modelu.": "price-outside-model",
+  "Poloq strategy: zbieranie pełnego 3-minutowego okna transakcji WebSocket.": "poloq-window-incomplete",
+  "Poloq strategy: zbyt wiele transakcji w 3-minutowym oknie. Oczekiwanie na pełne dane.": "poloq-window-overflow",
+  "Poloq strategy: brak świeżych wykonanych transakcji.": "poloq-no-fresh-trades",
+  "Poloq strategy: zbyt mało transakcji lub wartości obrotu w oknie.": "poloq-low-flow",
+  "Poloq strategy: uczę się skuteczności w tej porze tygodnia (minimum 30 historycznych pomiarów).": "poloq-insufficient-research",
+  "Poloq strategy: brak wystarczających danych.": "poloq-insufficient-research",
+  "Poloq strategy: brak dodatniego wyniku w późniejszym okresie badania.": "poloq-unprofitable-validation",
+  "Poloq strategy: brak wystarczającej agresji kupujących.": "poloq-insufficient-aggression",
+  "Poloq strategy: brak wystarczającej agresji sprzedających.": "poloq-insufficient-aggression",
+  "Poloq strategy: błąd zapisu wyników badania; wejścia zablokowane.": "poloq-storage-error",
+  "Poloq strategy: sygnał wygasł lub strumień agresywnych transakcji został przerwany.": "poloq-flow-stale",
+  "Poloq strategy: Live tylko do podglądu w tej sesji.": "poloq-observation-only",
+  "Wstępnie dodatni wynik badania przepływu dla tej pory tygodnia.": "poloq-research-ready",
+  "Wynik Poloq strategy potwierdzony na późniejszej próbie archiwalnej (badanie Paper/Demo).": "poloq-archive-ready",
+  "Historyczna przewaga nie pokrywa bieżących kosztów.": "insufficient-edge",
   "Stop loss": "stop-loss", "Take profit": "take-profit", "Limit czasu": "time-limit",
   "Limit obsunięcia": "drawdown", "Dzienny cel zysku": "daily-goal",
   "Likwidacja izolowana (symulacja)": "liquidation"
@@ -54,7 +69,8 @@ const OPERATIONS = new Set(["autoStart", "autoStop", "autoConfigure", "autoFutur
   "futuresAutoStart", "futuresAutoStop", "futuresAutoConfigure", "futuresAutoNewRiskSession", "run", "open", "close", "step", "kill", "arm",
   "saveAppSettings", "manageConnection", "demoOrderConnection", "demoPlaceOrder", "demoCancelOrder", "demoResolveUnknown",
   "refreshAccount", "refreshDemo", "demoRefreshOrders", "saveModelSettings", "exchangeConfigure", "exchangeStart", "exchangeStop",
-  "exchangeRefresh", "exchangeRiskAdvice", "exchangeClose", "exchangeConnection", "exchangeSettle"]);
+  "exchangeRefresh", "exchangeRiskAdvice", "exchangeClose", "exchangeConnection", "exchangeSettle",
+  "strategy-memory", "poloq-history"]);
 const ENUMS = {
   environment: new Set(["paper-auto", "paper-futures", "paper", "paper-market", "bybit-demo", "live", "demo-trading", "live-trading"]),
   market: new Set(["spot", "futures"]), risk: new Set(["low", "medium", "high"]), side: new Set(["long", "short"]),

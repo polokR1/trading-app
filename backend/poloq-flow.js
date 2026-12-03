@@ -4,12 +4,12 @@
 // A continuous, acknowledged subscription is mandatory; no candle-based substitutes.
 const { Store } = require("./store");
 const { utcSlot } = require("./market-calendar");
+const { USDT_SYMBOL } = require("./bybit");
 
 const ENV = "poloq-orderflow";
 const PUBLIC_URL = Object.freeze({ spot: "wss://stream.bybit.com/v5/public/spot",
   futures: "wss://stream.bybit.com/v5/public/linear" });
 const MARKETS = ["spot", "futures"];
-const USDT = /^[A-Z0-9]{2,30}USDT$/;
 const LOOKBACK = 180_000;
 const MIN_TRADES = 36;
 const MIN_NOTIONAL = 10_000;
@@ -174,7 +174,7 @@ class PoloqFlow {
   watch(market, symbols, owner = "default") {
     if (!MARKETS.includes(market) || !Array.isArray(symbols)
         || typeof owner !== "string" || !/^[a-z0-9-]{1,48}(?:\/[a-z]{3,8})?$/.test(owner)
-        || symbols.some(s => typeof s !== "string" || !USDT.test(s))) throw failure();
+        || symbols.some(s => typeof s !== "string" || !USDT_SYMBOL.test(s))) throw failure();
     if (this.closed) return;
     const ch = this.channels.get(market), now = this.now();
     // Independently running Paper/Demo/Live scanners must share a union of
@@ -205,7 +205,7 @@ class PoloqFlow {
   }
   unwatch(market, owner = "default") { this.watch(market, [], owner); }
   snapshot(market, symbol, at = this.now()) {
-    if (!MARKETS.includes(market) || typeof symbol !== "string" || !USDT.test(symbol)
+    if (!MARKETS.includes(market) || typeof symbol !== "string" || !USDT_SYMBOL.test(symbol)
         || !validTime(at)) throw failure();
     const ch = this.channels.get(market), item = ch.items.get(symbol);
     const unavailable = reason => ({ ready: false, symbol, market, reason,
@@ -258,7 +258,7 @@ class PoloqResearch {
       this.state = loaded?.snapshot ?? { environment: ENV, rows: [] };
       if (this.state.environment !== ENV || !Array.isArray(this.state.rows)
           || this.state.rows.length > MAX_SAMPLES || this.state.rows.some(row =>
-            !MARKETS.includes(row.market) || !USDT.test(row.symbol)
+            !MARKETS.includes(row.market) || typeof row.symbol !== "string" || !USDT_SYMBOL.test(row.symbol)
             || !validTime(row.time) || !["long", "short"].includes(row.side)
             || !number(row.entry) || row.entry <= 0 || !number(row.costPct)
             || row.costPct < 0 || row.costPct > 5 || !number(row.imbalance)
@@ -280,7 +280,7 @@ class PoloqResearch {
   // One non-overlapping 15min observation per symbol; price is an up-to-date quote,
   // not a retrospective candle. Delay settlement until a future quote is available.
   observe(market, symbol, snapshot, mid, costPct, at) {
-    if (!MARKETS.includes(market) || !USDT.test(symbol) || !validTime(at)
+    if (!MARKETS.includes(market) || typeof symbol !== "string" || !USDT_SYMBOL.test(symbol) || !validTime(at)
         || !number(mid) || mid <= 0 || !number(costPct) || costPct < 0 || costPct > 5) throw failure();
     const rows = [...this.state.rows];
     let changed = false;

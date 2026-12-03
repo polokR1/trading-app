@@ -1,5 +1,7 @@
 # PoloqP Trading AI na Androidzie
 
+Wersja 0.4.1 naprawia obsługę jednoliterowych par USDT w treningu i pamięci strategii. Panel strategii pokazuje też błędy zapisu lokalnych danych.
+
 Wersja 0.4.0 dodaje wybór strategii Paper oraz **Trening Poloq** z publicznych transakcji Bybit. Możesz wybrać Spot lub Futures, 1, 3, 7 albo 30 pełnych dni UTC oraz ruch po 15, 30 lub 60 minutach. Wyniki pozostają w SQLite i można przeglądać je według godzin i dni tygodnia UTC.
 
 Panel **Bybit Global Live** ma osobne od Paper limity i klucz handlowy zapisany z użyciem Android Keystore. Wybierz rynek, zapisz limity i ręcznie potwierdź zgodę na Poloq przy rozpoczęciu sesji. Automat po restarcie wymaga ponownego potwierdzenia. Wstrzymanie odcina nowe wejścia. Stop-loss i trailing-stop wymagają działającej aplikacji i połączenia z internetem. [Zasady działania Poloq](../docs/POLOQ-STRATEGY.md)
@@ -29,7 +31,7 @@ Set-Location ..
 node --test android/tests/paper-runtime.test.cjs
 ```
 
-Wynik kompilacji trafia do `android/build/outputs/apk/debug/`. Paczka testowa wersji 0.4.0 ma nazwę `PoloqP-Trading-AI-0.4.0-debug.apk` w `dist/android/0.4.0/`. APK jest podpisany kluczem debugowania. [Podział paczek według platformy](../docs/RELEASES.md)
+Wynik kompilacji trafia do `android/build/outputs/apk/debug/`. Paczka testowa wersji 0.4.1 ma nazwę `PoloqP-Trading-AI-0.4.1-debug.apk` w `dist/android/0.4.1/`. APK jest podpisany kluczem debugowania. [Podział paczek według platformy](../docs/RELEASES.md)
 
 Informacje licencyjne Javet, Node.js i V8 w `src/main/assets/notices/javet` pochodzą z archiwum Javet Android Node i18n w wersji 6.0.4.
 

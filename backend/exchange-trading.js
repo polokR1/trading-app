@@ -384,7 +384,10 @@ class ExchangeBook {
     this.lastScan = { time: scan.time, checked: scan.checked, candidate: null, reason: scan.reason,
       errorCode: scan.errorCode ?? null, reviewed: Array.isArray(scan.reviewed) ? scan.reviewed.slice(0, 48) : [] };
     if (scan.errorCode) this.emit("scan-error", { errorCode: scan.errorCode, reasonCode: "scan-unavailable" });
-    else this.emit("scan-complete", { time: scan.time, analyzed: scan.checked, eligible: scan.candidates.length, complete: true });
+    else this.emit("scan-complete", { time: scan.time, analyzed: scan.checked, eligible: scan.candidates.length, complete: true,
+      candidates: this.lastScan.reviewed.map(({ symbol, side, score, costPct, eligible, reason }) => ({
+        symbol, side, netPct: score, costPct, eligible, reason
+      })) });
     if (!choices.length) return this.transition("waiting", "no-signal");
     for (const candidate of choices) {
       this.lastScan.candidate = { symbol: candidate.symbol, side: candidate.side, score: candidate.score,

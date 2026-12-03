@@ -120,6 +120,45 @@ test("public WS subscription needs ACK, a continuous 3m warmup and recent events
   assert.equal(flow.snapshot("spot", "BTCUSDT", now).ready, false);
 });
 
+test("one- and 32-character base symbols can share the public trade feed", t => {
+  FakeSocket.sockets.length = 0;
+  let now = BASE;
+  const symbols = ["OUSDT", "A".repeat(32) + "USDT"];
+  const flow = new PoloqFlow({ now: () => now, WebSocketImpl: FakeSocket });
+  t.after(() => flow.close());
+  flow.watch("futures", symbols);
+  const ws = FakeSocket.sockets.at(-1);
+  ws.open();
+  const subscribe = ws.sent.find(msg => msg.op === "subscribe");
+  assert.deepEqual(subscribe.args, symbols.map(symbol => "publicTrade." + symbol));
+  ws.emit("message", { op: "subscribe", req_id: subscribe.req_id, success: true });
+  now += LOOKBACK + 1000;
+  for (const symbol of symbols) {
+    ws.emit("message", wireBatch(now, symbol));
+    assert.equal(flow.snapshot("futures", symbol, now).ready, true);
+  }
+  for (const symbol of ["USDT", "A".repeat(33) + "USDT", "oUSDT", "../OUSDT", ["OUSDT"]]) {
+    assert.throws(() => flow.watch("futures", [symbol]), { code: "VALIDATION_ERROR" });
+    assert.throws(() => flow.snapshot("futures", symbol, now), { code: "VALIDATION_ERROR" });
+  }
+});
+
+test("Futures research for a one-letter base persists and settles after restart", t => {
+  const { create } = fixture(t);
+  const book = create();
+  const at = BASE - BASE % (6 * 3_600_000) + (Math.floor(BASE / 86_400_000) % 6) * 3_600_000;
+  const symbol = "OUSDT";
+  const flow = { ready: true, imbalance: .7 };
+  book.observe("futures", symbol, flow, .50, .2, at);
+  assert.equal(book.summary("futures").observations, 1);
+  book.close();
+  const reloaded = create();
+  reloaded.observe("futures", symbol, { ready: false }, .51, .2, at + BAR);
+  assert.equal(reloaded.summary("futures").settled, 1);
+  assert.ok(Math.abs(reloaded.summary("futures").byUtcTime.find(row => row.samples).avgNetPct - 1.8) < 1e-9);
+  assert.throws(() => reloaded.observe("futures", [symbol], flow, .50, .2, at), { code: "VALIDATION_ERROR" });
+});
+
 test("busy public trade tapes stay ready through a full deduplicated three-minute window", t => {
   FakeSocket.sockets.length = 0;
   let now = BASE;

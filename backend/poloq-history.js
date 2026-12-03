@@ -4,6 +4,7 @@ const { Readable, Transform, PassThrough } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { createGunzip } = require("node:zlib");
 const readline = require("node:readline");
+const { USDT_SYMBOL } = require("./bybit");
 
 const DAY_MS = 86_400_000;
 const FIVE_MIN_MS = 300_000;
@@ -14,7 +15,6 @@ const MAX_ARCHIVE_COMPRESSED = 512 * 1024 * 1024;
 const MAX_ARCHIVE_EXPANDED = 3 * 1024 * 1024 * 1024;
 const MAX_ROWS_PER_DAY = 12_000_000;
 const MAX_SAMPLES = 3000;
-const SYMBOL = /^[A-Z0-9]{2,30}USDT$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const plain = x => Boolean(x) && typeof x === "object" && !Array.isArray(x);
 const finite = n => typeof n === "number" && Number.isFinite(n);
@@ -28,7 +28,7 @@ function validateOptions(input, now = Date.now()) {
       || !["market", "symbol", "days", "endDate", "horizonMinutes", "costPct"]
         .every(k => Object.hasOwn(input, k))
       || !["spot", "futures"].includes(input.market)
-      || typeof input.symbol !== "string" || !SYMBOL.test(input.symbol)
+      || typeof input.symbol !== "string" || !USDT_SYMBOL.test(input.symbol)
       || !SUPPORTED_DAYS.includes(input.days) || !SUPPORTED_HORIZONS.includes(input.horizonMinutes)
       || !finite(input.costPct) || input.costPct < .05 || input.costPct > 3
       || typeof input.endDate !== "string" || !DATE.test(input.endDate)) {
@@ -47,7 +47,8 @@ function validateOptions(input, now = Date.now()) {
 }
 
 function archiveUrl(market, symbol, date) {
-  if (!["spot", "futures"].includes(market) || !SYMBOL.test(symbol) || !DATE.test(date)) {
+  if (!["spot", "futures"].includes(market) || typeof symbol !== "string" || !USDT_SYMBOL.test(symbol)
+      || typeof date !== "string" || !DATE.test(date)) {
     throw fail("VALIDATION_ERROR", "Nieprawidłowy symbol archiwalny.");
   }
   const file = market === "spot" ? symbol + "_" + date + ".csv.gz" : symbol + date + ".csv.gz";

@@ -37,6 +37,20 @@ test("writes a readable session and the actual diagnostic event to local JSONL",
   assert.deepEqual(log.status(), { available: true, directory: path.resolve(directory), lastWriteAt: first, errorCode: null });
 });
 
+test("identifies Poloq storage failures and fixed reasons without recording arbitrary payloads", t => {
+  const { log, directory } = fixture(t);
+  log.record("operation-error", { operation: "strategy-memory", errorCode: "STORAGE_ERROR" });
+  log.record("operation-error", { operation: "poloq-history", errorCode: "STORAGE_ERROR" });
+  log.record("scan-complete", { candidates: [{ symbol: "OUSDT", eligible: false,
+    reasonCode: require("../backend/diagnostic-log").diagnosticReason(
+      "Poloq strategy: uczę się skuteczności w tej porze tygodnia (minimum 30 historycznych pomiarów).") }] });
+  assert.deepEqual(entries(directory).slice(1).map(entry => entry.details), [
+    { operation: "strategy-memory", errorCode: "STORAGE_ERROR" },
+    { operation: "poloq-history", errorCode: "STORAGE_ERROR" },
+    { candidates: [{ symbol: "OUSDT", eligible: false, reasonCode: "poloq-insufficient-research" }] }
+  ]);
+});
+
 test("retains the bounded protection status and flag for exchange heartbeats", t => {
   const { log, directory } = fixture(t);
   log.record("heartbeat", { environment: "demo-trading", market: "futures",

@@ -274,14 +274,34 @@ if (!process.versions.electron) {
     const prefix = "paper-futures-model-train-";
     await page(window, "document.getElementById('paper-futures-tab').click()");
     await until(window, `document.getElementById('${prefix}start')?.matches(':enabled')`, "training controls ready");
+    for (const mode of ["paper-spot-model", "paper-futures-model", "exchange-model"]) {
+      const accepts = await page(window, `(() => {
+        const input = document.getElementById('${mode}-train-symbol');
+        const saved = input.value;
+        input.value = 'OUSDT';
+        const short = input.checkValidity();
+        input.value = 'A'.repeat(32) + 'USDT';
+        const longest = input.checkValidity();
+        input.value = 'USDT';
+        const invalid = !input.checkValidity();
+        input.value = saved;
+        return short && longest && invalid;
+      })()`);
+      assert.equal(accepts, true, mode + " accepts Bybit USDT symbol bounds");
+    }
     for (const [field, values] of [["days", ["1", "3", "7", "30"]], ["horizon", ["15", "30", "60"]]]) {
       assert.deepEqual(await page(window, `[...document.getElementById('${prefix}${field}').options].map(option => option.value)`), values);
     }
     if (process.env.POLOQP_SMOKE_HISTORY_DATA !== "1") return null;
 
+    const archiveSymbol = process.env.POLOQP_SMOKE_HISTORY_SYMBOL || "LTCUSDT";
+    const archiveDays = Number(process.env.POLOQP_SMOKE_HISTORY_DAYS || "1");
+    const archiveEnd = process.env.POLOQP_SMOKE_HISTORY_END_DATE || null;
+
     await page(window, `{
-      document.getElementById('${prefix}symbol').value = 'LTCUSDT';
-      document.getElementById('${prefix}days').value = '1';
+      document.getElementById('${prefix}symbol').value = ${JSON.stringify(archiveSymbol)};
+      document.getElementById('${prefix}days').value = ${JSON.stringify(String(archiveDays))};
+      if (${JSON.stringify(archiveEnd)} !== null) document.getElementById('${prefix}end').value = ${JSON.stringify(archiveEnd)};
       document.getElementById('${prefix}horizon').value = '15';
       document.getElementById('${prefix}start').click();
     }`);
@@ -289,10 +309,10 @@ if (!process.versions.electron) {
       "Futures archive processed", 70000);
     const result = (await page(window, "window.poloqp.poloqTrainStatus()")).snapshot;
     assert.equal(result.state, "complete", result.message);
-    const model = result.models.find(row => row.market === "futures" && row.symbol === "LTCUSDT" && row.days === 1);
+    const model = result.models.find(row => row.market === "futures" && row.symbol === archiveSymbol && row.days === archiveDays);
     assert.ok(model?.historicalTrades > 0);
     assert.ok(model.totalSamples > 0);
-    assert.equal(model.validatedGroups, 0);
+    if (archiveDays === 1) assert.equal(model.validatedGroups, 0);
     await page(window, `document.getElementById('${prefix}refresh').click()`);
     await until(window, `document.getElementById('${prefix}results').tBodies[0].rows.length > 0`, "historical report rendered");
     await page(window, `{

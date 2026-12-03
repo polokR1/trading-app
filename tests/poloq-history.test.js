@@ -33,6 +33,45 @@ test("archive options whitelist completed UTC days, a symbol and limited trainin
   assert.equal(archiveUrl("futures", "ETHUSDT", "2026-12-01"),
     "https://public.bybit.com/trading/ETHUSDT/ETHUSDT2026-12-01.csv.gz");
 });
+
+test("archive URLs and training accept one- to 32-character base symbols without coercion", () => {
+  const date = "2026-12-01";
+  for (const symbol of ["OUSDT", "A".repeat(32) + "USDT"]) {
+    assert.equal(validateOptions({ ...base, symbol }, NOW).symbol, symbol);
+    assert.equal(archiveUrl("futures", symbol, date),
+      "https://public.bybit.com/trading/" + symbol + "/" + symbol + date + ".csv.gz");
+  }
+  for (const symbol of ["USDT", "A".repeat(33) + "USDT", "oUSDT", "../OUSDT", ["OUSDT"]]) {
+    assert.throws(() => validateOptions({ ...base, symbol }, NOW), { code: "VALIDATION_ERROR" });
+    assert.throws(() => archiveUrl("futures", symbol, date), { code: "VALIDATION_ERROR" });
+  }
+  assert.throws(() => archiveUrl("futures", "OUSDT", [date]), { code: "VALIDATION_ERROR" });
+});
+
+test("official OUSDT Futures format keeps one-letter base trades in orderflow totals", async () => {
+  const date = "2026-12-01";
+  // First executions from the public Bybit OUSDT daily archive.
+  const input = [
+    "timestamp,symbol,side,size,price,tickDirection,trdMatchID,grossValue,homeNotional,foreignNotional,RPI",
+    "1796083200.0292,OUSDT,Sell,167,0.5973,ZeroPlusTick,6cbc2609-4377-576c-842a-f092673ec6cf,9.974910000000002e+09,167,99.74910000000001,0",
+    "1796083200.0292,OUSDT,Sell,128,0.5973,ZeroPlusTick,bff57a63-f9bb-539b-923e-6a6598fb2afa,7.645440000000001e+09,128,76.4544,1",
+    "1796083200.0292,OUSDT,Sell,23,0.5970,MinusTick,46592dfe-b356-5ba1-ad19-c829222bb3cf,1.3731e+09,23,13.731,0",
+    "1796083200.0292,OUSDT,Sell,16,0.5970,ZeroMinusTick,ce6e8d35-a66b-5ee6-877b-4a2e3c24c88b,9.552e+08,16,9.552,0",
+    "1796083200.2136,OUSDT,Buy,83,0.5972,PlusTick,39d1a0ae-2a83-5b19-b717-aee3f83dd6a7,4.95676e+09,83,49.5676,0"
+  ].join("\n");
+  const result = await readArchive({ ...base, market: "futures", symbol: "OUSDT" }, date, {
+    fetchImpl: async url => {
+      assert.equal(url, "https://public.bybit.com/trading/OUSDT/OUSDT2026-12-01.csv.gz");
+      return gzipResponse(input);
+    }
+  });
+  const bucket = result.buckets.get(Date.parse(date + "T00:00:00Z"));
+  assert.equal(result.records, 5);
+  assert.equal(bucket.trades, 4);
+  assert.ok(Math.abs(bucket.buyUsdt - 49.5676) < 1e-9);
+  assert.ok(Math.abs(bucket.sellUsdt - 123.0321) < 1e-9);
+  assert.equal(bucket.lastPrice, .5972);
+});
 test("spot daily gzip reads actual taker buy/sell notional, excludes RPI, not candles", async () => {
   const date = "2026-12-01", at = Date.parse(date + "T10:00:00Z");
   const input = [
@@ -153,6 +192,27 @@ test("trained model records are versioned and persist through SQLite restarts", 
   const b = new PoloqTrainer(root, { now: () => NOW });
   books.push(b);
   assert.deepEqual(b.snapshot().models, []);
+});
+
+test("trained models for one- and 32-character bases remain readable after SQLite restart", t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "poloq-history-symbols-"));
+  const books = [];
+  t.after(() => {
+    for (const book of books) book.close();
+    rmSync(root, { force: true, recursive: true });
+  });
+  const book = new PoloqTrainer(root, { now: () => NOW });
+  books.push(book);
+  const symbols = ["OUSDT", "A".repeat(32) + "USDT"];
+  const models = symbols.map(symbol => ({
+    version: MODEL_VERSION, market: "futures", symbol,
+    generatedAt: NOW, byTime: [], byHour: [], byWeekHour: []
+  }));
+  book.store.save({ environment: "poloq-history", models }, book.revision, { type: "historical-model" });
+  book.close();
+  const reloaded = new PoloqTrainer(root, { now: () => NOW });
+  books.push(reloaded);
+  assert.deepEqual(reloaded.snapshot().models.map(model => model.symbol), symbols);
 });
 test("validated trained profile may grade aligned 3m aggressive flow while past/future model leakage is rejected", t => {
   const root = mkdtempSync(path.join(os.tmpdir(), "poloq-historical-grade-"));

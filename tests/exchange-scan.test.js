@@ -2,8 +2,12 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
+const { mkdtempSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
 const { BybitClient } = require("../backend/bybit");
 const { ExchangeScanner } = require("../backend/exchange-scan");
+const { PoloqEngine, LOOKBACK } = require("../backend/poloq-flow");
 
 const BAR = 900_000;
 const NOW = Date.parse("2026-11-24T10:07:00Z");
@@ -234,5 +238,54 @@ test("mixed Live selection displays Poloq flow without displacing other strategi
     const review = mixed.reviewed.find(row => row.eligible);
     assert.equal(review.strategy, "model", market);
     assert.equal(review.flow.buyUsdt, 30000, market);
+  }
+});
+
+test("one-letter OUSDT and normal pairs share a working Poloq scan for Live Spot and Futures", async t => {
+  for (const market of ["spot", "futures"]) {
+    const root = mkdtempSync(join(tmpdir(), "poloqp-short-symbol-scan-"));
+    let socket, state;
+    class Socket extends EventTarget {
+      constructor() {
+        super();
+        this.readyState = 0;
+        this.sent = [];
+        socket = this;
+      }
+      send(body) { this.sent.push(JSON.parse(body)); }
+      close() { this.readyState = 3; }
+      message(body) { this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(body) })); }
+    }
+    const engine = new PoloqEngine(root, { now: () => state.time, WebSocketImpl: Socket,
+      trainer: { grade: (_market, _symbol, side) => side === "long"
+        ? { ready: true, edgeNetPct: .8, samples: 40, evaluationTrades: 20, evaluationNet: .8 } : null } });
+    t.after(() => { engine.close(); rmSync(root, { recursive: true, force: true }); });
+    const example = { symbol: "OUSDT", movement: 1.003, turnover: 45_000_000 };
+    const f = fixture({ market, assets: [example, ASSETS[0]], environment: "live-trading",
+      selection: ["poloq"], poloqFlow: engine, allowLivePoloq: () => true });
+    state = f.state;
+    const cold = await f.scanner.scan();
+    assert.equal(cold.checked, 2, market);
+    assert.deepEqual(cold.candidates, []);
+    assert.equal(cold.errorCode, undefined);
+    socket.readyState = 1;
+    socket.dispatchEvent(new Event("open"));
+    const subscription = socket.sent.find(message => message.op === "subscribe");
+    assert.deepEqual(subscription.args, ["publicTrade.OUSDT", "publicTrade.AAAUSDT"]);
+    socket.message({ op: "subscribe", req_id: subscription.req_id, success: true });
+    state.time += LOOKBACK + 1000;
+    for (const symbol of [example.symbol, ASSETS[0].symbol]) {
+      socket.message({ topic: "publicTrade." + symbol, type: "snapshot", ts: state.time,
+        data: Array.from({ length: 40 }, (_, index) => ({
+          s: symbol, S: "Buy", T: state.time, p: "100", v: "15", i: symbol + "-" + index, BT: false
+        })) });
+    }
+    const ready = await f.scanner.scan();
+    assert.equal(ready.errorCode, undefined);
+    assert.deepEqual(ready.candidates.map(candidate => candidate.symbol).sort(), ["AAAUSDT", "OUSDT"]);
+    assert.ok(ready.candidates.every(candidate => candidate.strategy === "poloq" && candidate.side === "long"));
+    assert.ok(ready.reviewed.filter(row => row.eligible).every(row => row.flow.buyUsdt === 60_000));
+    assert.equal(f.requests.some(request => request.path === KLINE), false);
+    assert.equal(engine.storageFailed, false);
   }
 });

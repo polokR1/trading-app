@@ -83,7 +83,7 @@ test("Futures Paper remembers the opening strategy until funding settles after r
   const { create } = fixture(t);
   const a = create();
   a.save("paper-futures", "futures", ["poloq"], false);
-  const position = { ...base, side: "short" };
+  const position = { ...base, symbol: "OUSDT", side: "short" };
   a.observePaper("paper-futures", "futures", state({ positions: [position] }), {
     ...position, strategy: "poloq"
   });
@@ -103,11 +103,26 @@ test("Futures Paper remembers the opening strategy until funding settles after r
   assert.equal(b.observePaper("paper-futures", "futures", finalState), false);
   const { recorded, recent, summary: report } = b.snapshot("paper-futures", "futures", false);
   assert.equal(recorded, 1);
-  assert.equal(recent[0].symbol, "ETHUSDT");
+  assert.equal(recent[0].symbol, "OUSDT");
   assert.deepEqual(recent[0].selection, ["poloq"]);
   assert.equal(recent[0].strategy, "poloq");
   assert.equal(report.byStrategy[0].netUsdt, 2.5);
   assert.equal(report.byStrategy[0].fundingUsdt, 0.5);
+});
+
+test("Paper records and restores one-letter and maximum-length Bybit USDT symbols", t => {
+  const { create } = fixture(t);
+  const book = create();
+  const symbols = ["OUSDT", "A".repeat(32) + "USDT", "ETHUSDT"];
+  for (const [index, symbol] of symbols.entries()) {
+    const position = { symbol, openedAt: FROM + index * 3_600_000 };
+    assert.equal(book.observePaper("paper-auto", "spot", state({ trades: [{ ...position,
+      closedAt: position.openedAt + 900_000, pnl: 1, fees: 0.2 }] })), true);
+  }
+  book.close();
+  const report = create().snapshot("paper-auto", "spot", false);
+  assert.equal(report.recorded, 3);
+  assert.deepEqual(new Set(report.recent.map(row => row.symbol)), new Set(symbols));
 });
 
 test("pre-existing historical trades are not re-labeled as newly learned strategy evidence", t => {

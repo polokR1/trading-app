@@ -124,7 +124,7 @@
       const endDate = id(panel, "end").value;
       const horizonMinutes = Number(id(panel, "horizon").value);
       const costPct = Number(id(panel, "cost").value);
-      if (!/^[A-Z0-9]{2,30}USDT$/.test(symbol)
+      if (!/^[A-Z0-9]{1,32}USDT$/.test(symbol)
         || ![1, 3, 7, 30].includes(days) || ![15, 30, 60].includes(horizonMinutes)
         || !Number.isFinite(costPct) || costPct < .05 || costPct > 3
         || !/^\d{4}-\d\d-\d\d$/.test(endDate) || endDate > yesterday()) {

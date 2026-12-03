@@ -1,13 +1,14 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { mkdtempSync, rmSync } = require("node:fs");
+const { mkdtempSync, rmSync, readFileSync, readdirSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 const { ExchangeBook } = require("../backend/exchange-trading");
 const { ExchangeScanner } = require("../backend/exchange-scan");
 const { Store } = require("../backend/store");
+const { DiagnosticLog } = require("../backend/diagnostic-log");
 const { buildTicket, riskAdvice } = require("../backend/exchange-order-policy");
 const { initialProtection, advanceProtection, validProtection } = require("../backend/exchange-protection");
 
@@ -43,7 +44,8 @@ test("a quote exactly at a decimal target activates the trailing stop", () => {
   assert.ok(validProtection(next, "long"));
 });
 
-function setup(t, { market = "spot", environment = "live-trading", strategy, poloqFlow, patch = {} } = {}) {
+function setup(t, { market = "spot", environment = "live-trading", strategy, poloqFlow,
+  symbol = "EXAMPLEUSDT", patch = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), "poloqp-exchange-"));
   const books = [];
   let now = Date.UTC(2026, 10, 26, 10);
@@ -55,13 +57,13 @@ function setup(t, { market = "spot", environment = "live-trading", strategy, pol
   const sent = [];
   const profiles = [];
   const scanner = { scan: async () => ({ time: now, checked: 1, candidates: [
-    { symbol: "EXAMPLEUSDT", side: market === "futures" ? "short" : "long", score: 2, costPct: 0.25, bid: price, ask: price, strategy }
+    { symbol, side: market === "futures" ? "short" : "long", score: 2, costPct: 0.25, bid: price, ask: price, strategy }
   ] }) };
   const bybit = {
     tradingIdentity: async () => ({ uid }),
-    tradingInstrument: async () => ({ base: "EXAMPLE", tickSize: "0.01", qtyStep: "0.001", minQty: "0.001",
+    tradingInstrument: async () => ({ base: symbol.slice(0, -4), tickSize: "0.01", qtyStep: "0.001", minQty: "0.001",
       maxQty: "10000", minNotional: "5", maxNotional: null, minPrice: null, maxPrice: null }),
-    tradingQuote: async () => ({ symbol: "EXAMPLEUSDT", bid: price, ask: price, mark: price, time: now,
+    tradingQuote: async () => ({ symbol, bid: price, ask: price, mark: price, time: now,
       nextFundingAt: market === "futures" ? now + 7_200_000 : null }),
     tradingAccount: async () => ({ availableQuote: 1000, baseBalance, hasOpenOrders: false, marginMode: "ISOLATED_MARGIN",
       position: market === "spot" ? null : { qty: 0, side: null, positionIdx: 0, leverage: 1, autoAddMargin: false, ...hold } }),
@@ -188,6 +190,47 @@ test("manually armed Live Poloq submits only in that session and never re-arms a
     assert.equal(reopened.snapshot().pending.linkId, f.sent[0].linkId);
     await f.step(reopened);
     assert.equal(f.sent.length, 1, "restart reconciles without resending");
+  }
+});
+
+test("armed Live Poloq journals and reconciles OUSDT before applying protective exits", async t => {
+  for (const market of ["spot", "futures"]) {
+    const f = setup(t, { market, symbol: "OUSDT", strategy: "poloq", poloqFlow: { isFresh: () => true } });
+    f.book.configure(config);
+    f.book.start(true, true);
+    await f.book.tick();
+    const entry = f.sent[0];
+    assert.equal(entry.symbol, "OUSDT");
+    assert.equal(entry.side, market === "spot" ? "Buy" : "Sell");
+    const qty = Number(entry.qty);
+    const entryFee = market === "spot" ? .001 : .05;
+    f.fill({ qty, fee: entryFee, feeCurrency: market === "spot" ? "O" : "USDT" });
+    f.setFunds(market === "spot" ? { spot: qty - entryFee } : { futures: { qty, side: "short" } });
+    const entered = await f.step();
+    assert.equal(entered.position.symbol, "OUSDT");
+    assert.equal(entered.pending, null);
+    assert.equal(entered.orders[0].symbol, "OUSDT");
+    f.book.stop();
+    assert.equal(f.book.snapshot().poloqArmed, false);
+    f.setPrice(market === "spot" ? 24 : 26);
+    await f.step();
+    const closing = f.sent[1];
+    assert.equal(closing.symbol, "OUSDT");
+    assert.equal(closing.side, market === "spot" ? "Sell" : "Buy");
+    assert.equal(closing.reduceOnly, market === "futures");
+    f.fill({ qty: Number(closing.qty), fee: .05 });
+    f.setFunds({});
+    const closed = await f.step();
+    assert.equal(closed.position, null);
+    assert.equal(closed.pending, null);
+    assert.equal(closed.orders[0].symbol, "OUSDT");
+    assert.ok(closed.orders[0].netPnl < 0);
+    assert.equal(f.sent.length, 2);
+    f.book.close();
+    const reopened = f.create();
+    assert.equal(reopened.snapshot().poloqArmed, false);
+    assert.equal(reopened.snapshot().orders[0].symbol, "OUSDT");
+    assert.equal(reopened.snapshot().position, null);
   }
 });
 
@@ -549,6 +592,35 @@ test("failed quote reads are excluded from exchange scan completion logs", async
   assert.equal(complete.length, 1);
   assert.equal(complete[0].eligible, 0);
   assert.equal(complete[0].complete, true);
+});
+
+test("Live scan logs record fixed Poloq rejection reasons without leaking arbitrary response fields", async t => {
+  const f = setup(t, { market: "futures", strategy: "poloq" });
+  const directory = mkdtempSync(join(tmpdir(), "poloqp-short-symbol-diagnostic-"));
+  const log = new DiagnosticLog(directory, { now: f.now });
+  t.after(() => { log.close(); rmSync(directory, { recursive: true, force: true }); });
+  f.book.log = (type, details) => log.record(type, details);
+  f.book.scanner.scan = async () => ({ time: f.now(), checked: 2, candidates: [], reason: "unknown content",
+    reviewed: [
+      { symbol: "OUSDT", side: "short", eligible: false, costPct: .3, strategy: "poloq",
+        reason: "Poloq strategy: zbieranie pełnego 3-minutowego okna transakcji WebSocket.",
+        secret: "mock-private-diagnostic-secret" },
+      { symbol: "AAAUSDT", side: "long", eligible: false, costPct: .3, strategy: "poloq",
+        reason: "Poloq strategy: uczę się skuteczności w tej porze tygodnia (minimum 30 historycznych pomiarów)." }
+    ] });
+  f.book.configure(config);
+  f.book.start(true, true);
+  await f.book.tick();
+  const text = readFileSync(join(directory, readdirSync(directory).find(name => name.endsWith(".jsonl"))), "utf8");
+  assert.doesNotMatch(text, /mock-private-diagnostic-secret|unknown content/);
+  const event = text.trim().split("\n").map(line => JSON.parse(line)).find(line => line.type === "scan-complete");
+  assert.equal(event.details.analyzed, 2);
+  assert.equal(event.details.eligible, 0);
+  assert.deepEqual(event.details.candidates?.map(({ symbol, side, eligible, reasonCode }) => ({ symbol, side, eligible, reasonCode })), [
+    { symbol: "OUSDT", side: "short", eligible: false, reasonCode: "poloq-window-incomplete" },
+    { symbol: "AAAUSDT", side: "long", eligible: false, reasonCode: "poloq-insufficient-research" }
+  ]);
+  assert.deepEqual(f.sent, []);
 });
 
 

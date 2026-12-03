@@ -3,6 +3,7 @@
 const { Store } = require("./store");
 const { utcSlot } = require("./market-calendar");
 const { STRATEGIES, DEFAULT_SELECTION, validSelection, SIGNALS } = require("./strategy-policy");
+const { USDT_SYMBOL } = require("./bybit");
 
 const ENVIRONMENT = "strategy-memory";
 const KEYS = Object.freeze([
@@ -83,7 +84,7 @@ function checkState(state) {
           && !(Array.isArray(row.selection) && row.selection.length === 1 && row.selection[0] === "unattributed"))
         || row.strategy != null && !SIGNALS.includes(row.strategy)
         || !finite(row.netUsdt) || !finite(row.feesUsdt) || !finite(row.fundingUsdt)
-        || typeof row.symbol !== "string" || !/^[A-Z0-9]{2,30}USDT$/.test(row.symbol))) throw invalid();
+        || typeof row.symbol !== "string" || !USDT_SYMBOL.test(row.symbol))) throw invalid();
 }
 
 class StrategyMemory {

@@ -8,6 +8,31 @@ const path = require("node:path");
 const os = require("node:os");
 const { TradingService } = require("../backend/service");
 
+test("settling an existing OUSDT Futures trade keeps Paper strategy learning available", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "poloqp-short-symbol-settlement-"));
+  const now = Date.parse("2026-12-03T01:00:00Z");
+  const service = new TradingService(root, { now: () => now, monotonicNow: () => 0 });
+  t.after(() => { service.close(); fs.rmSync(root, { force: true, recursive: true }); });
+  service.autoPaper.tick = () => {};
+  service.futuresPaper.tick = () => {};
+  const openedAt = now - 2 * 3_600_000;
+  const oldPosition = { symbol: "OUSDT", side: "short", openedAt };
+  const closedAt = now - 900_000;
+  service.strategyMemory.excludeExisting("paper-futures", "futures", { positions: [oldPosition], trades: [] });
+  service.futuresPaper.state = { ...service.futuresPaper.state, positions: [], trades: [{
+    ...oldPosition, closedAt, fundingCheckedAt: closedAt, pnl: -38.09, fees: 1.71, funding: 0 }] };
+  service.tick();
+  assert.equal(service.strategyLearningFailed, false);
+  const result = service.dispatch({ type: "strategySnapshot", environment: "paper-futures", market: "futures" });
+  assert.equal(result.recorded, 1);
+  assert.equal(result.recent[0].symbol, "OUSDT");
+  assert.deepEqual(result.recent[0].selection, ["unattributed"]);
+  service.autoPaper.state = { ...service.autoPaper.state, positions: [], trades: [{
+    symbol: "XUSDT", openedAt, closedAt, pnl: 2, fees: 0.2 }] };
+  service.tick();
+  assert.equal(service.dispatch({ type: "strategySnapshot", environment: "paper-auto", market: "spot" }).recorded, 1);
+});
+
 test("saved strategy is the actual signal source of Paper and exchange scanners, separately per market", t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "poloqp-selection-routing-"));
   const instances = [];

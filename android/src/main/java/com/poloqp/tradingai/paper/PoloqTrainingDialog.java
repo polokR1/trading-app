@@ -93,7 +93,7 @@ final class PoloqTrainingDialog {
             String pair = symbol.getText().toString().trim().toUpperCase(Locale.ROOT);
             LocalDate date = LocalDate.parse(end.getText().toString().trim());
             double fee = Double.parseDouble(cost.getText().toString().replace(',', '.'));
-            if (!pair.matches("[A-Z0-9]{2,30}USDT") || !date.isBefore(LocalDate.now(ZoneOffset.UTC))
+            if (!pair.matches("[A-Z0-9]{1,32}USDT") || !date.isBefore(LocalDate.now(ZoneOffset.UTC))
                     || !Double.isFinite(fee) || fee < 0.05 || fee > 3) throw new IllegalArgumentException();
             var options = new JSONObject().put("market", market.getSelectedItemPosition() == 0 ? "spot" : "futures")
                 .put("symbol", pair).put("days", Integer.parseInt(days.getSelectedItem().toString()))
@@ -129,7 +129,7 @@ final class PoloqTrainingDialog {
 
     private String pair() {
         String value = symbol.getText().toString().trim().toUpperCase(Locale.ROOT);
-        return value.matches("[A-Z0-9]{2,30}USDT") ? value : "";
+        return value.matches("[A-Z0-9]{1,32}USDT") ? value : "";
     }
 
     private void render(JSONObject report, String pair) {
@@ -204,8 +204,25 @@ final class PoloqTrainingDialog {
                 labels[i] = choice.optString("label");
                 checked[i] = active.contains(ids[i]);
             }
-            var dialog = new AlertDialog.Builder(activity).setTitle("Strategie Paper · " + title)
-                .setMultiChoiceItems(labels, checked, (ignored, index, enabled) -> checked[index] = enabled)
+            String warning = "";
+            if (report.optBoolean("learningError")) {
+                warning = "Nie można zapisywać historii strategii. Sprawdź lokalną pamięć aplikacji i uruchom ją ponownie.";
+            }
+            if (report.optBoolean("poloqStorageError")) {
+                warning += (warning.isEmpty() ? "" : "\n") + "Poloq strategy: błąd lokalnej bazy obserwacji. Wejścia tej strategii są wstrzymane.";
+            }
+            String heading = "Strategie Paper · " + title;
+            var builder = new AlertDialog.Builder(activity);
+            if (warning.isEmpty()) builder.setTitle(heading);
+            else {
+                var header = column(activity);
+                var headingView = label(header, heading);
+                headingView.setTextSize(20);
+                var warningView = label(header, warning);
+                warningView.setTextColor(activity.getColor(android.R.color.holo_orange_light));
+                builder.setCustomTitle(header);
+            }
+            var dialog = builder.setMultiChoiceItems(labels, checked, (ignored, index, enabled) -> checked[index] = enabled)
                 .setNegativeButton("Wróć", null).setPositiveButton("Zapisz", null).show();
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(clicked -> {
                 var selection = new JSONArray();

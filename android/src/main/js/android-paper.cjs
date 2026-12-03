@@ -30,7 +30,7 @@ const TRADE_STREAMS = new Set([
   "wss://stream.bybit.com/v5/public/spot",
   "wss://stream.bybit.com/v5/public/linear"
 ]);
-const TRAINING_SYMBOL = /^[A-Z0-9]{2,30}USDT$/;
+const TRAINING_SYMBOL = /^[A-Z0-9]{1,32}USDT$/;
 const PAPER_MARKETS = Object.freeze({
   spot: { environment: "paper-auto", prefix: "auto" },
   futures: { environment: "paper-futures", prefix: "futuresAuto" }
