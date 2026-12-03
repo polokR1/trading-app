@@ -1,5 +1,11 @@
 # Poloq strategy — agresja kupna/sprzedaży i cykle tygodnia (wersja badawcza)
 
+## Poloq Scalping na Bybit Demo (Windows 0.12.1, Android 0.5.1)
+
+W Centrum Poloq → Scalping wybierz Bybit Demo albo otwórz panel Demo na Androidzie. Klucz handlowy trzeba utworzyć z poziomu konta Demo Trading Bybit Global. Zapisz limity dla wybranego rynku, wybierz 1, 3 lub 5 minut i potwierdź start. Aplikacja używa publicznych transakcji (15/60 s), próbkowanego arkusza top 5, filtrów płynności i wiadomości, a przed wysłaniem zlecenia sprawdza sygnał ponownie. Cel ruchu 0,55% brutto oraz konserwatywny szacunek kosztów są progami eksperymentalnymi, nie prognozą zysku.
+
+Zlecenia obsługuje istniejący rachunek automatu Demo dla danego rynku. Na tym samym rynku jedna strategia może otwierać pozycje w tym samym czasie, a próba wejścia na parę jest ograniczona do jednej na 15 minut. Spot korzysta z pozycji long, Futures z long/short w trybie One-Way, izolowanym z dźwignią 1×. Zapisana pozycja lub zlecenie zachowuje horyzont scalpingu. Wstrzymanie zatrzymuje nowe wejścia i pozostawia lokalną obsługę ochrony podczas działania silnika. Dane chronologicznych raportów archiwalnych nadal służą do badań. Zlecenia Demo trafiają do `api-demo.bybit.com`; klucz Live jest przechowywany oddzielnie. Po ponownym uruchomieniu automat wymaga ręcznej aktywacji.
+
 ## Centrum Poloq (Windows 0.12.0 i Android 0.5.0)
 
 - **Monitoring** zapisuje do pięciu par stałych osobno dla Spot i Futures oraz obserwuje do trzech par z rotacji płynnościowej. Parom z pozycjami przysługuje priorytet subskrypcji. „Włącz sam monitoring” uruchamia publiczne odczyty wybranego rynku bez zleceń i bez symulowanych wejść. Monitoring samodzielny i Scalping dzielą jedną sesję. Po zmianie subskrypcji bufor wymaga ponownego zebrania danych.

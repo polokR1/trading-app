@@ -472,6 +472,18 @@ class TradingService {
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
       return this.futuresPaper.configureLeverage(command.leverage);
     }
+    if (command?.type === "scalpDemoStart") {
+      const { market, horizonMinutes, confirmed } = command;
+      if (Reflect.ownKeys(command).length !== 4 || !["spot", "futures"].includes(market)
+          || ![1, 3, 5].includes(horizonMinutes) || confirmed !== true) {
+        throw error("VALIDATION_ERROR", "Wybierz rynek oraz horyzont i potwierdź Scalping Bybit Demo.");
+      }
+      if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
+      if (market === "spot" && this.demoOrders.operation.busy) {
+        throw error("QUOTE_WAIT", "Zaczekaj na zakończenie obsługi ręcznych zleceń Demo.");
+      }
+      return this.exchangeTrading.dispatch({ type: "scalpDemoStart", environment: "demo-trading", market, horizonMinutes, confirmed });
+    }
     if (EXCHANGE_COMMANDS.includes(command?.type)) {
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
       if (command.type === "exchangeStart" && command.environment === "live-trading"

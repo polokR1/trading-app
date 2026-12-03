@@ -7,7 +7,7 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 const { EventEmitter } = require("node:events");
 const { createHmac } = require("node:crypto");
-const { createPaperRuntime, publicMarketFetch, liveMarketFetch } = require("../src/main/js/android-paper.cjs");
+const { createPaperRuntime, publicMarketFetch, liveMarketFetch, demoMarketFetch } = require("../src/main/js/android-paper.cjs");
 const { Store } = require("../../backend/store");
 const { StrategyMemory } = require("../../backend/strategy-memory");
 const { MODEL_VERSION } = require("../../backend/poloq-history");
@@ -109,6 +109,44 @@ test("the Android Live transport restricts signed requests to the global venue a
   ]) await assert.rejects(() => fetch(url, options), { code: "ENVIRONMENT_BLOCKED" });
   assert.ok(requests.every(({ options }) => options.redirect === "error" && options.credentials === "omit"));
   assert.equal(requests.length, 2);
+});
+
+test("Android Demo scalp has separately scoped credentials, explicit start, and Demo-only private transport", async t => {
+  const requests = [];
+  const transport = demoMarketFetch(async (url, options) => { requests.push({ url, options }); return new Response("{}"); });
+  const signed = { "X-BAPI-API-KEY": "demo-test", "X-BAPI-TIMESTAMP": "1796111400000",
+    "X-BAPI-RECV-WINDOW": "5000", "X-BAPI-SIGN": "1".repeat(64), "Content-Type": "application/json" };
+  const post = { method: "POST", headers: signed, body: "{}" };
+  await transport("https://api-demo.bybit.com/v5/order/create", post);
+  for (const url of ["https://api.bybit.com/v5/order/create", "https://api-demo.bybit.com/v5/asset/withdraw/create",
+    "https://api-demo.bybit.com/v5/position/set-leverage", "https://api-testnet.bybit.com/v5/order/create"]) {
+    await assert.rejects(() => transport(url, post), { code: "ENVIRONMENT_BLOCKED" });
+  }
+  assert.equal(requests.length, 1);
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-demo-scalp-"));
+  let calls = 0, runtime = createPaperRuntime(root, { backend, fetch: async () => { calls++; throw new Error("unexpected request"); } });
+  t.after(() => { runtime.close(); rmSync(root, { recursive: true, force: true }); });
+  const config = { orderLimit: 25, exposureLimit: 30, dailyLossLimit: 1, slippageBps: 2,
+    stopLossPct: 0.35, trailActivationPct: 0.55, trailDistancePct: 0.2 };
+  runtime.demoScalpConfigure("spot", config);
+  runtime.setLiveCredentials("mock-live-key", "mock-live-secret");
+  assert.throws(() => runtime.demoScalpStart("spot", 1, true), { code: "VALIDATION_ERROR" });
+  runtime.setDemoCredentials("mock-demo-key", "mock-demo-secret");
+  assert.throws(() => runtime.demoScalpStart("spot", 1, false), { code: "VALIDATION_ERROR" });
+  assert.throws(() => runtime.demoScalpStart("spot", 2, true), { code: "VALIDATION_ERROR" });
+  const started = runtime.demoScalpStart("spot", 1, true);
+  assert.equal(started.scalpDemo, true);
+  assert.equal(runtime.demoScalpActive(), true);
+  assert.equal(runtime.liveActive(), false);
+  assert.throws(() => runtime.clearDemoCredentials(), { code: "VALIDATION_ERROR" });
+  runtime.demoScalpStop("spot");
+  assert.equal(runtime.demoScalpActive(), false);
+  runtime.close();
+  runtime = createPaperRuntime(root, { backend, fetch: async () => { calls++; throw new Error("unexpected request"); } });
+  assert.equal(runtime.demoScalpSnapshot("spot").running, false);
+  assert.equal(runtime.demoScalpSnapshot("spot").credentialsConfigured, false);
+  assert.equal(runtime.liveSnapshot("spot").running, false);
+  assert.equal(calls, 0);
 });
 
 test("Android Live requires a manual confirmation and volatile credentials for each market after restart", t => {

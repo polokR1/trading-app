@@ -13,6 +13,8 @@ const { advanceProtection, stopTriggered, protectionView } = require("./exchange
 const { exchangePerformance } = require("./exchange-performance");
 const { DEFAULT_HOLD_MINUTES, holdMinutes, holdDeadline } = require("./hold-duration");
 const { diagnosticReadFailure } = require("./diagnostic-log");
+const { ScalpDemoScanner, DEMO_SCALP_SCAN_MS } = require("./scalp-demo");
+const { SCALP_TARGET_PCT, validScalpMinutes } = require("./scalp-signal");
 
 const POLL_MS = 5_000;
 const SCAN_MS = 60_000;
@@ -29,6 +31,7 @@ const STATUS_TEXT = Object.freeze({
   connected: "Bybit potwierdził uprawnienia klucza do wybranego rynku.",
   "entry-read-ready": "Sprawdzono uprawnienia, stan rachunku i notowanie BTCUSDT.",
   scanning: "Analiza świec, notowań i komunikatów Bybit.",
+  "scalp-scanning": "Scalping Bybit Demo analizuje wykonania transakcji 15/60 s i publiczny arkusz.",
   "no-signal": "Brak sygnału, który przeszedł ocenę modelu.",
   "entry-used": "Automat podjął już próbę wejścia na tej parze w bieżącej świecy.",
   "account-busy": "Na tej parze są środki, pozycja lub zlecenia spoza automatu.",
@@ -39,6 +42,7 @@ const STATUS_TEXT = Object.freeze({
   "no-edge": "Bieżąca cena, koszty i wybrany poślizg przekraczają przewagę sygnału.",
   "poloq-observation-only": "Poloq strategy: Live tylko do podglądu w tej sesji.",
   "poloq-flow-stale": "Poloq strategy: sygnał wygasł lub strumień agresywnych transakcji został przerwany.",
+  "scalp-flow-stale": "Scalping Demo: sygnał, arkusz lub cena zmieniły się przed zleceniem.",
   "order-minimum": "Wartość zlecenia po uwzględnieniu środków i limitów nie spełnia wymagań Bybit.",
   "spot-dust": "Pozostałość Spot jest poniżej minimum zlecenia. Ilość pozostaje na koncie, a jej koszt zapisano w historii.",
   "quote-stale": "Oczekiwanie na aktualne notowanie Bybit.",
@@ -70,11 +74,15 @@ const reasonText = (reason, fallback) => STATUS_TEXT[reason] ?? fallback;
 function orderView(order) {
   if (!order) return null;
   const { symbol, side, qty, price, linkId, orderId, status, kind, reason, time,
-    filledQty, averagePrice, feeUsdt, netPnl, funding, dustQty, settledAt, exchangeCode } = order;
+    filledQty, averagePrice, feeUsdt, netPnl, funding, dustQty, settledAt, exchangeCode, scalpMinutes } = order;
   return { symbol, side, qty, price, linkId, orderId, status, kind, reason, time, filledQty: filledQty ?? 0,
     averagePrice: averagePrice ?? null, feeUsdt: feeUsdt ?? null, netPnl: netPnl ?? null, funding: funding ?? null,
-    dustQty: dustQty ?? 0, settledAt: settledAt ?? null, exchangeCode: exchangeCode ?? null };
+    dustQty: dustQty ?? 0, settledAt: settledAt ?? null, exchangeCode: exchangeCode ?? null,
+    ...(scalpMinutes === undefined ? {} : { scalpMinutes }) };
 }
+
+const exitAt = position => validScalpMinutes(position.scalpMinutes)
+  ? position.openedAt + position.scalpMinutes * 60_000 : holdDeadline(position);
 
 function marketModeOK(account) {
   return account.marginMode === "ISOLATED_MARGIN" && account.position?.positionIdx === 0
@@ -118,8 +126,10 @@ class ExchangeBook {
     Object.assign(this, { environment, market, bybit, now, monotonicNow, poloqFlow, readCredentials, log });
     this.strategySelection = () => strategySelection?.(environment, market);
     this.poloqArmed = false;
+    this.scalpMinutes = null;
     this.scanner = scanner ?? new ExchangeScanner({ environment, market, bybit, now, scanSettings: () => scanSettings?.(environment, market),
       strategySelection: this.strategySelection, poloqFlow, allowLivePoloq: () => this.allowsLivePoloq() });
+    this.scalpScanner = environment === "demo-trading" ? new ScalpDemoScanner({ market, bybit, now, poloqFlow }) : null;
     this.running = this.protecting = this.closed = this.closeRequested = this.readRequested = this.submitting = false;
     this.auth = this.account = this.job = this.controller = this.lastScan = this.lastReadFailure = this.mark = this.runUid = this.fatal = null;
     this.nextAt = this.nextScanAt = 0;
@@ -181,13 +191,15 @@ class ExchangeBook {
     const openPnl = position && liveQuote(mark, position.symbol, this.now()) && mark.time >= position.openedAt
       ? unrealized(position, mark, this.market) : null;
     const performance = exchangePerformance(this.state, this.market, openPnl);
+    const scalpMinutes = this.scalpMinutes ?? position?.scalpMinutes ?? pending?.scalpMinutes ?? null;
     const viewPosition = position ? { symbol: position.symbol, side: position.side, qty: position.qty,
       ...protectionView(position),
-      maxHoldMinutes: holdMinutes(position), holdDeadline: holdDeadline(position),
+      maxHoldMinutes: position.scalpMinutes ?? holdMinutes(position), holdDeadline: exitAt(position),
       entryPrice: position.entryPrice, openedAt: position.openedAt, unrealizedPnl: openPnl } : null;
     return structuredClone({ environment: this.environment, market: this.market,
       config: config ? { maxHoldMinutes: DEFAULT_HOLD_MINUTES, ...config } : null,
       running: this.running, protecting: this.protecting, closing: this.closeRequested, status: this.status, reasonCode: this.reasonCode, message: STATUS_TEXT[this.reasonCode],
+      scalpDemo: scalpMinutes !== null, scalpMinutes,
       poloqSelected: this.poloqSelected(), poloqArmed: this.poloqArmed,
       account: this.account, performance, position: viewPosition, pending: orderView(pending), orders: orders.slice(0, 100).map(orderView),
       netToday: net, day: new Date(dayAt(this.now())).toISOString().slice(0, 10), dayLocked: locked,
@@ -203,16 +215,25 @@ class ExchangeBook {
     return this.snapshot();
   }
 
-  start(confirmed, poloqConfirmed = false) {
+  start(confirmed, poloqConfirmed = false, scalpMinutes = null) {
     if (this.fatal) throw this.fatal;
     if (confirmed !== true || !this.state.config) throw commandError("Zapisz limity i potwierdź uruchomienie automatu.");
     if (this.closeRequested) throw commandError("Zaczekaj na zakończenie zamykania pozycji.");
+    if (scalpMinutes !== null && (this.environment !== "demo-trading" || !validScalpMinutes(scalpMinutes))) {
+      throw commandError("Scalping wymaga konta Bybit Demo i horyzontu 1, 3 lub 5 minut.");
+    }
+    const trackedHorizon = this.state.position?.scalpMinutes ?? this.state.pending?.scalpMinutes ?? null;
+    if (this.running && this.scalpMinutes !== scalpMinutes || this.protecting && trackedHorizon !== scalpMinutes
+      || (this.state.position || this.state.pending) && trackedHorizon !== scalpMinutes) {
+      throw commandError("Najpierw wstrzymaj bieżący automat i rozlicz jego pozycję lub zlecenie.");
+    }
     if (poloqConfirmed === true && (this.environment !== "live-trading" || !this.poloqSelected())) {
       throw commandError("Wybierz Poloq strategy w ustawieniach tego rynku Live przed jej potwierdzeniem.");
     }
     if (!this.running) {
       this.protecting = false;
       this.running = true;
+      this.scalpMinutes = scalpMinutes;
       this.poloqArmed = poloqConfirmed === true;
       this.auth = this.account = this.runUid = null;
       this.nextAt = this.nextScanAt = 0;
@@ -234,7 +255,9 @@ class ExchangeBook {
     const wasActive = this.running || this.closeRequested || (this.protecting && !protecting);
     this.running = this.closeRequested = this.readRequested = false;
     this.poloqArmed = false;
+    this.scalpMinutes = null;
     this.scanner.poloqFlow?.unwatch?.(this.market);
+    this.scalpScanner?.stop();
     this.protecting = protecting;
     this.auth = this.runUid = null;
     if (!protecting) this.mark = null;
@@ -374,9 +397,10 @@ class ExchangeBook {
   }
 
   async scanEntries(client, auth, signal) {
-    this.nextScanAt = this.monotonicNow() + SCAN_MS;
-    this.transition("running", "scanning");
-    const scan = await this.scanner.scan({ signal });
+    const scalp = this.environment === "demo-trading" && validScalpMinutes(this.scalpMinutes);
+    this.nextScanAt = this.monotonicNow() + (scalp ? DEMO_SCALP_SCAN_MS : SCAN_MS);
+    this.transition("running", scalp ? "scalp-scanning" : "scanning");
+    const scan = await (scalp ? this.scalpScanner : this.scanner).scan({ signal, config: this.state.config });
     signal.throwIfAborted();
     if (!this.running) return;
     if (scan.errorCode === "BYBIT_RATE_LIMITED") throw issue(scan.errorCode);
@@ -413,6 +437,8 @@ class ExchangeBook {
   }
 
   async checkEntry(client, auth, signal, candidate, time) {
+    const scalp = candidate.strategy === "scalp-demo";
+    if (scalp && (this.environment !== "demo-trading" || !validScalpMinutes(this.scalpMinutes))) return "scalp-flow-stale";
     if (this.environment === "live-trading" && candidate.strategy === "poloq" && !this.allowsLivePoloq()) {
       return "poloq-observation-only";
     }
@@ -444,7 +470,8 @@ class ExchangeBook {
     const current = long ? quote.ask : quote.bid;
     const { config } = this.state;
     const drift = Math.abs(current / reference - 1);
-    const edge = Math.min(candidate.score, config.trailActivationPct - candidate.costPct) - 100 * drift - config.slippageBps / 50;
+    const edge = Math.min(candidate.score, (scalp ? SCALP_TARGET_PCT : config.trailActivationPct) - candidate.costPct)
+      - 100 * drift - config.slippageBps / 50;
     if (!positive(reference) || !positive(edge) || drift > MAX_DRIFT) return "no-edge";
     if (!positive(account.availableQuote)) return "order-minimum";
     const cap = entryCapacity(this.market, config, account.availableQuote, this.daily().net, side);
@@ -456,7 +483,7 @@ class ExchangeBook {
     this.lastScan.reason = null;
     const blocked = await this.submit(client, auth, signal, { kind: "open", direction: side, symbol, base: rules.base, ticket,
       balanceBefore: this.market === "spot" ? marketBalance(account) : 0, fundingDue: this.market === "futures" ? quote.nextFundingAt : null,
-      reason: "signal", attempts, strategy: candidate.strategy });
+      reason: "signal", attempts, strategy: candidate.strategy, quote });
     return blocked ?? null;
   }
 
@@ -497,7 +524,9 @@ class ExchangeBook {
       else if (exposure > config.exposureLimit) reason = "exposure";
       else if (stopTriggered(protection, side, quote)) reason = protection.trailActive ? "trailing-stop" : "stop-loss";
       else if (fundingDue !== null && this.now() >= fundingDue - FUNDING_BUFFER) reason = "funding";
-      else if (!protection.trailActive && this.now() >= holdDeadline(position)) reason = "time-limit";
+      else if (position.scalpMinutes && (side === "long" ? quote.bid / position.entryPrice - 1
+        : 1 - quote.ask / position.entryPrice) * 100 >= SCALP_TARGET_PCT) reason = "scalp-target";
+      else if ((position.scalpMinutes || !protection.trailActive) && this.now() >= exitAt(position)) reason = "time-limit";
       if (reason) {
         position = { ...position, exitReason: reason };
         this.commit({ ...this.state, position }, "exchange-protective-exit");
@@ -532,10 +561,24 @@ class ExchangeBook {
       if (this.environment === "live-trading" && !this.allowsLivePoloq()) return "poloq-observation-only";
       if (this.poloqFlow?.isFresh?.(this.market, symbol, direction, this.now()) !== true) return "poloq-flow-stale";
     }
+    const scalpMinutes = kind === "open" && intent.strategy === "scalp-demo" ? this.scalpMinutes
+      : kind === "close" ? this.state.position?.scalpMinutes ?? null : null;
+    if (kind === "open" && intent.strategy === "scalp-demo") {
+      if (this.environment !== "demo-trading" || !validScalpMinutes(scalpMinutes) || !this.running) return "scalp-flow-stale";
+      const current = await this.scalpScanner.assess(client, symbol, Number(ticket.qty) * Number(ticket.price), signal);
+      signal.throwIfAborted();
+      const quote = intent.quote, entry = direction === "long" ? current.book?.ask : current.book?.bid;
+      const reference = direction === "long" ? quote.ask : quote.bid;
+      const cost = (current.book?.spreadPct ?? Infinity) + COST_BUFFER[this.market] * 200 + this.state.config.slippageBps / 50;
+      if (!this.running || this.scalpMinutes !== scalpMinutes || !liveQuote(quote, symbol, this.now())
+          || current.reason || current.side !== direction || !(cost + 100 * Math.abs(entry / reference - 1) < SCALP_TARGET_PCT)
+          || (direction === "long" ? entry > Number(ticket.price) : entry < Number(ticket.price))) return "scalp-flow-stale";
+    }
     const linkId = "px" + randomBytes(16).toString("hex");
     const pending = { uid: auth.uid, kind, direction, side: expectedSide(kind, direction), symbol, base,
       ...ticket, linkId, orderId: null, status: "sending", reason, balanceBefore, fundingDue, time: this.now(),
-      config: kind === "open" ? this.state.config : null };
+      config: kind === "open" ? this.state.config : null,
+      ...(scalpMinutes === null ? {} : { scalpMinutes }) };
     this.commit({ ...this.state, pending, attempts: attempts ?? this.state.attempts }, "exchange-send-intent");
     this.transition("waiting", "order-pending");
     this.submitting = true;
@@ -616,7 +659,7 @@ class ExchangeBook {
 
 const COMMAND_FIELDS = Object.freeze({
   exchangeSnapshot: ["market"], exchangeConfigure: ["market", "config"], exchangeRiskAdvice: ["market", "config"],
-  exchangeStart: ["market", "confirmed"],
+  exchangeStart: ["market", "confirmed"], scalpDemoStart: ["market", "horizonMinutes", "confirmed"],
   exchangeStop: ["market"], exchangeRefresh: ["market"], exchangeClose: ["market", "confirmed"], exchangeConnection: ["action"]
 });
 const EXCHANGE_COMMANDS = Object.keys(COMMAND_FIELDS);
@@ -651,7 +694,7 @@ class ExchangeTrading {
     if (type === "exchangeConnection") return this.connection(environment, action);
     const book = this.books.get(environment + market);
     if (!EXCHANGE_MARKETS.includes(market) || !book) throw commandError("Wybierz rynek Spot lub Futures.");
-    if ((type === "exchangeStart" || type === "exchangeClose") && this.connectionChanges.has(environment)) {
+    if (["exchangeStart", "scalpDemoStart", "exchangeClose"].includes(type) && this.connectionChanges.has(environment)) {
       throw commandError("Zakończ zmianę klucza Bybit przed uruchomieniem automatu.");
     }
     switch (type) {
@@ -664,6 +707,10 @@ class ExchangeTrading {
       }
       case "exchangeConfigure": return book.configure(command.config);
       case "exchangeStart": return book.start(command.confirmed, hasPoloqConfirmation && command.poloqConfirmed);
+      case "scalpDemoStart": {
+        if (environment !== "demo-trading" || !validScalpMinutes(command.horizonMinutes)) throw commandError("Wybierz horyzont scalpingu Bybit Demo.");
+        return book.start(command.confirmed, false, command.horizonMinutes);
+      }
       case "exchangeStop": return book.stop();
       case "exchangeRefresh": return book.refresh();
       case "exchangeClose": return book.requestClose(command.confirmed);

@@ -131,7 +131,7 @@ public final class MainActivity extends Activity {
         futuresHistory = findViewById(R.id.futures_history_summary);
         findViewById(R.id.pause_everything).setOnClickListener(v -> new AlertDialog.Builder(this)
             .setTitle(R.string.navigation_pause_all)
-            .setMessage("Wstrzymaj Paper, nowe wejścia Live, symulację scalpingu i trening. Otwarte pozycje Live nie są zamykane tym przyciskiem; lokalna ochrona może nadal pracować.")
+            .setMessage("Wstrzymaj Paper, nowe wejścia Demo i Live, symulację scalpingu oraz trening. Nadal możesz monitorować ochronę otwartych pozycji giełdowych.")
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton("Wstrzymaj", (dialog, button) ->
                 startService(new Intent(this, PaperService.class).setAction(PaperService.STOP)))
@@ -247,7 +247,7 @@ public final class MainActivity extends Activity {
         if (paperResults != null) paperResults.dismiss();
         if (liveDialog != null) liveDialog.dismiss();
         if (trainingDialog != null) trainingDialog.dismiss();
-        if (researchCenter != null) researchCenter.setActive(false);
+        if (researchCenter != null) researchCenter.dismiss();
         super.onDestroy();
     }
 

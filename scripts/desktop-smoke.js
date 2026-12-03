@@ -72,6 +72,9 @@ if (!process.versions.electron) {
         case "exchangeStart":
           assert.equal(request.confirmed, false);
           break;
+        case "scalpDemoStart":
+          assert.fail("Demo scalp start must be intercepted by its own fixture");
+          break;
       }
       return command.call(this, request);
     };
@@ -189,11 +192,90 @@ if (!process.versions.electron) {
       assert.equal(snapshot.running, false);
       assert.equal(snapshot.poloqArmed, false);
     }
+    await exerciseScalpDemo(window);
     await subtab(window, "monitor");
     await capture(window, "desktop-research-smoke.png");
     await page(window, "document.getElementById('paper-tab').click()");
     assert.equal(await visible(window, "#research-center"), false);
     assert.equal(await visible(window, "#strategy-panel"), true, "previous subtab remembered");
+  }
+  async function exerciseScalpDemo(window) {
+    const original = runtime.client.command;
+    const commands = [];
+    let mode = "stopped", key = false;
+    const config = { orderLimit: 50, exposureLimit: 75, dailyLossLimit: 5, stopLossPct: 0.35, slippageBps: 10 };
+    const position = { symbol: "BTCUSDT", side: "long", qty: 0.001, openedAt: Date.now(), entryPrice: 40_000 };
+    function view(market = "spot") {
+      const active = mode === "running" || mode === "protecting";
+      return { environment: "demo-trading", market, config, running: mode === "running", protecting: mode === "protecting",
+        status: mode, scalpDemo: active, scalpMinutes: active ? 5 : null, position: active ? position : null, orders: [],
+        lastScan: active ? { time: Date.now(), checked: 1, reviewed: [{ symbol: "BTCUSDT", eligible: true, side: "long", reason: "Fixture" }] } : null };
+    }
+    runtime.client.command = function (request) {
+      if (request.type === "scalpDemoStart") {
+        assert.equal(request.confirmed, true);
+        assert.equal(request.market, "spot");
+        assert.notEqual(request.environment, "live-trading");
+        commands.push(request);
+        mode = "running";
+        return Promise.resolve({ ok: true, snapshot: view(request.market) });
+      }
+      if (request.environment === "demo-trading") {
+        switch (request.type) {
+          case "exchangeSnapshot": return Promise.resolve({ ok: true, snapshot: view(request.market) });
+          case "exchangeConnection":
+            if (request.action === "save") key = true;
+            return Promise.resolve({ ok: true, snapshot: { configured: key, saved: key } });
+          case "exchangeStop":
+            commands.push(request);
+            mode = "protecting";
+            return Promise.resolve({ ok: true, snapshot: view(request.market) });
+          case "exchangeClose":
+            assert.equal(request.confirmed, true);
+            commands.push(request);
+            mode = "stopped";
+            return Promise.resolve({ ok: true, snapshot: view(request.market) });
+        }
+      }
+      return original.call(this, request);
+    };
+    const click = id => page(window, `document.getElementById(${JSON.stringify(id)}).click()`);
+    const change = (id, value) => page(window, `{
+      const el = document.getElementById(${JSON.stringify(id)});
+      el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('change'));
+    }`);
+    try {
+      await change("research-scalp-environment", "demo");
+      await until(window, "document.getElementById('scalp-demo-key').textContent.includes('Dodaj klucz')", "Demo scalp displays a missing key");
+      assert.equal(await visible(window, "#research-scalp-demo-panel"), true);
+      assert.equal(await visible(window, "#research-scalp-paper-panel"), false);
+      assert.equal(await page(window, "document.getElementById('scalp-demo-start').disabled"), true);
+      await click("scalp-demo-key-save");
+      await until(window, "!document.getElementById('scalp-demo-start').disabled", "Demo scalp ready for review");
+      await change("scalp-demo-horizon", "5");
+      await click("scalp-demo-start");
+      assert.equal(await page(window, "document.getElementById('scalp-demo-confirmation').open"), true);
+      assert.equal(commands.length, 0, "opening confirmation cannot place a Demo order");
+      await click("scalp-demo-confirm-cancel");
+      assert.equal(commands.length, 0, "cancelling confirmation cannot start Demo");
+      await click("scalp-demo-start");
+      await click("scalp-demo-confirm-accept");
+      await until(window, "!document.getElementById('scalp-demo-stop').disabled", "Demo scalp running from mock only");
+      assert.equal(commands.length, 1);
+      assert.equal(commands[0].horizonMinutes, 5);
+      assert.equal(await page(window, "document.getElementById('scalp-demo-status').textContent.includes('5 min')"), true);
+      await click("scalp-demo-stop");
+      await until(window, "document.getElementById('scalp-demo-stop').disabled && !document.getElementById('scalp-demo-close').disabled", "Demo scalp protects after pausing");
+      await click("scalp-demo-close");
+      assert.equal(commands.length, 2, "opening close confirmation cannot submit the close");
+      await click("scalp-demo-confirm-accept");
+      await until(window, "document.getElementById('scalp-demo-position').textContent.includes('Brak otwartej pozycji')", "Demo close displayed from mock only");
+      assert.deepEqual(commands.map(request => request.type), ["scalpDemoStart", "exchangeStop", "exchangeClose"]);
+      assert.equal((await exchangeSnapshot(window, "live-trading", "spot")).running, false);
+    } finally {
+      await change("research-scalp-environment", "paper");
+      runtime.client.command = original;
+    }
   }
   async function exerciseExchangePanel(window, markKeyPresent) {
     await page(window, "document.getElementById('exchange-auto-tab').click()");
@@ -564,7 +646,7 @@ if (!process.versions.electron) {
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
       "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "saveStrategySelection", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
       "status", "step", "strategySnapshot", "poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "suggestModelSettings",
-      "researchSnapshot", "researchConfigure", "riskQuote", "riskInstrument", "scalpConfigure", "futuresPaperLeverage"].sort());
+      "researchSnapshot", "researchConfigure", "riskQuote", "riskInstrument", "scalpConfigure", "scalpDemoStart", "futuresPaperLeverage"].sort());
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);

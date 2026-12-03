@@ -115,6 +115,74 @@ function deferSubmission(f) {
   return { started: started.promise, response };
 }
 
+function demoScalpFixture(t, market) {
+  let imbalance = market === "spot" ? .5 : -.5;
+  const symbol = "EXAMPLEUSDT", subscriptions = [];
+  const poloqFlow = {
+    watchCandidates: (_market, eligible, _symbols, owner) => { subscriptions.push(owner); return eligible; },
+    flow: { shortSnapshot: () => ({ ready: true, trades: 50, imbalance, lastPrice: 25, buyUsdt: 3000, sellUsdt: 1000 }) }
+  };
+  const f = setup(t, { market, environment: "demo-trading", poloqFlow });
+  const quotes = async () => ({ time: f.now(), tickers: [{ symbol, bid: 25, ask: 25, mark: 25, turnover: 20_000_000 }] });
+  const instruments = async () => ({ time: f.now(), instruments: [{ symbol, base: "EXAMPLE", quote: "USDT", settle: "USDT" }] });
+  Object.assign(f.bybit, {
+    spotTickers: quotes, linearTickers: quotes, spotInstruments: instruments, linearInstruments: instruments,
+    spotNews: async () => ({ time: f.now(), news: [] }),
+    publicOrderbook: async () => ({ market, symbol, time: f.now(), bid: 25, ask: 25, spreadPct: 0,
+      imbalance: market === "spot" ? .5 : -.5, bidTopUsdt: 10000, askTopUsdt: 10000 })
+  });
+  return { ...f, subscriptions, changeImbalance: value => { imbalance = value; } };
+}
+
+test("Scalping can start only in Demo after explicit consent, submits Spot only to Demo and retains a one-minute exit while paused", async t => {
+  const live = setup(t); live.book.configure(config);
+  assert.throws(() => live.book.start(true, false, 1), { code: "VALIDATION_ERROR" });
+  assert.equal(live.sent.length, 0);
+  const f = demoScalpFixture(t, "spot"); f.book.configure({ ...config, slippageBps: 0 });
+  assert.throws(() => f.book.start(false, false, 1), { code: "VALIDATION_ERROR" });
+  assert.throws(() => f.book.start(true, false, 2), { code: "VALIDATION_ERROR" });
+  assert.equal(f.book.start(true, false, 1).scalpMinutes, 1);
+  assert.throws(() => f.book.start(true), { code: "VALIDATION_ERROR" });
+  await f.book.tick();
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(f.profiles, ["demo-trading"]);
+  assert.deepEqual(f.subscriptions, ["scalp-demo/spot"]);
+  assert.equal(f.sent[0].target, "demo-trading");
+  assert.equal(f.sent[0].side, "Buy");
+  const qty = Number(f.sent[0].qty);
+  f.fill({ qty }); f.setFunds({ spot: qty });
+  const opened = await f.step(f.book, 5000);
+  assert.equal(opened.position.maxHoldMinutes, 1);
+  assert.equal(opened.orders[0].scalpMinutes, 1);
+  assert.equal(f.book.stop().protecting, true);
+  await f.step(f.book, 60_000);
+  assert.equal(f.sent[1].target, "demo-trading");
+  assert.equal(f.sent[1].side, "Sell");
+  assert.equal(f.book.snapshot().pending.reason, "time-limit");
+  f.fill({ qty }); f.setFunds({ spot: 0 });
+  const settled = await f.step(f.book, 5000);
+  assert.equal(settled.position, null);
+  assert.equal(settled.running, false);
+  f.book.close();
+  assert.equal(f.create().snapshot().running, false);
+});
+
+test("Scalping Futures blocks stale flow on the final check and may short only the Demo book when flow returns", async t => {
+  const f = demoScalpFixture(t, "futures"); f.book.configure({ ...config, slippageBps: 0 });
+  const quote = f.bybit.tradingQuote;
+  f.bybit.tradingQuote = async (...args) => { f.changeImbalance(.5); return quote(...args); };
+  f.book.start(true, false, 3);
+  await f.book.tick();
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.book.snapshot().reasonCode, "scalp-flow-stale");
+  f.changeImbalance(-.5); f.bybit.tradingQuote = quote;
+  await f.step(f.book, 10_000);
+  assert.equal(f.sent[0].target, "demo-trading");
+  assert.equal(f.sent[0].side, "Sell");
+  assert.equal(f.sent[0].reduceOnly, false);
+  assert.equal(f.book.snapshot().pending.scalpMinutes, 3);
+});
+
 test("Live Spot persists its intent, observes fills and reconciles a fee paid in the base coin", async t => {
   const f = setup(t);
   assert.equal(f.book.snapshot().config, null);

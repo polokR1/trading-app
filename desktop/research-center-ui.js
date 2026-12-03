@@ -27,6 +27,7 @@
   let instrument = null, instrumentPending = false, instrumentSequence = 0;
   const methods = ["researchSnapshot", "researchConfigure", "riskQuote", "scalpConfigure"];
   const supported = methods.every(method => typeof bridge?.[method] === "function");
+  const demo = createScalpDemo();
 
   function feedback(id, message = "", failed = false) {
     $(id).textContent = message;
@@ -204,6 +205,179 @@
       row.cells[6].className = item.pnlUsdt < 0 ? "negative" : item.pnlUsdt > 0 ? "positive" : "";
     });
   }
+
+  function createScalpDemo() {
+    const environment = "demo-trading";
+    const supported = ["scalpDemoStart", "exchangeSnapshot", "exchangeConnection", "exchangeRefresh", "exchangeStop", "exchangeClose"]
+      .every(method => typeof bridge?.[method] === "function");
+    const market = () => $("scalp-demo-market").value;
+    const horizon = () => Number($("scalp-demo-horizon").value);
+    const dialog = $("scalp-demo-confirmation");
+    let active = false, busy = false, reading = false, generation = 0;
+    let snapshot = null, configured = null, readError = "", review = null;
+
+    async function request(method, ...args) {
+      const result = await bridge[method](...args);
+      if (result?.ok !== true || !result.snapshot) throw new Error(responseError(result));
+      return result.snapshot;
+    }
+
+    function startAllowed() {
+      return active && supported && !busy && !readError && configured === true && snapshot?.config
+        && !snapshot.running && !snapshot.protecting && !snapshot.closing && !snapshot.pending && !snapshot.position
+        && !snapshot.fundingPending && !snapshot.dayLocked && [1, 3, 5].includes(horizon());
+    }
+
+    function closeAllowed() {
+      return active && supported && !busy && !readError && configured === true && snapshot?.position
+        && !snapshot.closing && !snapshot.pending;
+    }
+
+    function positionKey(position) {
+      return position ? JSON.stringify([position.symbol, position.side, position.qty, position.openedAt]) : null;
+    }
+
+    function draw() {
+      const can = active && supported && !busy;
+      const running = Boolean(snapshot?.running), protecting = Boolean(snapshot?.protecting || snapshot?.closing);
+      $("scalp-demo-market").disabled = busy;
+      $("scalp-demo-horizon").disabled = !can || running || protecting;
+      if (snapshot?.scalpDemo && (running || protecting) && [1, 3, 5].includes(snapshot.scalpMinutes)) {
+        $("scalp-demo-horizon").value = String(snapshot.scalpMinutes);
+      }
+      $("scalp-demo-key-save").disabled = !can || running || protecting;
+      $("scalp-demo-key-remove").disabled = $("scalp-demo-key-save").disabled || configured !== true
+        || Boolean(snapshot?.position || snapshot?.pending || snapshot?.fundingPending);
+      $("scalp-demo-limits").disabled = busy;
+      $("scalp-demo-start").disabled = !startAllowed();
+      $("scalp-demo-stop").disabled = !can || !running || snapshot.scalpDemo !== true;
+      $("scalp-demo-refresh").disabled = !can || configured !== true || snapshot?.status === "checking" || snapshot?.closing === true;
+      $("scalp-demo-close").disabled = !closeAllowed();
+      $("scalp-demo-key").textContent = configured === true ? "Klucz Bybit Demo zapisany w Menedżerze poświadczeń Windows."
+          + (snapshot?.account?.connected === true ? " Rachunek zweryfikowany." : "")
+        : configured === false ? "Dodaj klucz handlowy utworzony w Bybit Demo Trading." : "Stan klucza Bybit Demo nie został odczytany.";
+      const mode = snapshot?.scalpDemo ? "Scalping Demo" + (snapshot.scalpMinutes ? " · " + snapshot.scalpMinutes + " min" : "")
+        : running || protecting ? "Inna strategia współdzielonego automatu Demo" : "Bybit Demo · zatrzymany";
+      $("scalp-demo-status").textContent = !supported ? "Silnik nie obsługuje scalpingu Demo." : !active ? "Oczekiwanie na silnik…" : readError || (snapshot
+        ? [mode, snapshot.message].filter(Boolean).join(" · ") : "Pobieranie stanu automatu Demo…");
+      $("scalp-demo-status").dataset.status = readError || !supported ? "unavailable" : running ? "ready" : "idle";
+      const config = snapshot?.config;
+      $("scalp-demo-config").textContent = config ? "Limit zlecenia " + format(config.orderLimit) + " USDT · ekspozycja "
+        + format(config.exposureLimit) + " USDT · dzienny limit straty " + format(config.dailyLossLimit) + " USDT · SL "
+        + pct(config.stopLossPct) + " · poślizg " + format(config.slippageBps) + " bps" : "Zapisz limity dla wybranego rynku w Automacie Bybit Demo.";
+      const position = snapshot?.position, pending = snapshot?.pending;
+      $("scalp-demo-position").textContent = position ? "Pozycja Demo · " + position.symbol + " · " + side(position.side)
+        + " · ilość " + format(position.qty) + " · wejście " + format(position.entryPrice) + " · wynik "
+        + (finite(position.unrealizedPnl) ? format(position.unrealizedPnl) + " USDT" : "—") : "Brak otwartej pozycji automatu Demo.";
+      $("scalp-demo-pending").textContent = pending ? "Zlecenie oczekuje na rozliczenie · " + pending.symbol + " · " + text(pending.status) : "";
+      const scan = snapshot?.scalpDemo ? snapshot.lastScan : null;
+      $("scalp-demo-scan").textContent = scan ? time(scan.time) + " · sprawdzone pary " + format(scan.checked) : "Brak bieżącego skanu scalpingu Demo.";
+      table("scalp-demo-candidates", list(scan?.reviewed), (body, item) => cells(body, [text(item.symbol), side(item.side),
+        item.eligible ? "Zakwalifikowano" : "Pominięto", text(item.reason)]));
+      table("scalp-demo-orders", list(snapshot?.orders).slice(0, 100), (body, order) => cells(body, [time(order.settledAt ?? order.time),
+        text(order.symbol), order.kind === "open" ? "Otwarcie" : "Zamknięcie", text(order.status), format(order.filledQty),
+        format(order.averagePrice), format(order.feeUsdt), format(order.netPnl)]));
+    }
+
+    async function poll() {
+      if (!active || !supported || reading || busy) return;
+      const started = generation, selected = market();
+      reading = true;
+      try {
+        const next = await request("exchangeSnapshot", environment, selected);
+        if (generation === started) { snapshot = next; readError = ""; }
+      } catch (error) {
+        if (generation === started) readError = error.message;
+      } finally {
+        reading = false;
+        draw();
+        if (generation !== started && !busy) void poll();
+      }
+    }
+
+    async function run(method, args, isConnection = false) {
+      if (!active || !supported || busy) return;
+      busy = true;
+      generation++;
+      feedback("scalp-demo-feedback", "Przetwarzanie…");
+      draw();
+      try {
+        const value = await request(method, ...args);
+        if (isConnection) {
+          if (typeof value.configured !== "boolean") throw new Error("Nie udało się potwierdzić zapisu klucza Demo.");
+          configured = value.configured;
+          const action = args[1];
+          feedback("scalp-demo-feedback", action === "status" ? "" : value.saved === false || value.removed === false
+            ? "Operacja na kluczu anulowana." : "Stan zapisu klucza Demo zaktualizowany.");
+        } else {
+          snapshot = value;
+          readError = "";
+          feedback("scalp-demo-feedback", value.message || "Stan Demo zaktualizowany.");
+        }
+      } catch (error) { feedback("scalp-demo-feedback", error.message, true); }
+      finally { busy = false; draw(); void poll(); }
+    }
+
+    function cancelReview() {
+      review = null;
+      if (dialog.open) dialog.close();
+    }
+
+    function openReview(action) {
+      if (!(action === "start" ? startAllowed() : closeAllowed())) return;
+      review = { action, market: market(), minutes: horizon(), config: JSON.stringify(snapshot.config),
+        position: positionKey(snapshot.position) };
+      $("scalp-demo-confirm-title").textContent = action === "start" ? "Uruchomić Scalping Bybit Demo?" : "Zamknąć pozycję Bybit Demo?";
+      $("scalp-demo-confirm-details").textContent = action === "start"
+        ? marketLabel(review.market) + " · limit czasu " + review.minutes + " min · limit zlecenia " + format(snapshot.config.orderLimit)
+          + " USDT. Automat może składać zlecenia na rachunku demonstracyjnym."
+        : snapshot.position.symbol + " · " + side(snapshot.position.side) + ". Aplikacja zleci zamknięcie pozycji automatu na rachunku demonstracyjnym.";
+      dialog.showModal();
+    }
+
+    $("scalp-demo-market").addEventListener("change", () => {
+      cancelReview(); generation++; snapshot = null; readError = "";
+      feedback("scalp-demo-feedback"); draw(); void poll();
+    });
+    $("scalp-demo-horizon").addEventListener("change", cancelReview);
+    $("scalp-demo-key-save").addEventListener("click", () => void run("exchangeConnection", [environment, "save"], true));
+    $("scalp-demo-key-remove").addEventListener("click", () => void run("exchangeConnection", [environment, "remove"], true));
+    $("scalp-demo-refresh").addEventListener("click", () => void run("exchangeRefresh", [environment, market()]));
+    $("scalp-demo-stop").addEventListener("click", () => void run("exchangeStop", [environment, market()]));
+    $("scalp-demo-start").addEventListener("click", () => openReview("start"));
+    $("scalp-demo-close").addEventListener("click", () => openReview("close"));
+    $("scalp-demo-confirm-cancel").addEventListener("click", cancelReview);
+    dialog.addEventListener("close", () => { if (!dialog.open) review = null; });
+    $("scalp-demo-confirm-accept").addEventListener("click", () => {
+      const intent = review;
+      if (!dialog.open || !intent) return;
+      cancelReview();
+      if (intent.market !== market() || intent.config !== JSON.stringify(snapshot?.config)
+          || intent.position !== positionKey(snapshot?.position) || intent.minutes !== horizon()
+          || !(intent.action === "start" ? startAllowed() : closeAllowed())) {
+        feedback("scalp-demo-feedback", "Stan Demo się zmienił. Sprawdź aktualne dane i potwierdź ponownie.", true); return;
+      }
+      if (intent.action === "start") void run("scalpDemoStart", [intent.market, intent.minutes, true]);
+      else void run("exchangeClose", [environment, intent.market, true]);
+    });
+    return {
+      setActive(next) {
+        if (next === active) return;
+        active = next;
+        if (!active) { cancelReview(); draw(); return; }
+        snapshot = null; configured = null; readError = "";
+        draw(); void run("exchangeConnection", [environment, "status"], true);
+      },
+      poll
+    };
+  }
+
+  function renderScalpMode() {
+    const onDemo = $("research-scalp-environment").value === "demo";
+    $("research-scalp-paper-panel").hidden = onDemo;
+    $("research-scalp-demo-panel").hidden = !onDemo;
+    demo.setActive(onDemo && activeSection === "scalp" && visible && ready);
+  }
   function controls() {
     const can = visible && ready && supported && !pending;
     $("research-refresh").disabled = !can;
@@ -229,6 +403,7 @@
     if (activeSection === "decisions") renderDecisions();
     if (activeSection === "outcomes") renderOutcomes();
     if (activeSection === "scalp") renderScalp();
+    renderScalpMode();
     controls();
   }
   function accept(response) {
@@ -259,6 +434,7 @@
     finally { pending = false; lastPoll = 0; render(); void poll(true); }
   }
   $("research-refresh").addEventListener("click", () => { void poll(true); });
+  $("research-scalp-environment").addEventListener("change", renderScalpMode);
   $("research-monitor-market").addEventListener("change", () => render());
   $("research-monitor-start").addEventListener("click", () => void action("scalpConfigure",
     { enabled: true, observationOnly: true, market: $("research-monitor-market").value }, "research-monitor-feedback"));
@@ -377,10 +553,13 @@
     update(context) {
       const changed = visible !== context.visible || activeSection !== context.section || ready !== context.ready;
       visible = context.visible; activeSection = context.section; ready = context.ready;
-      if (!visible) return;
+      if (!visible) { demo.setActive(false); return; }
       if (changed) { render(); void poll(true); }
       else void poll();
     }
   });
-  window.setInterval(() => { if (!document.hidden) void poll(); }, 2000);
+  window.setInterval(() => {
+    if (document.hidden) return;
+    void poll(); void demo.poll();
+  }, 2000);
 })();

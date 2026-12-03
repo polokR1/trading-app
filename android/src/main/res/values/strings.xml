@@ -64,4 +64,7 @@
     <string name="navigation_help">Wybierz zakładkę, aby przejść do rynku, modułu Poloq, treningu, scalpingu, kalkulatora lub ustawień. Zmiana ekranu nie uruchamia handlu.</string>
     <string name="navigation_settings">Ustawienia i pomoc</string>
     <string name="scalp_notification">Poloq Scalping · obserwacja i symulacja Paper</string>
+    <string name="scalp_demo_panel">Poloq Scalping · Bybit Demo</string>
+    <string name="scalp_demo_notification">Poloq Scalping · sesja Bybit Demo</string>
+    <string name="scalp_demo_failed">Operacja Bybit Demo niedostępna.</string>
 </resources>

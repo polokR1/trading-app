@@ -4,6 +4,7 @@ const { SYMBOL, UID, LINK, ORDER_ID, ORDER_SIDES, SEQUENCE, BAR_MS, fields, isPl
   timestamp, dayAt, approxEqual, decimal, validConfig } = require("./exchange-order-policy");
 const { initialProtection, validProtection } = require("./exchange-protection");
 const { DEFAULT_HOLD_MINUTES, holdMinutes, validSavedHold } = require("./hold-duration");
+const { validScalpMinutes } = require("./scalp-signal");
 
 const TERMINAL = new Set(["Filled", "Cancelled", "Rejected", "PartiallyFilledCanceled", "Deactivated"]);
 const OUTSTANDING = new Set(["sending", "acknowledged", "unknown", "New", "PartiallyFilled", "Untriggered", "Triggered"]);
@@ -11,7 +12,7 @@ const MAX_ORDERS = 300;
 const DAY_COUNT = 32;
 const DAY_MS = 86_400_000;
 const DIRECTION = ["long", "short"];
-const AUTOMATIC_EXITS = new Set(["stop-loss", "trailing-stop", "time-limit", "daily-loss", "exposure", "funding"]);
+const AUTOMATIC_EXITS = new Set(["stop-loss", "trailing-stop", "time-limit", "daily-loss", "exposure", "funding", "scalp-target"]);
 const REASONS = new Set(["signal", "manual", ...AUTOMATIC_EXITS]);
 const matches = (value, pattern) => typeof value === "string" && pattern.test(value);
 
@@ -29,6 +30,7 @@ function validPending(order, market, statuses = OUTSTANDING) {
     && decimal(order.qtyStep) && Number(order.qtyStep) > 0 && decimal(order.priceStep) && Number(order.priceStep) > 0
     && nonnegative(order.balanceBefore)
     && (order.kind === "open" ? validConfig(order.config) : order.config === null)
+    && (!Object.hasOwn(order, "scalpMinutes") || validScalpMinutes(order.scalpMinutes))
     && timestamp(order.time) && (market === "futures" ? timestamp(order.fundingDue) : order.fundingDue === null) && statuses.has(order.status);
 }
 
@@ -36,6 +38,7 @@ function validPosition(position, market) {
   return isPlain(position) && matches(position.uid, UID) && matches(position.symbol, SYMBOL) && position.symbol === position.base + "USDT"
     && DIRECTION.includes(position.side) && (market === "futures" || position.side === "long")
     && positive(position.qty) && positive(position.entryPrice) && positive(position.basis) && validSavedHold(position)
+    && (!Object.hasOwn(position, "scalpMinutes") || validScalpMinutes(position.scalpMinutes))
     && decimal(position.priceStep) && positive(Number(position.priceStep))
     && number(position.entryFee) && nonnegative(position.balanceBefore) && timestamp(position.openedAt)
     && validProtection(position.protection, position.side) && position.protection.updatedAt >= position.openedAt
@@ -76,6 +79,10 @@ function validateState(state, environment, market) {
     throw Object.assign(new Error("Zapis automatu Bybit jest nieprawidłowy."), { code: "STORE_INVALID" });
   }
   const { pending, position, fundingReview, orders } = state;
+  if (!environment.startsWith("exchange-demo-") && [pending, position, ...orders].some(item => item &&
+    (Object.hasOwn(item, "scalpMinutes") || item.reason === "scalp-target" || item.exitReason === "scalp-target"))) {
+    throw Object.assign(new Error("Scalping jest dostępny wyłącznie w Bybit Demo."), { code: "STORE_INVALID" });
+  }
   if ((pending?.kind === "open" && position) || (pending?.kind === "close"
       && (!position || pending.uid !== position.uid || pending.symbol !== position.symbol || pending.direction !== position.side))
       || (fundingReview && (position || pending || !orders.some(order => order.linkId === fundingReview.linkId)))
@@ -151,6 +158,7 @@ function settleOrder(state, remote, now) {
       entryPrice: summary.averagePrice, basis: fill.value, entryFee: fill.quoteFee, balanceBefore: order.balanceBefore,
       openedAt: fill.time, fundingDue: order.fundingDue, priceStep: order.priceStep, seq: fill.seq,
       ...(maxHoldMinutes === DEFAULT_HOLD_MINUTES ? {} : { maxHoldMinutes }),
+      ...(order.scalpMinutes === undefined ? {} : { scalpMinutes: order.scalpMinutes }),
       protection: initialProtection(order.direction, summary.averagePrice, fill.time, order.config), exitReason: null };
     return next;
   }

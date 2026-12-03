@@ -171,4 +171,4 @@ function rankCandidates(analysis, market, now, minNetPct = MIN_NET_PCT, poloqFlo
     || (right.netPct ?? -Infinity) - (left.netPct ?? -Infinity));
 }
 
-module.exports = { FEE, PRICE_BUFFER, FEED_MAX_AGE_MS, recent, latestClosedBar, scan, rankCandidates };
+module.exports = { FEE, PRICE_BUFFER, FEED_MAX_AGE_MS, recent, latestClosedBar, newsBlocks, scan, rankCandidates };

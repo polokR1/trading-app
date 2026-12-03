@@ -253,5 +253,8 @@ footer p { margin-bottom: 0; }
 .research-instrument-controls, .futures-leverage-controls { align-items: flex-end; flex-wrap: wrap; }
 .research-instrument-controls label, .futures-leverage-controls label { display: grid; gap: 4px; }
 #research-scalp-status[data-status="running"] { color: #75ebbb; }
+.scalp-mode-selector { display: grid; gap: 5px; max-width: 24rem; }
+#scalp-demo-confirmation { width: min(580px, calc(100vw - 36px)); }
+#scalp-demo-status { margin-top: 16px; }
 @media (min-width: 961px) { .mode-tabs { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 @media (max-width: 550px) { .poloq-train-fields { grid-template-columns: minmax(0, 1fr); } }

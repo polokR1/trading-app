@@ -4,6 +4,7 @@
 // order placement, or the live position book.
 const { Store } = require("./store");
 const { USDT_SYMBOL } = require("./bybit");
+const { scalpSignal, SCALP_TARGET_PCT } = require("./scalp-signal");
 
 const ENV = "poloq-scalping";
 const MAX_HISTORY = 500;
@@ -201,7 +202,7 @@ class ScalpResearch {
       const feesUsdt = (p.entry + exit) * p.qty * s.feeBps / 10_000;
       const pnlUsdt = gross - feesUsdt, netPct = 100 * pnlUsdt / p.notionalUsdt;
       const move = 100 * direction(p.side) * (executable / p.entry - 1);
-      const reason = move <= -.35 ? "stop" : move >= .55 ? "take" : at >= p.expiresAt ? "time" : null;
+      const reason = move <= -.35 ? "stop" : move >= SCALP_TARGET_PCT ? "take" : at >= p.expiresAt ? "time" : null;
       if (!reason) { keep.push({ ...p, netPct }); continue; }
       completed.push({ market: s.market, symbol: p.symbol, side: p.side, entry: p.entry, exit,
         openedAt: p.openedAt, closedAt: at, horizonMinutes: s.horizonMinutes, notionalUsdt: p.notionalUsdt,
@@ -215,23 +216,13 @@ class ScalpResearch {
     const candidates = [];
     for (const symbol of symbols) {
       const { short, long } = readings.get(symbol) ?? {};
-      const imbalance15 = short?.imbalance ?? null, imbalance60 = long?.imbalance ?? null;
       const book = this.freshBook(symbol, at);
-      const side = imbalance15 !== null && imbalance15 < 0 ? "short" : "long";
-      const fresh = short?.ready && long?.ready && bounded(short.lastPrice, 1e-12, 1e12);
-      let reason = !fresh ? "Czekam na pełne i świeże okna 15/60 s."
-        : s.market === "spot" && side === "short" ? "Spot nie ma pozycji Short."
-          : short.trades < 10 || long.trades < 20 ? "Za mało wykonanych transakcji w krótkich oknach."
-            : (short.buyUsdt + short.sellUsdt) < 1000 ? "Niewielka wartość krótkiego przepływu."
-              : direction(side) * imbalance15 < .35 || direction(side) * imbalance60 < .20 ? "Brak zgodnej agresji 15/60 s."
-                : !book ? "Brak świeżego publicznego arkusza zleceń."
-                  : book.spreadPct > .12 ? "Zbyt szeroki spread w arkuszu."
-                    : direction(side) * book.imbalance < .05 ? "Brak zgodności przepływu i głębokości arkusza."
-                      : (side === "long" ? book.askTopUsdt : book.bidTopUsdt) < s.notionalUsdt ? "Za mało wartości na najlepszej cenie."
-                : this.positions.some(p => p.symbol === symbol) ? "Już jest pozycja symulowana."
-                  : this.cooldown.has(symbol) ? "Przerwa po zamknięciu obserwacji."
-                    : this.positions.length >= MAX_POSITIONS ? "Limit 3 pozycji Scalping Paper."
-                      : book.spreadPct + 2 * (s.feeBps + s.slippageBps) / 100 >= .55 ? "Szacowany koszt nie mieści się w celu eksperymentu." : null;
+      const signal = scalpSignal(s.market, short, long, book, s.notionalUsdt);
+      const { side, imbalance15, imbalance60 } = signal;
+      const reason = signal.reason ?? (this.positions.some(p => p.symbol === symbol) ? "Już jest pozycja symulowana."
+        : this.cooldown.has(symbol) ? "Przerwa po zamknięciu obserwacji."
+          : this.positions.length >= MAX_POSITIONS ? "Limit 3 pozycji Scalping Paper."
+            : book.spreadPct + 2 * (s.feeBps + s.slippageBps) / 100 >= SCALP_TARGET_PCT ? "Szacowany koszt nie mieści się w celu eksperymentu." : null);
       const ready = reason === null;
       candidates.push({ symbol, side, ready, reason: reason ?? "Warunki eksperymentalnego Paper spełnione.",
         imbalance15, imbalance60, trades: short?.trades ?? 0, price: short?.lastPrice ?? null,

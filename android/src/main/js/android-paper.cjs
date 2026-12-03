@@ -18,15 +18,17 @@ const MARKET_METHODS = [
   "linearTickers", "linearInstruments", "linearCandles", "linearFundingHistory", "linearRiskSpec", "publicOrderbook"
 ];
 const LIVE_ORIGIN = "https://api.bybit.com";
+const DEMO_ORIGIN = "https://api-demo.bybit.com";
 const LIVE_GET_PATHS = new Set([
   "/v5/user/query-api", "/v5/account/wallet-balance", "/v5/account/info",
   "/v5/account/transaction-log", "/v5/position/list",
   "/v5/order/realtime", "/v5/order/history", "/v5/execution/list"
 ]);
 const LIVE_AUTH_HEADERS = ["x-bapi-api-key", "x-bapi-timestamp", "x-bapi-recv-window", "x-bapi-sign"];
-const LIVE_METHODS = ["tradingIdentity", "tradingInstrument", "tradingQuote", "tradingAccount",
+const PRIVATE_METHODS = ["tradingIdentity", "tradingAccount",
   "tradingSubmit", "tradingFind", "tradingFunding"];
 const LIVE_ENVIRONMENT = "live-trading";
+const DEMO_ENVIRONMENT = "demo-trading";
 const VALID_CREDENTIAL = /^[\x21-\x7e]{1,128}$/;
 const TRADE_STREAMS = new Set([
   "wss://stream.bybit.com/v5/public/spot",
@@ -65,7 +67,7 @@ function publicMarketFetch(fetch) {
   };
 }
 
-function liveMarketFetch(fetch) {
+function tradingMarketFetch(fetch, origin) {
   const publicFetch = publicMarketFetch(fetch);
   return async (input, options) => {
     const url = new URL(input);
@@ -74,7 +76,7 @@ function liveMarketFetch(fetch) {
     const validGet = options?.method === "GET" && LIVE_GET_PATHS.has(url.pathname) && options.body === undefined;
     const validPost = options?.method === "POST" && url.pathname === "/v5/order/create" && !url.search
       && typeof options.body === "string" && headers.get("content-type") === "application/json";
-    if (url.origin !== LIVE_ORIGIN || url.username || url.password || url.hash
+    if (url.origin !== origin || url.username || url.password || url.hash
         || (!validGet && !validPost)
         || LIVE_AUTH_HEADERS.some(name => !headers.get(name))
         || [...headers.keys()].some(name => name !== "accept" && !LIVE_AUTH_HEADERS.includes(name)
@@ -90,6 +92,9 @@ function liveMarketFetch(fetch) {
     });
   };
 }
+
+const liveMarketFetch = fetch => tradingMarketFetch(fetch, LIVE_ORIGIN);
+const demoMarketFetch = fetch => tradingMarketFetch(fetch, DEMO_ORIGIN);
 
 function PublicTradeSocket(url) {
   if (!TRADE_STREAMS.has(url)) throw blocked();
@@ -152,11 +157,19 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   const { TradingService } = require(join(backend, "service.js"));
   const client = new BybitClient({ fetch: publicMarketFetch(fetch), timeoutMs: MARKET_REQUEST_TIMEOUT_MS });
   const liveClient = new BybitClient({ fetch: liveMarketFetch(fetch), timeoutMs: MARKET_REQUEST_TIMEOUT_MS });
+  const demoClient = new BybitClient({ fetch: demoMarketFetch(fetch), timeoutMs: MARKET_REQUEST_TIMEOUT_MS });
   const bybit = Object.fromEntries([
-    ...MARKET_METHODS.map(name => [name, client[name].bind(client)]),
-    ...LIVE_METHODS.map(name => [name, liveClient[name].bind(liveClient)])
+    ...[...MARKET_METHODS, "tradingInstrument", "tradingQuote"].map(name => [name, client[name].bind(client)]),
+    ...PRIVATE_METHODS.map(name => [name, (environment, ...args) => {
+      switch (environment) {
+        case LIVE_ENVIRONMENT: return liveClient[name](environment, ...args);
+        case DEMO_ENVIRONMENT: return demoClient[name](environment, ...args);
+        default: throw blocked();
+      }
+    }])
   ]);
   let liveCredentials = null;
+  let demoCredentials = null;
   const refuseCredentials = () => { throw blocked(); };
   const emptyAlerts = () => ({ spotOpened: 0, spotClosed: 0, futuresOpened: 0, futuresClosed: 0, drawdown: false });
   let alerts = emptyAlerts();
@@ -182,7 +195,13 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     WebSocketImpl: typeof globalThis.WebSocket === "function" ? PublicTradeSocket : null,
     trainingWorkerImpl,
     readCredentials: refuseCredentials,
-    readAccountCredentials: environment => environment === LIVE_ENVIRONMENT ? liveCredentials : refuseCredentials(),
+    readAccountCredentials: environment => {
+      switch (environment) {
+        case LIVE_ENVIRONMENT: return liveCredentials;
+        case DEMO_ENVIRONMENT: return demoCredentials;
+        default: return refuseCredentials();
+      }
+    },
     manageCredentials: refuseCredentials
   });
   const paperMarket = market => {
@@ -199,6 +218,7 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     return { ...snapshot, credentialsConfigured: liveCredentials !== null };
   };
   const liveBooks = Object.keys(PAPER_MARKETS).map(market => service.exchangeTrading.books.get(LIVE_ENVIRONMENT + market));
+  const demoBooks = Object.keys(PAPER_MARKETS).map(market => service.exchangeTrading.books.get(DEMO_ENVIRONMENT + market));
   const liveActivity = book => Boolean(book.running || book.protecting || book.closeRequested || book.readRequested || book.job);
   const liveSettlement = book => Boolean(book.state.pending || book.state.fundingReview);
   const changeLiveCredentials = (credentials, removing = false) => {
@@ -213,6 +233,24 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   };
   const requireLiveCredentials = () => {
     if (!liveCredentials) throw invalid("Dodaj klucz handlowy Live w ustawieniach Androida.");
+  };
+  const demoCommand = (market, type, fields) => {
+    paperMarket(market);
+    const snapshot = service.dispatch({ environment: DEMO_ENVIRONMENT, market, type: "exchange" + type, ...fields });
+    return { ...snapshot, credentialsConfigured: demoCredentials !== null };
+  };
+  const changeDemoCredentials = (credentials, restore = false) => {
+    if (demoBooks.some(book => liveActivity(book) || (!restore && (liveSettlement(book) || book.state.position)))) {
+      throw invalid("Poczekaj na zatrzymanie i rozliczenie pozycji lub zleceń Demo przed zmianą klucza.");
+    }
+    demoCredentials = credentials;
+    for (const book of demoBooks) {
+      book.auth = book.account = null;
+      book.nextAt = 0;
+    }
+  };
+  const requireDemoCredentials = () => {
+    if (!demoCredentials) throw invalid("Dodaj klucz handlowy z Bybit Demo Trading.");
   };
   const modelSettings = market => {
     const { environment } = paperMarket(market);
@@ -338,6 +376,29 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
       return liveCommand(market, "Close", { confirmed });
     },
     liveActive() { return liveBooks.some(book => liveActivity(book) || liveSettlement(book)); },
+    setDemoCredentials(key, secret, restore = false) {
+      if (typeof key !== "string" || typeof secret !== "string"
+          || !VALID_CREDENTIAL.test(key) || !VALID_CREDENTIAL.test(secret)) {
+        throw invalid("Klucz i sekret Demo mają nieprawidłowy format.");
+      }
+      if (demoCredentials?.key === key && demoCredentials.secret === secret) return true;
+      changeDemoCredentials({ key, secret }, restore === true && demoCredentials === null);
+      return true;
+    },
+    clearDemoCredentials() { changeDemoCredentials(null); return true; },
+    demoScalpSnapshot(market) { return demoCommand(market, "Snapshot"); },
+    demoScalpConfigure(market, config) { return demoCommand(market, "Configure", { config }); },
+    demoScalpStart(market, horizonMinutes, confirmed) {
+      paperMarket(market);
+      requireDemoCredentials();
+      if (confirmed !== true) throw invalid("Potwierdź uruchomienie Poloq Scalping na Bybit Demo.");
+      service.dispatch({ type: "scalpDemoStart", market, horizonMinutes, confirmed });
+      return demoCommand(market, "Snapshot");
+    },
+    demoScalpStop(market) { return demoCommand(market, "Stop"); },
+    demoScalpRefresh(market) { requireDemoCredentials(); return demoCommand(market, "Refresh"); },
+    demoScalpClose(market, confirmed) { requireDemoCredentials(); return demoCommand(market, "Close", { confirmed }); },
+    demoScalpActive() { return demoBooks.some(book => liveActivity(book) || liveSettlement(book)); },
     snapshot() {
       return {
         ticks,
@@ -348,9 +409,9 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     },
     close() {
       try { service.close(); }
-      finally { liveCredentials = null; }
+      finally { liveCredentials = demoCredentials = null; }
     }
   };
 }
 
-module.exports = { createPaperRuntime, publicMarketFetch, liveMarketFetch };
+module.exports = { createPaperRuntime, publicMarketFetch, liveMarketFetch, demoMarketFetch };

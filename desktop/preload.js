@@ -39,6 +39,7 @@ if (process.isMainFrame) {
     researchSnapshot: () => invoke("researchSnapshot"),
     researchConfigure: options => invoke("researchConfigure", options),
     scalpConfigure: options => invoke("scalpConfigure", options),
+    scalpDemoStart: (market, horizonMinutes, confirmed) => invoke("scalpDemoStart", market, horizonMinutes, confirmed),
     riskQuote: input => invoke("riskQuote", input),
     riskInstrument: (symbol, notionalUsdt) => invoke("riskInstrument", symbol, notionalUsdt),
     futuresPaperLeverage: leverage => invoke("futuresPaperLeverage", leverage),

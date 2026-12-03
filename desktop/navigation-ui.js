@@ -16,7 +16,7 @@
     settings: ["Ustawienia i ryzyko", "Settings & risk"], account: ["Połączenie API", "API connection"],
     journal: ["Dziennik", "Journal"], monitor: ["Monitoring", "Monitoring"], models: ["Modele", "Models"],
     decisions: ["Decyzje", "Decisions"], outcomes: ["Odrzucone okazje", "Rejected signals"],
-    scalp: ["Scalping Paper", "Scalping Paper"], risk: ["Kalkulator Futures", "Futures calculator"]
+    scalp: ["Scalping", "Scalping"], risk: ["Kalkulator Futures", "Futures calculator"]
   };
   const sections = {
     paper: ["overview", "positions", "history", "journal"],
@@ -150,6 +150,14 @@
     go(target, "training");
     $(target + "-tab").click();
     $("section-tab-training")?.focus();
+  });
+  $("scalp-demo-limits").addEventListener("click", () => {
+    $("exchange-environment").value = "demo-trading";
+    $("exchange-market").value = $("scalp-demo-market").value;
+    $("exchange-market").dispatchEvent(new Event("change"));
+    go("exchange-auto", "settings");
+    $("exchange-auto-tab").click();
+    $("section-tab-settings")?.focus();
   });
   window.poloqpNavigation = Object.freeze({
     close() { researchOpen = false; },

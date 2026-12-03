@@ -1027,8 +1027,10 @@
         <div class="table-wrap research-table"><table aria-labelledby="research-outcomes-heading"><thead><tr><th>Obserwacja</th><th>Rynek / para</th><th>Kierunek</th><th>Horyzont</th><th>Powód odmowy</th><th>Wynik netto (%) / stan</th></tr></thead><tbody id="research-outcome-list"></tbody></table></div>
       </section>
       <section class="panel research-section" data-research-section="scalp" aria-labelledby="research-scalp-heading">
-        <h3 id="research-scalp-heading">Poloq Scalping · Paper / badanie</h3>
-        <p class="environment-notice">Eksperymentalna obserwacja krótkich zmian na publicznym strumieniu transakcji. Operacje są symulowane; moduł nie składa zleceń Demo ani Live. Wyniki nie gwarantują zysku.</p>
+        <h3 id="research-scalp-heading">Poloq Scalping</h3>
+        <label class="scalp-mode-selector">Tryb<select id="research-scalp-environment"><option value="paper">Paper · symulacja lokalna</option><option value="demo">Bybit Demo · środki demonstracyjne</option></select></label>
+        <div id="research-scalp-paper-panel">
+        <p class="environment-notice">Eksperymentalna symulacja lokalna korzysta z publicznych transakcji i arkusza zleceń.</p>
         <p id="research-scalp-status" class="connection-state" role="status">Oczekiwanie na stan…</p>
         <form id="research-scalp-form"><div class="fields research-fields">
           <label>Rynek<select id="research-scalp-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
@@ -1043,6 +1045,38 @@
         <h4>Sygnały z publicznych transakcji</h4><div class="table-wrap research-table"><table aria-label="Sygnały scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Cena</th><th>Agresja 15 s</th><th>Agresja 60 s</th><th>Transakcje</th><th>Arkusz (5 poziomów)</th><th>Spread (%)</th><th>Ocena</th><th>Powód</th></tr></thead><tbody id="research-scalp-candidates"></tbody></table></div>
         <h4>Otwarte symulacje</h4><div class="table-wrap research-table"><table aria-label="Otwarte symulacje scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Wejście</th><th>Otwarte</th><th>Termin</th><th>Wynik netto (%)</th></tr></thead><tbody id="research-scalp-positions"></tbody></table></div>
         <h4>Historia zamkniętych symulacji</h4><div class="table-wrap research-table"><table aria-label="Zamknięte symulacje scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Wejście</th><th>Wyjście</th><th>Czas</th><th>Netto (%)</th><th>P&amp;L (USDT)</th><th>Powód</th></tr></thead><tbody id="research-scalp-history"></tbody></table></div>
+        </div>
+        <div id="research-scalp-demo-panel" hidden>
+          <p class="environment-notice">Zlecenia trafiają do Bybit Demo i korzystają ze środków demonstracyjnych. Ustawienia, pozycje i historia są wspólne z automatem Demo na tym rynku.</p>
+          <div class="fields research-fields">
+            <label>Rynek Demo<select id="scalp-demo-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
+            <label>Maksymalny czas pozycji<select id="scalp-demo-horizon"><option value="1">1 minuta</option><option value="3" selected>3 minuty</option><option value="5">5 minut</option></select></label>
+          </div>
+          <p class="muted hint">Co najwyżej jedna próba wejścia na parę w oknie 15 minut. Futures wymaga trybu jednokierunkowego, izolowanego depozytu i dźwigni 1×. Wstrzymanie blokuje nowe wejścia, a aktywna aplikacja nadal obsługuje ochronę pozycji.</p>
+          <p class="muted hint">Cel ruchu ceny wynosi 0,55% brutto. Filtr pomija sygnał, jeśli konserwatywny szacunek kosztów wejścia i wyjścia, obejmujący prowizje, spread i ustawiony poślizg, pochłania ten cel.</p>
+          <p id="scalp-demo-key" class="connection-state" role="status">Stan klucza Demo nie został odczytany.</p>
+          <div class="actions">
+            <button type="button" id="scalp-demo-key-save" disabled>Dodaj lub zmień klucz Demo</button>
+            <button type="button" id="scalp-demo-key-remove" disabled>Usuń klucz Demo</button>
+            <button type="button" id="scalp-demo-limits">Ustaw limity w Automacie Bybit Demo</button>
+          </div>
+          <p id="scalp-demo-status" class="connection-state" role="status">Oczekiwanie na stan automatu Demo…</p>
+          <p id="scalp-demo-config" class="muted hint"></p>
+          <div class="actions">
+            <button type="button" class="primary" id="scalp-demo-start" disabled>Uruchom Scalping Bybit Demo</button>
+            <button type="button" class="danger" id="scalp-demo-stop" disabled>Wstrzymaj wejścia scalpingu</button>
+            <button type="button" id="scalp-demo-refresh" disabled>Odśwież stan Demo</button>
+            <button type="button" id="scalp-demo-close" disabled>Zamknij pozycję Demo</button>
+          </div>
+          <p id="scalp-demo-feedback" class="action-status" role="status"></p>
+          <p id="scalp-demo-position" class="muted hint"></p>
+          <p id="scalp-demo-pending" class="muted hint"></p>
+          <h4>Ostatni skan scalpingu Demo</h4>
+          <p id="scalp-demo-scan" class="muted hint"></p>
+          <div class="table-wrap research-table"><table aria-label="Oceny sygnałów Scalping Bybit Demo"><thead><tr><th>Para</th><th>Kierunek</th><th>Ocena</th><th>Powód</th></tr></thead><tbody id="scalp-demo-candidates"></tbody></table></div>
+          <h4>Historia wspólnego rachunku Demo</h4>
+          <div class="table-wrap research-table"><table aria-label="Zlecenia automatu Bybit Demo dla wybranego rynku"><thead><tr><th>Czas</th><th>Para</th><th>Operacja</th><th>Stan</th><th>Wykonana ilość</th><th>Śr. cena</th><th>Opłata (USDT)</th><th>Netto (USDT)</th></tr></thead><tbody id="scalp-demo-orders"></tbody></table></div>
+        </div>
       </section>
       <section class="panel research-section" data-research-section="risk" aria-labelledby="research-risk-heading">
         <h3 id="research-risk-heading">Kalkulator Futures USDT · depozyt izolowany</h3>
@@ -1074,6 +1108,11 @@
       <p id="logs-directory" class="muted footnote" data-i18n-skip></p>
       <ol id="activity-list" aria-live="polite"><li>Oczekiwanie na silnik…</li></ol>
     </section>
+    <dialog id="scalp-demo-confirmation" aria-labelledby="scalp-demo-confirm-title">
+      <h2 id="scalp-demo-confirm-title">Potwierdzenie Bybit Demo</h2>
+      <p id="scalp-demo-confirm-details"></p>
+      <div class="actions"><button type="button" id="scalp-demo-confirm-cancel" autofocus>Anuluj</button><button type="button" class="primary" id="scalp-demo-confirm-accept">Potwierdź</button></div>
+    </dialog>
     <dialog id="application-settings" aria-labelledby="application-settings-heading">
       <div class="panel-head"><h2 id="application-settings-heading">Ustawienia aplikacji</h2><button id="close-settings" type="button" aria-label="Zamknij ustawienia">Zamknij</button></div>
       <form id="application-settings-form">

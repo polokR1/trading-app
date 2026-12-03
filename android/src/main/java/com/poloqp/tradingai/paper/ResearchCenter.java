@@ -30,7 +30,7 @@ import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 
-/** Native research screens. These controls cannot reach a real-order command. */
+/** Native research screens with a separate Bybit Demo session panel. */
 final class ResearchCenter {
     private static final String[] MARKETS = PoloqTrainingDialog.MARKETS;
     private static final int TEXT = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS;
@@ -48,6 +48,7 @@ final class ResearchCenter {
     private JSONObject riskSpec;
     private final DateFormat date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM);
     private JSONObject snapshot;
+    private LiveDialog demoDialog;
     private boolean active, reading, scalpLoaded;
     private int currentSection, loadedMarket = -1;
     private long scalpBusyUntil;
@@ -116,6 +117,9 @@ final class ResearchCenter {
         listen(decisionPeriod, this::render);
 
         LinearLayout scalp = pages[4];
+        heading(scalp, "Poloq Scalping · Bybit Demo");
+        label(scalp, "Zlecenia testowe i wykonania trafiają na konto Bybit Demo Trading. Ustaw klucz Demo i limity przed sesją.");
+        button(scalp, "Otwórz Poloq Scalping Demo", this::openDemo);
         heading(scalp, "Poloq Scalping · eksperymentalny Paper");
         label(scalp, "Symulacja obserwuje faktyczny przepływ publicznych transakcji i publiczny arkusz zleceń. Nie używa "
             + "historycznego modelu scalpingu; nie wysyła zleceń do Bybit. Wyniki uwzględniają szacowane koszty.");
@@ -163,8 +167,19 @@ final class ResearchCenter {
     void setActive(boolean enabled) {
         if (active == enabled) return;
         active = enabled;
+        if (demoDialog != null) demoDialog.setActive(enabled);
         handler.removeCallbacks(poll);
         if (enabled) { refresh(); poll.run(); }
+    }
+
+    void dismiss() {
+        setActive(false);
+        if (demoDialog != null) demoDialog.dismiss();
+    }
+
+    private void openDemo() {
+        if (demoDialog != null) demoDialog.dismiss();
+        demoDialog = new LiveDialog(activity, null, LiveCredentialStore.Venue.DEMO);
     }
 
     private void refresh() {

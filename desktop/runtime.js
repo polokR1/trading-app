@@ -41,6 +41,7 @@ const commands = Object.freeze({
   researchSnapshot: () => ({ type: "researchSnapshot" }),
   researchConfigure: options => ({ type: "researchConfigure", options }),
   scalpConfigure: options => ({ type: "scalpConfigure", options }),
+  scalpDemoStart: (market, horizonMinutes, confirmed) => ({ type: "scalpDemoStart", market, horizonMinutes, confirmed }),
   riskQuote: input => ({ type: "riskQuote", input }),
   riskInstrument: (symbol, notionalUsdt) => ({ type: "riskInstrument", symbol, notionalUsdt }),
   futuresPaperLeverage: leverage => ({ type: "futuresPaperLeverage", leverage }),
