@@ -58,6 +58,16 @@ test("linear tickers drop unusable quotes instead of manufacturing missing price
   }
 });
 
+test("optional public Open Interest is included only when finite and nonnegative", async () => {
+  const client = clientFor({ result: result([tick("BTCUSDT", { openInterest: "123.4", openInterestValue: "567.8" }),
+    tick("ETHUSDT", { openInterest: "NaN", openInterestValue: "-1" })]) });
+  const [btc, eth] = (await client.linearTickers()).tickers;
+  assert.equal(btc.openInterest, 123.4);
+  assert.equal(btc.openInterestValue, 567.8);
+  assert.equal(Object.hasOwn(eth, "openInterest"), false);
+  assert.equal(Object.hasOwn(eth, "openInterestValue"), false);
+});
+
 test("linear feeds reject stale or future exchange envelopes", async () => {
   for (const time of [NOW - 60_001, NOW + 2001, "1795127100000", 0]) {
     await assert.rejects(clientFor({ time, result: result([tick()]) }).linearTickers(), invalid);

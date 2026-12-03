@@ -19,6 +19,7 @@ const allowedResources = new Set([
   pathToFileURL(path.join(__dirname, "spot-study-ui.js")).href,
   pathToFileURL(path.join(__dirname, "navigation-ui.js")).href,
   pathToFileURL(path.join(__dirname, "research-center-ui.js")).href,
+  pathToFileURL(path.join(__dirname, "market-intelligence-ui.js")).href,
   pathToFileURL(path.join(__dirname, "i18n.js")).href,
   pathToFileURL(path.join(__dirname, "desktop.css")).href,
   pathToFileURL(path.join(__dirname, "..", "style.css")).href

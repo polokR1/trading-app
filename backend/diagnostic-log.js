@@ -75,7 +75,7 @@ const OPERATIONS = new Set(["autoStart", "autoStop", "autoConfigure", "autoFutur
   "saveAppSettings", "manageConnection", "demoOrderConnection", "demoPlaceOrder", "demoCancelOrder", "demoResolveUnknown",
   "refreshAccount", "refreshDemo", "demoRefreshOrders", "saveModelSettings", "exchangeConfigure", "exchangeStart", "exchangeStop",
   "exchangeRefresh", "exchangeRiskAdvice", "exchangeClose", "exchangeConnection", "exchangeSettle",
-  "strategy-memory", "poloq-history", "poloq-insights", "poloq-scalping"]);
+  "strategy-memory", "poloq-history", "poloq-insights", "poloq-scalping", "market-intelligence", "intelligenceConfigure", "intelligenceRefresh", "intelligenceStudy"]);
 const ENUMS = {
   environment: new Set(["paper-auto", "paper-futures", "paper", "paper-market", "bybit-demo", "live", "demo-trading", "live-trading"]),
   market: new Set(["spot", "futures"]), risk: new Set(["low", "medium", "high"]), side: new Set(["long", "short"]),

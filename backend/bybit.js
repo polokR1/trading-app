@@ -649,7 +649,12 @@ class BybitClient {
       const nextFundingAt = stringTimestamp(row.nextFundingTime);
       if (price > 0 && bid > 0 && ask >= bid && mark > 0 && turnover >= 0 && Number.isFinite(fundingRate)
           && nextFundingAt >= time && nextFundingAt <= time + DAY_MS) {
-        tickers.push({ symbol: row.symbol, price, bid, ask, mark, turnover, fundingRate, nextFundingAt });
+        // Optional public metrics for Market Intelligence; an absent field is
+        // not zero and does not affect the existing trading eligibility rules.
+        const openInterest = strictNumber(row.openInterest), openInterestValue = strictNumber(row.openInterestValue);
+        tickers.push({ symbol: row.symbol, price, bid, ask, mark, turnover, fundingRate, nextFundingAt,
+          ...(openInterest >= 0 && openInterest <= 1e15 ? { openInterest } : {}),
+          ...(openInterestValue >= 0 && openInterestValue <= 1e15 ? { openInterestValue } : {}) });
       }
     }
     return { time, tickers };

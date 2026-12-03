@@ -19,6 +19,7 @@
   <script defer src="spot-study-ui.js"></script>
   <script defer src="navigation-ui.js"></script>
   <script defer src="research-center-ui.js"></script>
+  <script defer src="market-intelligence-ui.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body>
@@ -36,6 +37,7 @@
       <button id="live-tab" type="button" aria-pressed="false">Live · podgląd</button>
       <button id="exchange-auto-tab" type="button" aria-controls="exchange-auto-panel" aria-pressed="false">Automat Bybit</button>
       <button id="research-center-tab" type="button" aria-controls="research-center" aria-pressed="false">Poloq · Centrum</button>
+      <button id="market-intelligence-tab" type="button" aria-controls="market-intelligence" aria-pressed="false">Market Intelligence</button>
     </nav>
 
     <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
@@ -1101,6 +1103,60 @@
       </section>
     </section>
 
+    <section id="market-intelligence" hidden aria-labelledby="intelligence-heading" data-i18n-skip>
+      <div class="panel research-summary">
+        <div class="panel-head"><div><h2 id="intelligence-heading">Poloq Market Intelligence</h2><p class="muted hint">Wiadomości, kalendarz gospodarczy i reakcje rynku Spot / Futures.</p></div>
+          <div class="actions"><button id="intelligence-toggle" type="button" class="primary" disabled>Włącz obserwacje</button><button id="intelligence-refresh" type="button" disabled>Odśwież źródła</button></div></div>
+        <p id="intelligence-status" class="connection-state" role="status" aria-live="polite">Oczekiwanie na stan silnika…</p>
+        <p id="intelligence-feedback" class="action-status" role="status"></p>
+        <p class="environment-notice">To moduł badawczy korzystający z danych publicznych. Nie składa zleceń, nie wybiera kierunku ani dźwigni i nie zmienia ustawień Paper, Demo ani Live.</p>
+        <p class="muted footnote">Źródła nie są monitorowane, gdy moduł jest wyłączony lub silnik nie działa. Uśpienie komputera powoduje luki w danych. Adresy informacji można skopiować do zewnętrznej przeglądarki.</p>
+      </div>
+      <section class="panel research-section" data-intelligence-section="overview" aria-labelledby="intelligence-overview-heading">
+        <h3 id="intelligence-overview-heading">Stan obserwacji i zgromadzonych danych</h3>
+        <div class="metrics financial-metrics research-metrics"><div><small>Wiadomości</small><strong id="intelligence-news-count">—</strong></div><div><small>Wydarzenia z kalendarza</small><strong id="intelligence-calendar-count">—</strong></div><div><small>Pomiary reakcji</small><strong id="intelligence-measured-count">—</strong></div><div><small>Braki pomiarów</small><strong id="intelligence-missing-count">—</strong></div></div>
+        <p class="muted hint" id="intelligence-coverage">Nie odczytano jeszcze stanu modułu.</p>
+        <dl class="data-pairs"><div><dt>Notowania Spot</dt><dd id="intelligence-spot-status">—</dd></div><div><dt>Notowania Futures</dt><dd id="intelligence-futures-status">—</dd></div></dl>
+        <h4>Obserwowane pary</h4><p id="intelligence-symbol-list">—</p><h4>Metoda badania</h4><p id="intelligence-disclaimer" class="muted hint">Zmiany ceny po wydarzeniu nie dowodzą związku przyczynowego ani przyszłej rentowności strategii.</p>
+        <p class="muted footnote">Wyniki historyczne powstają tylko na podstawie zapisanych zdarzeń i rzeczywistych odczytów. Brak danych nie jest zastępowany zerem.</p>
+      </section>
+      <section class="panel research-section" data-intelligence-section="intel-news" aria-labelledby="intelligence-news-heading">
+        <h3 id="intelligence-news-heading">Wiadomości i komunikaty</h3>
+        <div class="fields research-fields"><label>Szukaj w tytule, kategorii lub parach<input id="intelligence-news-filter" type="search" maxlength="120" autocomplete="off" placeholder="BTC, inflacja, SEC"></label><label>Znaczenie<select id="intelligence-news-importance"><option value="all">Wszystkie</option><option value="high">Wysokie</option></select></label></div>
+        <p class="muted hint">Klasyfikacja tematów jest orientacyjna. Czas odebrania może różnić się od czasu publikacji; agregowane wiadomości nie stanowią potwierdzonych sygnałów kupna ani sprzedaży.</p>
+        <p id="intelligence-news-coverage" class="muted intel-coverage"></p>
+        <div class="table-wrap research-table intel-table"><table aria-labelledby="intelligence-news-heading"><thead><tr><th>Publikacja / odebranie</th><th>Źródło / wiadomość / adres</th><th>Kategoria</th><th>Znaczenie</th><th>Powiązane pary</th></tr></thead><tbody id="intelligence-news-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-intelligence-section="intel-calendar" aria-labelledby="intelligence-calendar-heading">
+        <h3 id="intelligence-calendar-heading">Kalendarz gospodarczy</h3>
+        <label>Okres<select id="intelligence-calendar-filter"><option value="future">Nadchodzące</option><option value="all">Wszystkie zapisane</option><option value="past">Przeszłe</option></select></label>
+        <p class="muted hint">Godziny są wyświetlane w lokalnej strefie urządzenia. Termin zaplanowany nie jest potwierdzeniem rzeczywistego czasu publikacji ani wartości wskaźnika.</p>
+        <p id="intelligence-calendar-coverage" class="muted intel-coverage"></p>
+        <div class="table-wrap research-table intel-table"><table aria-labelledby="intelligence-calendar-heading"><thead><tr><th>Termin / stan</th><th>Źródło / wydarzenie / adres</th><th>Kategoria</th><th>Znaczenie</th></tr></thead><tbody id="intelligence-calendar-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-intelligence-section="intel-reactions" aria-labelledby="intelligence-reactions-heading">
+        <h3 id="intelligence-reactions-heading">Reakcje po zdarzeniach</h3>
+        <div class="fields research-fields"><label>Rynek<select id="intelligence-reaction-market"><option value="all">Wszystkie</option><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label><label>Para<input id="intelligence-reaction-symbol" maxlength="36" type="search" autocomplete="off" placeholder="BTCUSDT"></label></div>
+        <p class="muted hint">Zmiana ceny w procentach względem zarejestrowanego punktu odniesienia, nie wynik transakcji netto. Dodatkowe publiczne dane (przepływ transakcji, funding, Open Interest i likwidacje Futures) pojawiają się tylko po rzeczywistym odczycie. Wartości likwidacji są szacunkami według ceny bankructwa. Aplikacja nie odtwarza pominiętych obserwacji przy braku połączenia.</p><p id="intelligence-reaction-coverage" class="muted intel-coverage"></p>
+        <div class="table-wrap research-table intel-table"><table aria-labelledby="intelligence-reactions-heading"><thead><tr><th>Zdarzenie</th><th>Rynek / para</th><th>Odczyt bazowy</th><th>1 min</th><th>5 min</th><th>15 min</th><th>30 min</th><th>60 min</th></tr></thead><tbody id="intelligence-reaction-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-intelligence-section="intel-study" aria-labelledby="intelligence-study-heading">
+        <h3 id="intelligence-study-heading">Badanie historyczne reakcji</h3>
+        <p class="muted hint">Badanie na lokalnie zapisanych obserwacjach, z późniejszą próbą walidacyjną. Nawet zgodny kierunek nie jest dowodem przewagi po kosztach. Zebrane wyniki nie sterują żadnym automatem.</p>
+        <form id="intelligence-study-form"><div class="fields research-fields"><label>Zakres maksymalny<select id="intelligence-study-days"><option value="1">1 dzień</option><option value="3">3 dni</option><option value="7">7 dni</option><option value="30" selected>30 dni</option><option value="90">90 dni</option><option value="180">180 dni</option><option value="365">365 dni</option></select></label><label>Horyzont reakcji<select id="intelligence-study-horizon"><option value="1">1 minuta</option><option value="5">5 minut</option><option value="15" selected>15 minut</option><option value="30">30 minut</option><option value="60">60 minut</option></select></label></div><button class="primary" id="intelligence-study-run" type="submit" disabled>Przelicz dostępne obserwacje</button></form>
+        <p id="intelligence-study-status" class="action-status" role="status"></p><p id="intelligence-study-summary" class="muted hint"></p><p id="intelligence-study-disclaimer" class="muted footnote"></p>
+        <div class="table-wrap research-table intel-table"><table aria-labelledby="intelligence-study-heading"><thead><tr><th>Kategoria</th><th>Rynek / para</th><th>Próbki</th><th>Wcześniejsza próba</th><th>Późniejsza próba</th><th>Zgodność kierunku (%)</th><th>Wynik badania</th></tr></thead><tbody id="intelligence-study-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-intelligence-section="intel-sources" aria-labelledby="intelligence-sources-heading">
+        <h3 id="intelligence-sources-heading">Źródła, połączenia i ustawienia</h3>
+        <p class="muted hint">Połączenia korzystają z publicznych źródeł informacji. Nie wymagają kluczy handlowych i nie otrzymują danych portfela. Włączenie obserwacji umożliwia pobieranie źródeł w tle.</p>
+        <form id="intelligence-settings-form"><div class="fields research-fields"><label>Do 5 różnych par USDT (oddziel przecinkami)<input id="intelligence-symbols" type="text" maxlength="190" autocomplete="off" placeholder="BTCUSDT, ETHUSDT, SOLUSDT"></label></div>
+          <div id="intelligence-source-options" class="intel-source-options" aria-label="Publiczne źródła do pobierania"></div><div class="actions"><button class="primary" id="intelligence-save" type="submit" disabled>Zapisz konfigurację obserwacji</button><button id="intelligence-discard" type="button" disabled>Odrzuć zmiany</button></div></form><p id="intelligence-settings-feedback" class="action-status" role="status"></p>
+        <div class="table-wrap research-table intel-table"><table aria-labelledby="intelligence-sources-heading"><thead><tr><th>Źródło / adres</th><th>Stan</th><th>Ostatni sukces</th><th>Następny odczyt</th><th>Szczegóły</th></tr></thead><tbody id="intelligence-sources-list"></tbody></table></div>
+        <h4>Nastroje społecznościowe — dostęp niepodłączony</h4><p class="muted hint">Reddit, X i Telegram nie są automatycznie pobierane. Wymagają osobnej autoryzacji i zgodności z zasadami użycia danych. Moduł nie prezentuje fikcyjnych ocen sentymentu ani nie traktuje plotek jako faktów.</p><ul id="intelligence-unconnected-sources" class="research-reasons"></ul>
+      </section>
+    </section>
+
     <section class="panel activity-panel" aria-labelledby="activity-heading">
       <div class="panel-head"><h3 id="activity-heading">Co robi aplikacja</h3><div class="actions"><button id="open-logs" type="button">Otwórz dziennik</button><button id="activity-clear" type="button">Wyczyść</button></div></div>
       <p class="muted hint">Ostatnie działania i błędy z bieżącej sesji.</p>
@@ -1140,6 +1196,8 @@
       <h3>Auto Futures Paper</h3>
       <p>Wybierz poziom ryzyka i uruchom symulację long i short na osobnym rachunku 1×. Włącz ją ponownie po restarcie. Dzienny cel zysku dotyczy zakładki Auto Paper Spot.</p>
       <p>Model korzysta z 280–400 zamkniętych świec 15-minutowych. Ostatnie 80 świec służy do oceny historycznych decyzji. Oficjalne komunikaty Bybit są filtrem ostrzeżeń. Fora i inne portale nie są źródłem sygnałów.</p>
+      <h3>Market Intelligence</h3>
+      <p>Otwórz Market Intelligence → Źródła i ustawienia, aby wybrać do pięciu par USDT i źródła publiczne. Następnie włącz obserwacje. Sprawdź stan pobierania wiadomości, terminy gospodarcze oraz zapisane reakcje w horyzontach 1–60 minut. Badania historyczne obejmują wyłącznie lokalnie zgromadzone pomiary. Żadna operacja w tym module nie składa zleceń ani nie zmienia strategii.</p>
       <h3>Dziennik aplikacji</h3>
       <p>W sekcji Co robi aplikacja kliknij Otwórz dziennik. Pliki obejmują kolejne odczyty stanu silnika, skany, powody braku wejść, transakcje Paper i błędy.</p>
       <h3>Podłączenie konta</h3>

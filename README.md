@@ -26,6 +26,8 @@ Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.11.2.exe` albo uruch
 
 Wersja 0.8.0 dodaje opcjonalny dzienny cel Auto Paper: procent netto, kolejne 24 godziny oraz wybór między obserwacją wyniku a zamknięciem pozycji i przerwą po osiągnięciu celu. Cel nie zwiększa ryzyka ani nie wymusza zleceń. Starsze tryby Paper wyraźnie pokazują, kiedy automatyczne wejścia są wyłączone. [Dzienny cel i wyjaśnienie trybów](docs/DAILY-GOAL.md) · [Weryfikacja](docs/VERIFICATION-0.8.0.md)
 
+**Market Intelligence (0.13.0)** to niezależny obserwator wiadomości, kalendarza i reakcji Spot/Futures na publiczne wydarzenia. Umożliwia ręczny start, wybór par i źródeł, zapis SQLite oraz chronologiczne badanie lokalnych pomiarów. Nie składa zleceń. [Instrukcja i ograniczenia](docs/MARKET-INTELLIGENCE.md)
+
 Do pracy ze źródłami potrzebujesz Node.js >=22.13:
 
 ```powershell

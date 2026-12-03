@@ -65,15 +65,17 @@ public final class MainActivity extends Activity {
     private View alertPermissionStatus;
     private PaperService.State lastState;
     private ResearchCenter researchCenter;
+    private MarketIntelligencePanel intelligencePanel;
     private TextView homeSummary, spotHistory, futuresHistory;
     private int mainPage, subPage, paperPage;
-    private final int[] lastSubpages = new int[5];
+    private final int[] lastSubpages = new int[6];
     private final int[] paperSubpages = new int[2];
-    private static final String[] MAIN_TABS = {"Pulpit", "Paper", "Live", "Centrum Poloq", "Ustawienia"};
+    private static final String[] MAIN_TABS = {"Pulpit", "Paper", "Live", "Centrum Poloq", "Ustawienia", "Market Intelligence"};
     private static final String[] PAPER_TABS = {"Spot", "Futures", "Porównanie"};
     private static final String[] PAPER_SECTIONS = {"Przegląd", "Pozycje i historia", "Ustawienia"};
     private static final String[] LIVE_TABS = {"Sterowanie", "Pozycja i zlecenia", "Limity i API"};
     private static final String[] RESEARCH_TABS = {"Monitoring", "Modele", "Decyzje", "Trening", "Scalping", "Kalkulator Futures"};
+    private static final String[] INTELLIGENCE_TABS = {"Przegląd", "Wiadomości", "Kalendarz", "Reakcje", "Badanie", "Źródła"};
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             render();
@@ -126,12 +128,13 @@ public final class MainActivity extends Activity {
         liveDialog = new LiveDialog(this, findViewById(R.id.page_live));
         findViewById(R.id.live_panel).setVisibility(View.GONE);
         researchCenter = new ResearchCenter(this, findViewById(R.id.page_research));
+        intelligencePanel = new MarketIntelligencePanel(this, findViewById(R.id.page_intelligence));
         homeSummary = findViewById(R.id.home_summary);
         spotHistory = findViewById(R.id.spot_history_summary);
         futuresHistory = findViewById(R.id.futures_history_summary);
         findViewById(R.id.pause_everything).setOnClickListener(v -> new AlertDialog.Builder(this)
             .setTitle(R.string.navigation_pause_all)
-            .setMessage("Wstrzymaj Paper, nowe wejścia Demo i Live, symulację scalpingu oraz trening. Nadal możesz monitorować ochronę otwartych pozycji giełdowych.")
+            .setMessage("Wstrzymaj Paper, nowe wejścia Demo i Live, scalping, trening i Market Intelligence. Nadal możesz monitorować ochronę otwartych pozycji giełdowych.")
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton("Wstrzymaj", (dialog, button) ->
                 startService(new Intent(this, PaperService.class).setAction(PaperService.STOP)))
@@ -179,6 +182,7 @@ public final class MainActivity extends Activity {
             case 1 -> PAPER_TABS;
             case 2 -> LIVE_TABS;
             case 3 -> RESEARCH_TABS;
+            case 5 -> INTELLIGENCE_TABS;
             default -> new String[0];
         };
         subPage = clampPage(lastSubpages[mainPage], subs.length);
@@ -194,10 +198,11 @@ public final class MainActivity extends Activity {
             case 1 -> 1;
             case 2 -> 2;
             case 3 -> subPage == 3 ? 3 : 4;
+            case 5 -> 6;
             default -> 5;
         };
         showOnly(visible, R.id.page_home, R.id.page_paper, R.id.page_live, R.id.page_poloq,
-            R.id.page_research, R.id.page_more);
+            R.id.page_research, R.id.page_more, R.id.page_intelligence);
         if (mainPage == 1) {
             showOnly(paperPage, R.id.page_spot, R.id.page_futures, R.id.page_compare);
             if (paperPage < 2) {
@@ -214,6 +219,8 @@ public final class MainActivity extends Activity {
         trainingDialog.setActive(resumed && visible == 3);
         if (visible == 4) researchCenter.setSection(subPage);
         researchCenter.setActive(resumed && visible == 4);
+        if (visible == 6) intelligencePanel.setSection(subPage);
+        intelligencePanel.setActive(resumed && visible == 6);
         if (scrollToTop) ((ScrollView) findViewById(R.id.content_scroll)).scrollTo(0, 0);
         var edit = getPreferences(MODE_PRIVATE).edit().putInt("mainPage", mainPage).putInt("paperPage", paperPage);
         for (int i = 0; i < lastSubpages.length; i++) edit.putInt("subPage" + i, lastSubpages[i]);
@@ -239,6 +246,7 @@ public final class MainActivity extends Activity {
         liveDialog.setActive(false);
         trainingDialog.setActive(false);
         researchCenter.setActive(false);
+        intelligencePanel.setActive(false);
         super.onPause();
     }
 
@@ -248,6 +256,7 @@ public final class MainActivity extends Activity {
         if (liveDialog != null) liveDialog.dismiss();
         if (trainingDialog != null) trainingDialog.dismiss();
         if (researchCenter != null) researchCenter.dismiss();
+        if (intelligencePanel != null) intelligencePanel.setActive(false);
         super.onDestroy();
     }
 
@@ -455,7 +464,8 @@ public final class MainActivity extends Activity {
         if (mainPage == 0) {
             homeSummary.setText("Paper Spot: " + spotStatus.getText() + "\n\nPaper Futures: " + futuresStatus.getText()
                 + "\n\nPorównanie: " + cooldownStatus.getText()
-                + "\n\nLive: wejdź do zakładki Live, aby zobaczyć stan rachunku. Zmiana zakładki nie aktywuje Live.");
+                + "\n\nLive: wejdź do zakładki Live, aby zobaczyć stan rachunku. Zmiana zakładki nie aktywuje Live."
+                + "\n\nMarket Intelligence: osobna obserwacja wiadomości, kalendarza i reakcji rynku. Otwarcie zakładki nie uruchamia zbierania.");
         }
         if (mainPage == 1 && paperPage < 2 && paperSubpages[paperPage] == 1) {
             TextView history = paperPage == 0 ? spotHistory : futuresHistory;

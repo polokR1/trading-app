@@ -67,6 +67,23 @@ function publicMarketFetch(fetch) {
   };
 }
 
+// External news is a separate read-only transport. Bybit keys, cookies and
+// private routes are never accepted here; feed URLs themselves are fixed by
+// the shared Market Intelligence engine, not entered by users or feed data.
+function publicIntelligenceFetch(fetch, isAllowedUrl) {
+  return async (input, options) => {
+    const url = new URL(input);
+    const headers = new Headers(options?.headers);
+    if (url.protocol !== "https:" || url.username || url.password || url.hash || !isAllowedUrl(url.href)
+        || options?.method !== "GET" || options.body !== undefined
+        || [...headers.keys()].some(name => !["accept", "user-agent"].includes(name))) throw blocked();
+    return fetch(url.href, {
+      method: "GET", headers, signal: options.signal,
+      redirect: "error", credentials: "omit", cache: "no-store"
+    });
+  };
+}
+
 function tradingMarketFetch(fetch, origin) {
   const publicFetch = publicMarketFetch(fetch);
   return async (input, options) => {
@@ -155,6 +172,7 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   const { BybitClient } = require(join(backend, "bybit.js"));
   const { DiagnosticLog } = require(join(backend, "diagnostic-log.js"));
   const { TradingService } = require(join(backend, "service.js"));
+  const { isIntelligenceUrl } = require(join(backend, "market-intelligence.js"));
   const client = new BybitClient({ fetch: publicMarketFetch(fetch), timeoutMs: MARKET_REQUEST_TIMEOUT_MS });
   const liveClient = new BybitClient({ fetch: liveMarketFetch(fetch), timeoutMs: MARKET_REQUEST_TIMEOUT_MS });
   const demoClient = new BybitClient({ fetch: demoMarketFetch(fetch), timeoutMs: MARKET_REQUEST_TIMEOUT_MS });
@@ -191,6 +209,7 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   };
   const service = new TradingService(root, {
     bybit,
+    intelligenceFetch: publicIntelligenceFetch(fetch, isIntelligenceUrl),
     diagnosticsLog,
     WebSocketImpl: typeof globalThis.WebSocket === "function" ? PublicTradeSocket : null,
     trainingWorkerImpl,
@@ -204,6 +223,11 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     },
     manageCredentials: refuseCredentials
   });
+  // A new Android runtime never resumes monitoring after process death.
+  // The user must start the foreground observer explicitly in this session.
+  if (service.dispatch({ type: "intelligenceSnapshot" }).config?.enabled === true) {
+    service.dispatch({ type: "intelligenceConfigure", options: { enabled: false } });
+  }
   const paperMarket = market => {
     if (typeof market !== "string" || !Object.hasOwn(PAPER_MARKETS, market)) throw blocked();
     return PAPER_MARKETS[market];
@@ -257,6 +281,10 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     return service.dispatch({ type: "modelSettings", environment, market }).settings;
   };
   const spotStudy = type => service.dispatch({ type: "spotStudy" + type });
+  const intelligenceView = type => options => {
+    const status = service.dispatch({ type, ...(options === undefined ? {} : { options }) });
+    return { ...status, enabled: status.config?.enabled === true };
+  };
   let ticks = 0;
   const tick = () => {
     service.tick();
@@ -326,6 +354,15 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     },
     researchSnapshot() {
       return service.dispatch({ type: "researchSnapshot" });
+    },
+    intelligenceSnapshot: intelligenceView("intelligenceSnapshot"),
+    intelligenceConfigure: intelligenceView("intelligenceConfigure"),
+    intelligenceRefresh: intelligenceView("intelligenceRefresh"),
+    intelligenceStudy(options) {
+      return service.dispatch({ type: "intelligenceStudy", options });
+    },
+    intelligenceActive() {
+      return Boolean(service.intelligence?.enabled || service.intelligenceRefreshJob);
     },
     researchConfigure(options) {
       paperMarket(options?.market);
@@ -414,4 +451,4 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   };
 }
 
-module.exports = { createPaperRuntime, publicMarketFetch, liveMarketFetch, demoMarketFetch };
+module.exports = { createPaperRuntime, publicMarketFetch, publicIntelligenceFetch, liveMarketFetch, demoMarketFetch };

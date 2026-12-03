@@ -51,6 +51,8 @@ public final class PaperService extends Service {
     private static final String SCALP_OPTIONS = "scalpOptions";
     private static final String LIVE = "com.poloqp.tradingai.paper.LIVE";
     private static final String SCALP_DEMO = "com.poloqp.tradingai.paper.SCALP_DEMO";
+    private static final String INTELLIGENCE = "com.poloqp.tradingai.paper.INTELLIGENCE";
+    private static final String INTELLIGENCE_OPTIONS = "intelligenceOptions";
     private static final String LIVE_ACTION = "liveAction";
     private static final String DEMO_HORIZON = "demoHorizon";
     static final String MARKET = "market";
@@ -84,6 +86,7 @@ public final class PaperService extends Service {
     private static volatile String liveError = "";
     private static volatile String demoError = "";
     private static volatile String scalpError = "";
+    private static volatile String intelligenceError = "";
     private PowerManager.WakeLock wakeLock;
     private Session session;
     private int notificationText;
@@ -186,7 +189,8 @@ public final class PaperService extends Service {
 
     private record SettingsRequest(String market, String risk, String settings, Consumer<String> done) {}
     private record SettingsResult(Report report, String error) {}
-    private enum ResearchAction { STRATEGY, SAVE, STATUS, START, CANCEL, INSIGHTS, CONFIGURE, RISK, SCALP, LEVERAGE }
+    private enum ResearchAction { STRATEGY, SAVE, STATUS, START, CANCEL, INSIGHTS, CONFIGURE, RISK, SCALP, LEVERAGE,
+        INTELLIGENCE_STATUS, INTELLIGENCE_CONFIGURE, INTELLIGENCE_REFRESH, INTELLIGENCE_STUDY }
     private record ResearchRequest(ResearchAction action, String market, String value, BiConsumer<JSONObject, String> done) {}
     private record ResearchResult(JSONObject snapshot, String error) {}
     private record RiskLookup(String symbol, double notional, BiConsumer<JSONObject, String> done) {}
@@ -216,7 +220,10 @@ public final class PaperService extends Service {
         volatile boolean stopExchange;
         volatile boolean scalp;
         volatile boolean stopScalp;
+        volatile boolean intelligence;
+        volatile boolean stopIntelligence;
         PendingRisk pendingRisk;
+        final ConcurrentLinkedQueue<ResearchRequest> intelligenceRequests = new ConcurrentLinkedQueue<>();
         final ConcurrentLinkedQueue<String> scalpRequests = new ConcurrentLinkedQueue<>();
         final ConcurrentLinkedQueue<String> trainingStarts = new ConcurrentLinkedQueue<>();
         final ConcurrentLinkedQueue<ExchangeRequest> exchangeRequests = new ConcurrentLinkedQueue<>();
@@ -256,6 +263,22 @@ public final class PaperService extends Service {
 
     static void configureInsights(Context context, JSONObject options, BiConsumer<JSONObject, String> done) {
         queueResearch(context, new ResearchRequest(ResearchAction.CONFIGURE, "", options.toString(), done));
+    }
+
+    static void readMarketIntelligence(Context context, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.INTELLIGENCE_STATUS, "", "", done));
+    }
+
+    static void studyMarketIntelligence(Context context, JSONObject options, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.INTELLIGENCE_STUDY, "", options.toString(), done));
+    }
+
+    // A user-visible foreground session owns all network work, even when
+    // no trading or training is active. Null options mean one manual refresh.
+    static void marketIntelligenceCommand(Context context, JSONObject options) {
+        Intent intent = new Intent(context, PaperService.class).setAction(INTELLIGENCE);
+        if (options != null) intent.putExtra(INTELLIGENCE_OPTIONS, options.toString());
+        context.startForegroundService(intent);
     }
 
     static void saveFuturesLeverage(Context context, int leverage, BiConsumer<JSONObject, String> done) {
@@ -422,6 +445,10 @@ public final class PaperService extends Service {
                             case 'RISK': report = paperRuntime.riskQuote(JSON.parse(researchValue)); break;
                             case 'SCALP': report = paperRuntime.scalpConfigure(JSON.parse(researchValue)); break;
                             case 'LEVERAGE': report = paperRuntime.saveFuturesLeverage(Number(researchValue)); break;
+                            case 'INTELLIGENCE_STATUS': report = paperRuntime.intelligenceSnapshot(); break;
+                            case 'INTELLIGENCE_CONFIGURE': report = paperRuntime.intelligenceConfigure(JSON.parse(researchValue)); break;
+                            case 'INTELLIGENCE_REFRESH': report = paperRuntime.intelligenceRefresh(); break;
+                            case 'INTELLIGENCE_STUDY': report = paperRuntime.intelligenceStudy(JSON.parse(researchValue)); break;
                         }
                         return JSON.stringify({ report });
                     } catch (error) {
@@ -434,6 +461,7 @@ public final class PaperService extends Service {
             if (result.has("error")) return new ResearchResult(null, result.getString("error"));
             JSONObject snapshot = result.getJSONObject("report");
             if (request.action() == ResearchAction.INSIGHTS) snapshot.put("scalpOperationError", scalpError);
+            if (request.action() == ResearchAction.INTELLIGENCE_STATUS) snapshot.put("operationError", intelligenceError);
             TrainingOutcome previous = trainingOutcome;
             if (request.action() == ResearchAction.STATUS && previous != null
                     && "idle".equals(snapshot.optString("state"))) {
@@ -636,6 +664,8 @@ public final class PaperService extends Service {
                     session.exchangeRequests.removeIf(request -> request.action() == LiveAction.START);
                     session.scalpRequests.clear();
                     session.stopScalp = true;
+                    session.intelligenceRequests.clear();
+                    session.stopIntelligence = true;
                 }
                 var previous = session.request;
                 int markets = previous.markets() & ~intent.getIntExtra(MARKET, ALL_MARKETS);
@@ -670,6 +700,16 @@ public final class PaperService extends Service {
                 Session active = session;
                 if (active == null || !enqueueScalp(active, options)) start(new MarketRequest(0, null), null, null, options);
             } else if (session == null) stopSelf();
+        } else if (INTELLIGENCE.equals(action)) {
+            String options = intent.getStringExtra(INTELLIGENCE_OPTIONS);
+            if (options == null || options.length() <= 4096) {
+                intelligenceError = "";
+                var request = new ResearchRequest(options == null ? ResearchAction.INTELLIGENCE_REFRESH
+                    : ResearchAction.INTELLIGENCE_CONFIGURE, "", options == null ? "" : options, null);
+                Session active = session;
+                if (active == null || !enqueueIntelligence(active, request))
+                    start(new MarketRequest(0, null), null, null, null, request);
+            } else if (session == null) stopSelf();
         } else if (LIVE.equals(action) || SCALP_DEMO.equals(action)) {
             int market = intent.getIntExtra(MARKET, 0);
             String operation = intent.getStringExtra(LIVE_ACTION);
@@ -701,6 +741,14 @@ public final class PaperService extends Service {
         }
     }
 
+    private static boolean enqueueIntelligence(Session active, ResearchRequest request) {
+        synchronized (active) {
+            if (active.exiting) return false;
+            active.intelligenceRequests.add(request);
+            return true;
+        }
+    }
+
     private static boolean enqueueExchange(Session active, ExchangeRequest request) {
         synchronized (active) {
             if (active.exiting) return false;
@@ -722,6 +770,7 @@ public final class PaperService extends Service {
         int markets = request.markets();
         Phase phase = markets == 0 && !active.live && !active.demo && active.exchangeRequests.isEmpty()
             && !active.training && active.trainingStarts.isEmpty() && !active.scalp && active.scalpRequests.isEmpty()
+            && !active.intelligence && active.intelligenceRequests.isEmpty()
             ? Phase.STOPPING : state.phase();
         state = new State(phase, markets, state.report());
         if (phase == Phase.STOPPING) publishNotification(R.string.engine_stopping);
@@ -736,8 +785,14 @@ public final class PaperService extends Service {
     }
 
     private void start(MarketRequest request, String trainingOptions, ExchangeRequest exchangeRequest, String scalpOptions) {
+        start(request, trainingOptions, exchangeRequest, scalpOptions, null);
+    }
+
+    private void start(MarketRequest request, String trainingOptions, ExchangeRequest exchangeRequest, String scalpOptions,
+                       ResearchRequest intelligenceRequest) {
         Session active = new Session(request);
         if (scalpOptions != null) active.scalpRequests.add(scalpOptions);
+        if (intelligenceRequest != null) active.intelligenceRequests.add(intelligenceRequest);
         if (trainingOptions != null) active.trainingStarts.add(trainingOptions);
         if (exchangeRequest != null) active.exchangeRequests.add(exchangeRequest);
         session = active;
@@ -846,7 +901,7 @@ public final class PaperService extends Service {
                 appliedRequest = request;
                 nextTick = now + TICK_INTERVAL_MS;
                 nextStatus = nextLog = 0;
-            } else if ((requested != 0 || active.live || active.demo || active.scalp) && now >= nextTick) {
+            } else if ((requested != 0 || active.live || active.demo || active.scalp || active.intelligence) && now >= nextTick) {
                 runtime.getExecutor("""
                     if (globalThis.paperRuntimeError) throw paperRuntimeError;
                     paperRuntime.tick();
@@ -856,9 +911,11 @@ public final class PaperService extends Service {
             advanceTraining(runtime, active);
             advanceExchange(runtime, active);
             advanceScalp(runtime, active);
+            advanceIntelligence(runtime, active);
             synchronized (active) {
                 if (active.request == request && requested == 0 && !active.training && active.trainingStarts.isEmpty()
-                        && !active.live && !active.demo && active.exchangeRequests.isEmpty() && !active.scalp && active.scalpRequests.isEmpty()) {
+                        && !active.live && !active.demo && active.exchangeRequests.isEmpty() && !active.scalp && active.scalpRequests.isEmpty()
+                        && !active.intelligence && active.intelligenceRequests.isEmpty()) {
                     active.exiting = true;
                 }
             }
@@ -875,7 +932,8 @@ public final class PaperService extends Service {
                 boolean live = active.live;
                 boolean demo = active.demo;
                 boolean scalp = active.scalp;
-                MAIN.post(() -> showStatus(active, request, report, training, live, demo, scalp, error));
+                boolean intelligence = active.intelligence;
+                MAIN.post(() -> showStatus(active, request, report, training, live, demo, scalp, intelligence, error));
                 nextStatus = now + STATUS_INTERVAL_MS;
                 if (now >= nextLog) {
                     Log.i(TAG, "Paper status Spot=" + report.spot().running() + " Futures=" + report.futures().running()
@@ -932,6 +990,24 @@ public final class PaperService extends Service {
             scalpError = result.error() == null ? "" : result.error();
             if (result.error() == null) active.scalp = result.snapshot().optBoolean("active");
         }
+    }
+
+    private void advanceIntelligence(NodeRuntime runtime, Session active) throws Exception {
+        if (active.stopIntelligence) {
+            active.stopIntelligence = false;
+            var result = applyResearch(this, runtime, new ResearchRequest(ResearchAction.INTELLIGENCE_CONFIGURE,
+                "", "{\"enabled\":false}", null));
+            if (result.error() == null) active.intelligence = false;
+            else intelligenceError = result.error();
+        }
+        var request = active.intelligenceRequests.poll();
+        if (request != null) {
+            var result = applyResearch(this, runtime, request);
+            intelligenceError = result.error() == null ? "" : result.error();
+            if (result.error() == null) active.intelligence = result.snapshot().optBoolean("enabled")
+                || result.snapshot().optBoolean("refreshing");
+        }
+        if (active.intelligence) active.intelligence = runtime.getExecutor("paperRuntime.intelligenceActive()").executeBoolean();
     }
 
     private void advanceTraining(NodeRuntime runtime, Session active) throws Exception {
@@ -1002,7 +1078,8 @@ public final class PaperService extends Service {
         }
     }
 
-    private void showStatus(Session active, MarketRequest request, Report report, boolean training, boolean live, boolean demo, boolean scalp, String error) {
+    private void showStatus(Session active, MarketRequest request, Report report, boolean training, boolean live,
+                            boolean demo, boolean scalp, boolean intelligence, String error) {
         if (session != active || active.request != request) return;
         int markets = report.runningMarkets();
         if (markets != request.markets()) {
@@ -1010,14 +1087,14 @@ public final class PaperService extends Service {
         }
         if (!error.isEmpty()) Toast.makeText(this, error, Toast.LENGTH_LONG).show();
         if (markets == 0 && !live && !demo && active.exchangeRequests.isEmpty() && !training && active.trainingStarts.isEmpty()
-                && !scalp && active.scalpRequests.isEmpty()) {
+                && !scalp && active.scalpRequests.isEmpty() && !intelligence && active.intelligenceRequests.isEmpty()) {
             state = new State(Phase.STOPPING, 0, report);
             publishNotification(R.string.engine_stopping);
             return;
         }
         state = new State(Phase.RUNNING, markets, report);
         publishNotification(live ? R.string.live_notification : demo ? R.string.scalp_demo_notification : training ? R.string.poloq_training_notification
-            : scalp ? R.string.scalp_notification : R.string.engine_running);
+            : scalp ? R.string.scalp_notification : intelligence ? R.string.intelligence_notification : R.string.engine_running);
     }
 
     private void finish(Session active, boolean failed, Report report) {

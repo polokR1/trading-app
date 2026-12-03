@@ -15,10 +15,13 @@ const adapters = require("./adapters");
 const { AppSettings } = require("./app-settings");
 const { ModelSettings, modelCommand, MODEL_COMMANDS } = require("./model-settings");
 const { StrategyMemory } = require("./strategy-memory");
-const { PoloqEngine } = require("./poloq-flow");
+const { PoloqEngine, PoloqFlow } = require("./poloq-flow");
 const { PoloqTrainer } = require("./poloq-trainer");
 const { PoloqInsights } = require("./poloq-insights");
 const { riskQuote, ScalpResearch } = require("./research-tools");
+const { MarketIntelligence } = require("./market-intelligence");
+const { studyIntelligence } = require("./market-intelligence-study");
+const { IntelligenceLiquidations } = require("./intelligence-liquidations");
 const { SCAN_DEFAULTS } = require("./app-settings");
 const { AppOperations, APP_COMMANDS } = require("./app-operations");
 const { DemoOrders, DEMO_ORDER_COMMANDS } = require("./demo-orders");
@@ -35,6 +38,8 @@ const STUDY_COMMANDS = new Set(["spotStudySnapshot", "spotStudyStart", "spotStud
 const FUTURES_COMMANDS = ["futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop", "futuresAutoNewRiskSession"];
 const STRATEGY_COMMANDS = ["strategySnapshot", "saveStrategySelection"];
 const HISTORY_COMMANDS = ["poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel"];
+const INTELLIGENCE_COMMANDS = ["intelligenceSnapshot", "intelligenceRefresh", "intelligenceConfigure", "intelligenceStudy"];
+const INTELLIGENCE_QUOTE_INTERVAL = 20_000;
 const HISTORY_STORAGE_MESSAGE = "Nie można otworzyć bazy SQLite treningu Poloq strategy. Sprawdź zapis i uruchom aplikację ponownie.";
 const forMarkets = make => Object.fromEntries(schema.MARKETS.map(market => [market, make(market)]));
 const stopped = () => forMarkets(() => false);
@@ -81,7 +86,7 @@ function initialSnapshot(environment) {
 class TradingService {
   constructor(root, {
     bybit, now = Date.now, monotonicNow = () => performance.now(), diagnosticsLog, WebSocketImpl = globalThis.WebSocket,
-    trainingWorkerImpl,
+    trainingWorkerImpl, intelligenceFetch = globalThis.fetch,
     readCredentials = options => require("./windows-credentials").readDemoCredentials(options),
     readAccountCredentials = (environment, options) => require("./windows-credentials").readAccountCredentials(environment, options),
     manageCredentials = (environment, action, options) => require("./windows-credentials").manageCredentials(environment, action, options)
@@ -134,6 +139,19 @@ class TradingService {
       this.scalpCatalog = new RequestSlot();
       this.scalpWatchMarket = null;
       this.nextResearchWatch = 0;
+      this.intelligence = null;
+      this.intelligenceFailed = false;
+      this.intelligenceRefreshJob = null;
+      this.intelligenceNextRefreshAt = 0;
+      this.intelligenceFlow = null;
+      this.intelligenceLiquidations = null;
+      this.intelligenceWebSocket = WebSocketImpl;
+      this.intelligenceSlots = forMarkets(() => new RequestSlot());
+      this.intelligenceMarketData = forMarkets(() => ({ status: "idle", lastAt: null }));
+      // The optional research database has no dependency on any order path.
+      // An unavailable feed or research database must not disable trading exits.
+      try { this.intelligence = new MarketIntelligence(root, { now, fetch: intelligenceFetch }); }
+      catch { this.intelligenceFailed = true; this.log("operation-error", { operation: "market-intelligence", errorCode: "STORAGE_ERROR", status: "error" }); }
       this.strategyLearningFailed = false;
       const spotSettings = () => this.modelSettings.settingsFor("paper-auto", "spot");
       const futuresSettings = () => this.modelSettings.settingsFor("paper-futures", "futures");
@@ -273,6 +291,121 @@ class TradingService {
     const research = this.poloqInsights?.snapshot(this.poloqEngine.flow) ?? { status: "unavailable", monitors: {},
       models: [], decisions: [], counts: { evaluated: 0, eligible: 0, rejected: 0, reasons: [] }, rejectedOutcomes: [] };
     return { ...research, scalp: this.scalp?.snapshot() ?? null, paperFuturesLeverage: this.futuresPaper.state.leverage ?? 1 };
+  }
+
+  intelligenceSnapshot() {
+    const marketData = forMarkets(market => {
+      const row = this.intelligenceMarketData?.[market] ?? { status: "idle", lastAt: null };
+      if (!this.intelligence?.enabled || this.intelligenceFailed) return { ...row, status: "idle" };
+      if (row.status === "ready" && !recent(row.lastAt, this.now(), INTELLIGENCE_QUOTE_INTERVAL * 2)) return { ...row, status: "stale" };
+      return { ...row };
+    });
+    if (!this.intelligence || this.intelligenceFailed) return { status: "unavailable", enabled: false,
+      config: { enabled: false, symbols: [], sources: {} }, sources: [], events: [], reactions: [], summary: [],
+      refreshing: false, marketData, disclaimer: "Market Intelligence niedostępne; sprawdź zapis danych i uruchom aplikację ponownie. Handel nie jest połączony z tym modułem." };
+    return { ...this.intelligence.view(), enabled: this.intelligence.enabled, refreshing: this.intelligenceRefreshJob !== null, marketData };
+  }
+
+  failIntelligence() {
+    if (this.intelligenceFailed) return;
+    this.intelligenceFailed = true;
+    this.cancelIntelligenceQuotes();
+    try { this.intelligence?.close(); } catch { /* Independent observational book. */ }
+    this.log("operation-error", { operation: "market-intelligence", errorCode: "STORAGE_ERROR", status: "error" });
+  }
+
+  cancelIntelligenceQuotes() {
+    for (const market of schema.MARKETS) {
+      const slot = this.intelligenceSlots?.[market];
+      if (slot) { slot.cancel(); slot.nextAt = 0; }
+      if (this.intelligenceMarketData) this.intelligenceMarketData[market].status = "idle";
+    }
+    try { this.intelligenceFlow?.close(); } catch { /* Independent public stream. */ }
+    this.intelligenceFlow = null;
+    try { this.intelligenceLiquidations?.close(); } catch { /* Independent public stream. */ }
+    this.intelligenceLiquidations = null;
+  }
+
+  refreshIntelligence(manual = false) {
+    if (!this.intelligence || this.intelligenceFailed || this.closed || this.intelligenceRefreshJob
+        || (!manual && (!this.intelligence.enabled || this.monotonicNow() < this.intelligenceNextRefreshAt))) return;
+    this.intelligenceNextRefreshAt = this.monotonicNow() + INTELLIGENCE_QUOTE_INTERVAL;
+    const job = Promise.resolve().then(() => {
+      if (!this.closed && !this.intelligenceFailed) return this.intelligence.refresh({ manual });
+    });
+    this.intelligenceRefreshJob = job;
+    job.catch(() => { if (!this.closed) this.failIntelligence(); }).finally(() => {
+      if (this.intelligenceRefreshJob === job) this.intelligenceRefreshJob = null;
+    });
+  }
+
+  tickIntelligence() {
+    if (!this.intelligence || this.intelligenceFailed || !this.intelligence.enabled) return;
+    this.refreshIntelligence();
+    const symbols = new Set(this.intelligence.symbols);
+    for (const market of schema.MARKETS) {
+      const slot = this.intelligenceSlots[market];
+      const result = slot.take();
+      if (result) {
+        const value = result.value;
+        const now = this.now();
+        if (result.ok && recent(value?.time, now, 15_000) && Array.isArray(value.tickers)) {
+          const tickers = value.tickers.filter(t => symbols.has(t.symbol));
+          // Own opt-in public tape: the observer cannot consume the trading
+          // engine's subscription capacity or change its warmed-up state.
+          this.intelligenceFlow ??= new PoloqFlow({ now: this.now, WebSocketImpl: this.intelligenceWebSocket });
+          this.intelligenceFlow.watch(market, tickers.map(t => t.symbol), "intelligence/" + market);
+          if (market === "futures") {
+            this.intelligenceLiquidations ??= new IntelligenceLiquidations({ now: this.now, WebSocketImpl: this.intelligenceWebSocket });
+            this.intelligenceLiquidations.watch(tickers.map(t => t.symbol));
+          }
+          const measured = tickers.map(ticker => {
+            const flow = this.intelligenceFlow.snapshot(market, ticker.symbol, value.time);
+            const { deltaUsdt, buyUsdt, sellUsdt, imbalance, trades } = flow;
+            const liquidations = market === "futures" ? this.intelligenceLiquidations.snapshot(ticker.symbol, value.time) : null;
+            return { ...ticker, ...(flow.ready ? { flow: { deltaUsdt, buyUsdt, sellUsdt, imbalance, trades } } : {}),
+              ...(liquidations ? { liquidations } : {}) };
+          });
+          if (measured.length) {
+            this.intelligence.record(market, measured, value.time);
+            this.intelligenceMarketData[market] = { status: "ready", lastAt: value.time, symbols: measured.length,
+              flowReady: measured.filter(t => !!t.flow).length,
+              liquidationReady: measured.filter(t => !!t.liquidations).length };
+          } else this.intelligenceMarketData[market].status = "unavailable";
+        } else {
+          this.intelligenceMarketData[market].status = "unavailable";
+          if (result.error?.code === "BYBIT_RATE_LIMITED") slot.nextAt = this.monotonicNow() + 60_000;
+        }
+      }
+      if (slot.start(this.monotonicNow(), INTELLIGENCE_QUOTE_INTERVAL, signal => {
+        const bybit = this.getBybit();
+        return market === "spot" ? bybit.spotTickers({ signal }) : bybit.linearTickers({ signal });
+      }) && this.intelligenceMarketData[market].lastAt === null) this.intelligenceMarketData[market].status = "loading";
+    }
+  }
+
+  dispatchIntelligence(command) {
+    const options = ["intelligenceConfigure", "intelligenceStudy"].includes(command.type);
+    if (Reflect.ownKeys(command).length !== (options ? 2 : 1) || (options && !Object.hasOwn(command, "options"))) {
+      throw error("VALIDATION_ERROR", "Nieprawidłowa operacja Market Intelligence.");
+    }
+    if (command.type === "intelligenceSnapshot") return this.intelligenceSnapshot();
+    if (this.fault || this.closed || !this.intelligence || this.intelligenceFailed) {
+      throw error("MARKET_UNAVAILABLE", "Market Intelligence jest niedostępne. Sprawdź zapis i uruchom aplikację ponownie.");
+    }
+    if (command.type === "intelligenceStudy") return studyIntelligence(this.intelligence.dataset(), command.options, this.now());
+    if (command.type === "intelligenceRefresh") this.refreshIntelligence(true);
+    else {
+      try { this.intelligence.configure(command.options); }
+      catch (cause) {
+        if (cause?.code === "VALIDATION_ERROR") throw cause;
+        this.failIntelligence();
+        throw error("MARKET_UNAVAILABLE", "Nie można zapisać ustawień Market Intelligence.");
+      }
+      if (!this.intelligence.enabled) this.cancelIntelligenceQuotes();
+      else this.intelligenceNextRefreshAt = 0;
+    }
+    return this.intelligenceSnapshot();
   }
 
   tickResearch() {
@@ -428,6 +561,7 @@ class TradingService {
     if (MODEL_COMMANDS.includes(command?.type)) return this.dispatchModelSettings(command);
     if (STRATEGY_COMMANDS.includes(command?.type)) return this.dispatchStrategySettings(command);
     if (HISTORY_COMMANDS.includes(command?.type)) return this.dispatchPoloqTraining(command);
+    if (INTELLIGENCE_COMMANDS.includes(command?.type)) return this.dispatchIntelligence(command);
     if (command?.type === "riskQuote") {
       if (Reflect.ownKeys(command).length !== 2 || !Object.hasOwn(command, "input")) throw error("VALIDATION_ERROR", "Nieprawidłowe wywołanie kalkulatora Futures.");
       return riskQuote(command.input);
@@ -673,6 +807,7 @@ class TradingService {
     this.exchangeTrading.tick();
     try { this.tickResearch(); }
     catch { this.stopScalp(); this.log("operation-error", { operation: "poloq-scalping", errorCode: "STORAGE_ERROR", status: "error" }); }
+    try { this.tickIntelligence(); } catch { this.failIntelligence(); }
     if (this.monotonicNow() >= this.nextHeartbeatAt) {
       this.nextHeartbeatAt = this.monotonicNow() + 60000;
       for (const [environment, book] of [["paper-auto", this.autoPaper], ["paper-futures", this.futuresPaper]]) {
@@ -717,6 +852,8 @@ class TradingService {
     if (this.closed) return;
     this.closed = true;
     this.stopAll();
+    this.cancelIntelligenceQuotes();
+    try { this.intelligence?.close(); } catch { /* Independent observational book. */ }
     this.autoPaper?.close();
     this.futuresPaper?.close();
     this.spotStudy?.close();

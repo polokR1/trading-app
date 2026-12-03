@@ -1,5 +1,7 @@
 # PoloqP Trading AI na Androidzie
 
+Wersja 0.6.0 dodaje **Market Intelligence**: wiadomości, kalendarz makroekonomiczny, niezależny obserwator do pięciu par Spot/Futures i lokalne badanie reakcji. Można go uruchomić bez uruchamiania automatów. Po zatrzymaniu procesu wymaga ręcznego wznowienia. [Instrukcja i ograniczenia](../docs/MARKET-INTELLIGENCE.md).
+
 Wersja 0.4.1 naprawia obsługę jednoliterowych par USDT w treningu i pamięci strategii. Panel strategii pokazuje też błędy zapisu lokalnych danych.
 
 Wersja 0.4.0 dodaje wybór strategii Paper oraz **Trening Poloq** z publicznych transakcji Bybit. Możesz wybrać Spot lub Futures, 1, 3, 7 albo 30 pełnych dni UTC oraz ruch po 15, 30 lub 60 minutach. Wyniki pozostają w SQLite i można przeglądać je według godzin i dni tygodnia UTC.

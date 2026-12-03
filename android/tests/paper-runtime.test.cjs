@@ -7,7 +7,8 @@ const { join } = require("node:path");
 const { test } = require("node:test");
 const { EventEmitter } = require("node:events");
 const { createHmac } = require("node:crypto");
-const { createPaperRuntime, publicMarketFetch, liveMarketFetch, demoMarketFetch } = require("../src/main/js/android-paper.cjs");
+const { createPaperRuntime, publicMarketFetch, publicIntelligenceFetch, liveMarketFetch, demoMarketFetch } = require("../src/main/js/android-paper.cjs");
+const { INTELLIGENCE_SOURCES, isIntelligenceUrl } = require("../../backend/market-intelligence");
 const { Store } = require("../../backend/store");
 const { StrategyMemory } = require("../../backend/strategy-memory");
 const { MODEL_VERSION } = require("../../backend/poloq-history");
@@ -42,6 +43,70 @@ test("the Android feed accepts public Bybit GET endpoints and refuses private or
     await assert.rejects(() => fetch(url, options), { code: "ENVIRONMENT_BLOCKED" });
   }
   assert.equal(requests.length, 3);
+});
+
+test("Android Market Intelligence allows only exact public source URLs with read-only transport", async () => {
+  const requests = [];
+  const response = new Response("<rss/>");
+  const transport = publicIntelligenceFetch((url, options) => {
+    requests.push({ url, options });
+    return response;
+  }, isIntelligenceUrl);
+  const allowed = INTELLIGENCE_SOURCES[0].url;
+  assert.equal(await transport(allowed, { method: "GET", headers: { Accept: "application/rss+xml" } }), response);
+  const request = requests[0];
+  assert.equal(request.options.redirect, "error");
+  assert.equal(request.options.credentials, "omit");
+  const calendar = "https://www.federalreserve.gov/newsevents/2026-december.htm";
+  assert.equal(await transport(calendar, { method: "GET" }), response);
+  for (const [url, options] of [
+    [allowed, { method: "POST" }],
+    [allowed, { method: "GET", body: "{}" }],
+    [allowed, { method: "GET", headers: { Authorization: "private" } }],
+    [allowed, { method: "GET", headers: { Cookie: "private" } }],
+    [allowed, { method: "GET", headers: { "X-BAPI-API-KEY": "private" } }],
+    [allowed + "#section", { method: "GET" }],
+    [allowed + (allowed.includes("?") ? "&" : "?") + "unexpected=true", { method: "GET" }],
+    ["https://www.federalreserve.gov/newsevents/2026-notamonth.htm", { method: "GET" }],
+    [calendar + "?unexpected=true", { method: "GET" }],
+    ["https://api.bybit.com/v5/order/create", { method: "GET" }],
+    ["https://example.com/rss.xml", { method: "GET" }]
+  ]) await assert.rejects(() => transport(url, options), { code: "ENVIRONMENT_BLOCKED" });
+  assert.equal(requests.length, 2);
+});
+
+test("Android Market Intelligence remains separate from trading and cannot auto-resume after runtime death", async t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-intelligence-"));
+  const requests = [];
+  let runtime = createPaperRuntime(root, { backend, fetch: async (url, options) => {
+    requests.push({ url, options });
+    return new Response("<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Fixture</title></channel></rss>");
+  } });
+  t.after(() => { runtime.close(); rmSync(root, { recursive: true, force: true }); });
+  assert.equal(runtime.intelligenceSnapshot().enabled, false);
+  assert.equal(runtime.intelligenceActive(), false);
+  const source = INTELLIGENCE_SOURCES[0];
+  const sources = Object.fromEntries(INTELLIGENCE_SOURCES.map(item => [item.id, item.id === source.id]));
+  const configured = runtime.intelligenceConfigure({ sources, symbols: ["BTCUSDT"] });
+  assert.deepEqual(configured.config.symbols, ["BTCUSDT"]);
+  runtime.intelligenceRefresh();
+  for (let i = 0; runtime.intelligenceActive() && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(runtime.intelligenceActive(), false);
+  assert.ok(requests.length >= 1);
+  assert.ok(requests.every(({ url, options }) => url === source.url && options.method === "GET"));
+  const study = runtime.intelligenceStudy({ days: 7, horizonMinutes: 5 });
+  assert.equal(study.days, 7);
+  assert.equal(study.horizonMinutes, 5);
+  assert.equal(runtime.intelligenceConfigure({ enabled: true }).enabled, true);
+  assert.equal(runtime.liveActive(), false);
+  assert.equal(runtime.demoScalpActive(), false);
+  assert.equal(runtime.snapshot().spot.running, false);
+  assert.equal(runtime.snapshot().futures.running, false);
+  runtime.close();
+  runtime = createPaperRuntime(root, { backend, fetch: async () => { throw new Error("No auto-start expected"); } });
+  assert.equal(runtime.intelligenceSnapshot().enabled, false);
+  assert.deepEqual(runtime.intelligenceSnapshot().config.symbols, ["BTCUSDT"]);
+  assert.equal(runtime.intelligenceActive(), false);
 });
 
 test("Android research settings, Paper leverage and scalp activation are separate from Live", t => {

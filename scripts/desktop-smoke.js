@@ -199,6 +199,88 @@ if (!process.versions.electron) {
     assert.equal(await visible(window, "#research-center"), false);
     assert.equal(await visible(window, "#strategy-panel"), true, "previous subtab remembered");
   }
+  async function exerciseMarketIntelligence(window) {
+    const initial = await page(window, "window.poloqp.intelligenceSnapshot()");
+    assert.equal(initial.ok, true, JSON.stringify(initial.error));
+    assert.equal(initial.snapshot.config.enabled, false, "fresh storage does not collect automatically");
+    await page(window, "document.getElementById('market-intelligence-tab').click()");
+    await until(window, "!document.getElementById('intelligence-toggle').disabled", "Market Intelligence state");
+    assert.equal(await visible(window, "#market-intelligence"), true);
+    assert.equal(await visible(window, "#standard-dashboard"), false);
+    assert.equal(await page(window, "document.getElementById('intelligence-refresh').disabled"), true);
+    for (const section of ["intel-news", "intel-calendar", "intel-reactions", "intel-study", "intel-sources", "overview"]) {
+      await subtab(window, section);
+      assert.equal(await visible(window, `[data-intelligence-section=${section}]`), true);
+    }
+    await subtab(window, "intel-sources");
+    await until(window, "document.querySelectorAll('#intelligence-source-options input').length > 0", "Public source configuration");
+    await page(window, `{
+      const field=document.getElementById('intelligence-symbols'); field.value='BTCUSDT, OUSDT'; field.dispatchEvent(new Event('input'));
+      document.getElementById('intelligence-settings-form').requestSubmit();
+    }`);
+    await until(window, "window.poloqp.intelligenceSnapshot().then(r => r.snapshot?.config.symbols.includes('OUSDT'))", "Intelligence configuration persisted");
+    const localStudy = await page(window, "window.poloqp.intelligenceStudy({days:30,horizonMinutes:15})");
+    assert.equal(localStudy.ok, true);
+    assert.ok(Array.isArray(localStudy.snapshot.groups));
+    assert.equal((await page(window, "window.poloqp.intelligenceSnapshot()")).snapshot.config.enabled, false);
+
+    // Deterministic UI input: real network sources are not required for desktop
+    // smoke. Only public intelligence commands are intercepted; the storage
+    // integration above is still exercised via the real utility process.
+    const original = runtime.client.command;
+    const calls = [];
+    const now = Date.now(); let enabled = false, refreshes = 0;
+    const hostileHeadline = "BTC test <img src=x onerror=alert(1)>";
+    const events = [{ id: "news", kind: "news", source: "fed", title: hostileHeadline, url: "https://example.com/article", category: "Polityka monetarna", importance: "high", assets: ["BTCUSDT"], official: true, publishedAt: now - 60000, receivedAt: now - 30000 },
+      { id: "calendar", kind: "scheduled", source: "bls", title: "Test CPI", category: "Inflacja", eventAt: now + 3600000, importance: "high", official: true }];
+    const marketState = () => ({ config: { enabled, symbols: ["BTCUSDT", "OUSDT"], sources: { fed: true, bls: true } },
+      refreshing: false, sources: [{ id: "fed", label: "FED", status: "ok", lastSuccess: now, nextPoll: now + 60000, detail: "Odczyt testowy", url: "https://example.com/feed" }, { id: "bls", label: "BLS", status: "error", detail: "Test niedostępności" }], events,
+      reactions: [{ eventId: "news", market: "spot", symbol: "BTCUSDT", baselineAt: now - 60000, baseline: 100, returns: [{ minutes: 1, state: "measured", pct: 1.2, observedAt: now }, { minutes: 5, state: "pending" }, { minutes: 15, state: "missing" }] }],
+      summary: { eventCount: 2, newsCount: 1, scheduledCount: 1, measuredCount: 1, pendingCount: 1, missingCount: 1, reactionCount: 1 }, marketData: { spot: { status: "ready", lastAt: now }, futures: { status: "unavailable" } }, disclaimer: "Obserwacje, nie zlecenia." });
+    runtime.client.command = function (request) {
+      if (!request.type.startsWith("intelligence")) return original.call(this, request);
+      calls.push(request);
+      if (request.type === "intelligenceConfigure") enabled = request.options?.enabled === true;
+      else if (request.type === "intelligenceRefresh") refreshes++;
+      else if (request.type === "intelligenceStudy") return Promise.resolve({ ok: true, snapshot: { ...request.options, since: now - 3600000, until: now, totalEvents: 1, totalMeasurements: 1,
+        groups: [{ category: "Polityka monetarna", market: "spot", symbol: "BTCUSDT", count: 1, trainCount: 1, validationCount: 0, trainMeanPct: 1.2, status: "insufficient" }], disclaimer: "Test późniejszej próby." } });
+      return Promise.resolve({ ok: true, snapshot: marketState() });
+    };
+    try {
+      await subtab(window, "overview");
+      await until(window, "document.getElementById('intelligence-news-count').textContent === '1'", "Rendered local intelligence state");
+      assert.equal(refreshes, 0, "Opening intelligence never starts refresh automatically");
+      await page(window, "document.getElementById('intelligence-toggle').click()");
+      await until(window, "document.getElementById('intelligence-toggle').textContent === 'Wstrzymaj obserwacje'", "Intelligence opt-in");
+      await page(window, "document.getElementById('intelligence-refresh').click()");
+      await until(window, "document.getElementById('intelligence-feedback').textContent.includes('Zlecono odświeżanie')", "Manual public refresh");
+      assert.equal(refreshes, 1);
+      await subtab(window, "intel-news");
+      assert.equal(await page(window, `document.getElementById('intelligence-news-list').textContent.includes(${JSON.stringify(hostileHeadline)})`), true);
+      assert.equal(await page(window, "document.querySelectorAll('#intelligence-news-list img, #intelligence-news-list a').length"), 0, "Remote title and URL are inert text");
+      await subtab(window, "intel-calendar");
+      assert.equal(await page(window, "document.getElementById('intelligence-calendar-list').textContent.includes('Test CPI')"), true);
+      await subtab(window, "intel-reactions");
+      assert.equal(await page(window, "document.getElementById('intelligence-reaction-list').textContent.includes('Brak danych')"), true);
+      assert.equal(await page(window, "document.getElementById('intelligence-reaction-list').textContent.includes('Oczekuje')"), true);
+      await subtab(window, "intel-study");
+      await page(window, "document.getElementById('intelligence-study-form').requestSubmit()");
+      await until(window, "document.getElementById('intelligence-study-list').textContent.includes('Za mało próbek')", "Chronological study rendering");
+      assert.deepEqual(calls.find(c => c.type === "intelligenceStudy").options, { days: 30, horizonMinutes: 15 });
+      await subtab(window, "intel-sources");
+      assert.equal(await page(window, "document.getElementById('intelligence-sources-list').textContent.includes('Błąd odczytu')"), true);
+      await capture(window, "desktop-intelligence-smoke.png");
+      await page(window, "document.getElementById('intelligence-toggle').click()");
+      await until(window, "document.getElementById('intelligence-toggle').textContent === 'Włącz obserwacje'", "Intelligence stopped");
+    } finally { runtime.client.command = original; }
+    for (const venue of ["live-trading", "demo-trading"]) for (const market of ["spot", "futures"]) {
+      const current = await exchangeSnapshot(window, venue, market);
+      assert.equal(current.running, false); assert.equal(current.poloqArmed, false);
+    }
+    await page(window, "document.getElementById('paper-tab').click()");
+    assert.equal(await visible(window, "#market-intelligence"), false);
+    assert.equal(await visible(window, "#strategy-panel"), true);
+  }
   async function exerciseScalpDemo(window) {
     const original = runtime.client.command;
     const commands = [];
@@ -646,7 +728,8 @@ if (!process.versions.electron) {
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
       "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "saveStrategySelection", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
       "status", "step", "strategySnapshot", "poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "suggestModelSettings",
-      "researchSnapshot", "researchConfigure", "riskQuote", "riskInstrument", "scalpConfigure", "scalpDemoStart", "futuresPaperLeverage"].sort());
+      "researchSnapshot", "researchConfigure", "riskQuote", "riskInstrument", "scalpConfigure", "scalpDemoStart", "futuresPaperLeverage",
+      "intelligenceSnapshot", "intelligenceConfigure", "intelligenceRefresh", "intelligenceStudy"].sort());
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
     assert.equal(window.webContents.getLastWebPreferences().contextIsolation, true);
     assert.equal(await page(window, `fetch('https://example.com/').then(() => false, () => true)`), true);
@@ -660,6 +743,7 @@ if (!process.versions.electron) {
     window.setSize(1280, 1100);
     await capture(window, "desktop-smoke.png");
     await exerciseResearchCenter(window);
+    await exerciseMarketIntelligence(window);
     const unusedMarket = await snapshot(window, "paper-market");
     assert.equal(unusedMarket.accounts.spot, null);
     assert.equal(unusedMarket.feed.spot.status, "idle");
@@ -855,7 +939,7 @@ if (!process.versions.electron) {
     assert.equal((await page(stopped, `window.poloqp.open('paper','spot','long')`)).ok, false);
     await until(stopped, `document.getElementById('engine-badge').textContent==='Silnik niedostępny' && document.getElementById('long').disabled && document.getElementById('run').disabled && document.getElementById('settings-fields').disabled`, "Engine crash visibly blocks UI");
     await runtime.quit();
-    const message = "PASS Electron: sender and renderer isolation, Paper, Bybit Demo/Live limit entry and confirmation, Poloq training UI, persisted data, emergency halt, tray, stopped restart and engine failure.";
+    const message = "PASS Electron: sender and renderer isolation, Paper, Bybit Demo/Live limit entry and confirmation, Poloq training UI, Market Intelligence storage and public-data UI fixtures, persisted data, emergency halt, tray, stopped restart and engine failure.";
     fs.writeFileSync(path.join(process.env.POLOQP_SMOKE_DIRECTORY, "report.json"), JSON.stringify({ ok: true, message, marketEvidence, autoEvidence, historyEvidence }, null, 2));
     if (marketEvidence) console.log(JSON.stringify(marketEvidence));
     if (autoEvidence) console.log(JSON.stringify(autoEvidence));

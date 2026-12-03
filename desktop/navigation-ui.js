@@ -6,6 +6,8 @@
   const center = $("research-center");
   const main = center.closest("main");
   const centerTab = $("research-center-tab");
+  const intelligence = $("market-intelligence");
+  const intelligenceTab = $("market-intelligence-tab");
   const mainTabs = [...main.querySelectorAll(".mode-tabs button")];
   const groups = [];
   const remembered = new Map();
@@ -16,7 +18,10 @@
     settings: ["Ustawienia i ryzyko", "Settings & risk"], account: ["Połączenie API", "API connection"],
     journal: ["Dziennik", "Journal"], monitor: ["Monitoring", "Monitoring"], models: ["Modele", "Models"],
     decisions: ["Decyzje", "Decisions"], outcomes: ["Odrzucone okazje", "Rejected signals"],
-    scalp: ["Scalping", "Scalping"], risk: ["Kalkulator Futures", "Futures calculator"]
+    scalp: ["Scalping", "Scalping"], risk: ["Kalkulator Futures", "Futures calculator"],
+    "intel-news": ["Wiadomości", "News"], "intel-calendar": ["Kalendarz", "Calendar"],
+    "intel-reactions": ["Reakcje rynku", "Market reactions"], "intel-study": ["Badania historyczne", "Historical study"],
+    "intel-sources": ["Źródła i ustawienia", "Sources & settings"]
   };
   const sections = {
     paper: ["overview", "positions", "history", "journal"],
@@ -26,10 +31,11 @@
     "bybit-demo": ["overview", "positions", "journal"],
     live: ["overview", "journal"],
     "exchange-auto": ["overview", "market", "positions", "history", "strategies", "training", "settings", "account", "journal"],
-    research: ["monitor", "models", "decisions", "outcomes", "scalp", "risk", "journal"]
+    research: ["monitor", "models", "decisions", "outcomes", "scalp", "risk", "journal"],
+    intelligence: ["overview", "intel-news", "intel-calendar", "intel-reactions", "intel-study", "intel-sources"]
   };
   const standard = ["paper", "paper-market", "bybit-demo", "live"];
-  let environment = "paper-auto", researchOpen = false, ready = false, busy = false;
+  let environment = "paper-auto", researchOpen = false, intelligenceOpen = false, ready = false, busy = false;
   let signature = "";
 
   function group(owner, tabs, target) {
@@ -60,6 +66,9 @@
   for (const panel of center.querySelectorAll("[data-research-section]")) {
     group("research", panel.dataset.researchSection, [panel]);
   }
+  for (const panel of intelligence.querySelectorAll("[data-intelligence-section]")) {
+    group("intelligence", panel.dataset.intelligenceSection, [panel]);
+  }
 
   // The original forms and IDs remain in the DOM: changing tabs neither resets
   // a draft nor initializes a different strategy, account, training or session.
@@ -78,7 +87,7 @@
     }
   }
 
-  const current = () => researchOpen ? "research" : environment;
+  const current = () => researchOpen ? "research" : intelligenceOpen ? "intelligence" : environment;
   const selected = () => remembered.get(current()) ?? sections[current()][0];
   const title = tab => labels[tab][window.poloqpI18n?.locale === "en-US" ? 1 : 0];
 
@@ -109,17 +118,22 @@
       element.classList.toggle("subtab-filtered", !applies || !tabs.includes(active));
     }
     // Pending orders and Live session status remain visible above all exchange subtabs.
-    main.classList.toggle("research-open", researchOpen);
+    main.classList.toggle("research-open", researchOpen || intelligenceOpen);
     center.hidden = !researchOpen;
+    intelligence.hidden = !intelligenceOpen;
     centerTab.classList.toggle("active", researchOpen);
     centerTab.setAttribute("aria-pressed", String(researchOpen));
     centerTab.disabled = busy;
-    if (researchOpen) for (const button of mainTabs) {
-      if (button === centerTab) continue;
+    intelligenceTab.classList.toggle("active", intelligenceOpen);
+    intelligenceTab.setAttribute("aria-pressed", String(intelligenceOpen));
+    intelligenceTab.disabled = busy;
+    if (researchOpen || intelligenceOpen) for (const button of mainTabs) {
+      if (button === (researchOpen ? centerTab : intelligenceTab)) continue;
       button.classList.remove("active");
       button.setAttribute("aria-pressed", "false");
     }
     window.poloqpResearchCenter?.update({ visible: researchOpen, section: active, ready });
+    window.poloqpMarketIntelligence?.update({ visible: intelligenceOpen, section: active, ready });
   }
 
   function go(owner, tab) {
@@ -130,7 +144,8 @@
       if (tab === "market") window.dispatchEvent(new Event("resize"));
     }
   }
-  centerTab.addEventListener("click", () => { researchOpen = true; render(); });
+  centerTab.addEventListener("click", () => { researchOpen = true; intelligenceOpen = false; render(); });
+  intelligenceTab.addEventListener("click", () => { intelligenceOpen = true; researchOpen = false; render(); });
   for (const [button, target, page] of [
     ["research-open-spot", "paper-auto", "overview"], ["research-open-futures", "paper-futures", "overview"],
     ["research-open-exchange", "exchange-auto", "overview"], ["research-train-spot", "paper-auto", "training"],
@@ -160,7 +175,7 @@
     $("section-tab-settings")?.focus();
   });
   window.poloqpNavigation = Object.freeze({
-    close() { researchOpen = false; },
+    close() { researchOpen = false; intelligenceOpen = false; },
     update(value, isReady, isBusy) { environment = value; ready = isReady; busy = isBusy; render(); }
   });
 })();
