@@ -1,6 +1,13 @@
 # PoloqP Trading AI
 
-Windows 0.10.8 i Android Paper 0.3.0 dodają **Porównanie Spot Paper**. Dwa portfele po 10 000 wirtualnych USDT używają tego samego strumienia cen. Wariant 240 min wstrzymuje kolejne wejście na tej samej parze przez cztery godziny po stop lossie. [Porównanie Spot Paper](docs/SPOT-PAPER-COMPARISON.md) · [Wersje i paczki](docs/RELEASES.md)
+## Wersje testowe
+
+- **Windows:** [0.13.1 do pobrania](https://github.com/polokR1/trading-app/releases/tag/windows-v0.13.1). Wersja **0.14.0** jest przygotowywana w [PR #18](https://github.com/polokR1/trading-app/pull/18) i nie ma jeszcze publicznego instalatora na GitHubie.
+- **Android:** [0.6.1 do pobrania](https://github.com/polokR1/trading-app/releases/tag/android-v0.6.1). Wydanie zawiera dwa testowe APK. Przy aktualizacji wybierz wariant podpisany tak samo jak ostatnio zainstalowana paczka (`debug.apk` lub `upgrade-from-0.4.x.apk`), żeby zachować dane.
+
+## Funkcje
+
+W Windows 0.10.8 i Android Paper 0.3.0 dodano **Porównanie Spot Paper**. Dwa portfele po 10 000 wirtualnych USDT używają tego samego strumienia cen. Wariant 240 min wstrzymuje kolejne wejście na tej samej parze przez cztery godziny po stop lossie. [Porównanie Spot Paper](docs/SPOT-PAPER-COMPARISON.md) · [Wersje i paczki](docs/RELEASES.md)
 
 W **Automacie Bybit** wybierz Demo lub Live i kliknij **Odśwież saldo**. Zobaczysz saldo portfela w USDT, łączną wartość rachunku w USD i czas odczytu. Podgląd korzysta z klucza zapisanego w ustawieniach połączenia dla wybranego środowiska.
 
@@ -22,7 +29,7 @@ Przycisk **Ustawienia** otwiera konfigurację języka i połączeń podglądu ra
 
 Zakładka **Bybit Demo** obsługuje ręczne zlecenia BTCUSDT Spot Limit na środkach demonstracyjnych. Składanie, anulowanie i odczyt wykonania korzystają z osobnego klucza Demo z uprawnieniem do handlu Spot. [Instrukcja zleceń Demo](docs/BYBIT-DEMO-ORDERS.md)
 
-Na Windows 10/11 x64 otwórz `PoloqP-Trading-AI-Setup-x64-0.10.8.exe` albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
+Na Windows 10/11 x64 pobierz instalator `.exe` z podlinkowanego wydania powyżej albo, jeśli masz kompilację rozpakowaną, uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. [Instrukcja Windows](docs/WINDOWS.md)
 
 Wersja 0.8.0 dodaje opcjonalny dzienny cel Auto Paper: procent netto, kolejne 24 godziny oraz wybór między obserwacją wyniku a zamknięciem pozycji i przerwą po osiągnięciu celu. Cel nie zwiększa ryzyka ani nie wymusza zleceń. Starsze tryby Paper wyraźnie pokazują, kiedy automatyczne wejścia są wyłączone. [Dzienny cel i wyjaśnienie trybów](docs/DAILY-GOAL.md) · [Weryfikacja](docs/VERIFICATION-0.8.0.md)
 
