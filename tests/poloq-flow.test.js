@@ -295,6 +295,54 @@ test("Poloq engine remains not-ready during cold-start and stores research witho
   assert.equal(engine.summary("spot").settled, 0);
 });
 
+test("an expensive Futures candidate never disables research for the other pairs", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "poloq-expensive-candidate-"));
+  const engine = new PoloqEngine(root, { now: () => BASE, WebSocketImpl: null });
+  t.after(() => { engine.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const expensive = engine.evaluate("futures", "BTCUSDT", "long", 100, 5.1, BASE);
+  assert.equal(expensive.ready, false);
+  assert.match(expensive.reason, /koszt/i);
+  assert.equal(engine.storageFailed, false);
+  const following = engine.evaluate("futures", "ETHUSDT", "long", 100, .2, BASE);
+  assert.match(following.reason, /zbieranie/i);
+  assert.equal(engine.storageFailed, false);
+});
+
+test("a temporary research storage failure is diagnosed, then recovered from the durable database", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "poloq-retry-"));
+  let now = BASE;
+  const events = [];
+  const engine = new PoloqEngine(root, { now: () => now, WebSocketImpl: null, log: (type, details) => events.push({ type, details }) });
+  t.after(() => { engine.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const original = engine.research;
+  t.mock.method(original, "observe", () => { throw Object.assign(new Error("private path"), { code: "STORE_INVALID" }); });
+  assert.equal(engine.evaluate("spot", "BTCUSDT", "long", 100, .2, now).ready, false);
+  assert.equal(engine.storageFailed, true);
+  assert.equal(events[0].details.operation, "poloq-orderflow-save");
+  assert.equal(events[0].details.errorCode, "STORE_INVALID");
+  assert.doesNotMatch(JSON.stringify(events), /private path/);
+  now += 1_000;
+  engine.evaluate("spot", "BTCUSDT", "long", 100, .2, now);
+  assert.equal(engine.research, original);
+  now += 60_000;
+  engine.evaluate("spot", "BTCUSDT", "long", 100, .2, now);
+  assert.notEqual(engine.research, original);
+  assert.equal(engine.storageFailed, false);
+  assert.equal(events.at(-1).details.status, "ready");
+});
+
+test("failed research commits do not alter already stored samples", t => {
+  const { create } = fixture(t);
+  const book = create();
+  const at = Date.parse("2026-09-01T12:00:00Z");
+  const scheduled = at + Math.floor(at / 86_400_000) % 6 * 3_600_000;
+  book.observe("spot", "BTCUSDT", { ready: true, imbalance: .6 }, 100, .2, scheduled);
+  assert.equal(book.state.rows[0].netPct, null);
+  t.mock.method(book.store, "save", () => { throw Object.assign(new Error(), { code: "STORE_INVALID" }); });
+  assert.throws(() => book.observe("spot", "BTCUSDT", { ready: false }, 101, .2, scheduled + BAR), { code: "STORE_INVALID" });
+  assert.equal(book.state.rows[0].netPct, null);
+});
+
 function market(marketTime, pair, isFuture) {
   return { time: marketTime, tickers: new Map([[pair, {
     symbol: pair, bid: 99.99, ask: 100.01, price: 100, turnover: 20_000_000,
@@ -360,4 +408,25 @@ test("Futures Poloq-only scanner supports Short with no candle reads", async () 
   assert.equal(result.candidates.find(c => c.side === "short").eligible, true);
   assert.equal(rankFuture(result, quotes, marketTime, undefined, sell).find(c => c.side === "short").eligible, true);
   assert.equal(rankFuture(result, quotes, marketTime).find(c => c.side === "short").eligible, false);
+});
+
+test("Futures rejects an excessive funding cost without losing other candidates in the same scan", async () => {
+  const marketTime = Date.parse("2026-12-01T14:07:00Z");
+  const bybit = {
+    linearInstruments: async () => ({ time: marketTime, instruments: ["BTC","ETH"].map(base => ({
+      symbol: base+"USDT", base, quote: "USDT", settle: "USDT",
+      qtyStep: .01, minOrderQty: .01, minNotional: 5, tickSize: .01, fundingIntervalMinutes: 480
+    })) }),
+    spotNews: async () => ({ time: marketTime, news: [] })
+  };
+  const quotes = market(marketTime, "BTCUSDT", true);
+  quotes.tickers.get("BTCUSDT").fundingRate = 1;
+  quotes.tickers.set("ETHUSDT", market(marketTime,"ETHUSDT",true).tickers.get("ETHUSDT"));
+  const result = await futuresScan(bybit, quotes, new AbortController().signal, () => marketTime,
+    undefined, { minTurnover: 1_000_000, maxSpreadPct: .2, analysisSize: 2 },
+    undefined, ["poloq"], goodFlow);
+  const ranked = rankFuture(result,quotes,marketTime,undefined,goodFlow);
+  assert.equal(ranked.filter(c => c.symbol==="BTCUSDT").length,2);
+  assert.ok(ranked.filter(c => c.symbol==="BTCUSDT").every(c => !c.eligible && /finansowania/.test(c.reason)));
+  assert.ok(ranked.some(c => c.symbol==="ETHUSDT" && c.eligible));
 });

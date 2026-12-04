@@ -727,6 +727,45 @@ test("Futures explains why an eligible pair in Hedge mode is skipped and submits
     && event.symbol === "EXAMPLEUSDT"));
 });
 
+test("isolated Futures Hedge short pins the correct slot through entry, restart and reduce-only exit", async t => {
+  const f = setup(t, { market: "futures", environment: "demo-trading" });
+  const flat = idx => ({ qty: 0, side: null, positionIdx: idx, leverage: 1, autoAddMargin: false, averagePrice: null, seq: null });
+  let positions = [flat(1), flat(2)];
+  f.bybit.tradingAccount = async () => ({ availableQuote: 1000, hasOpenOrders: false,
+    marginMode: "ISOLATED_MARGIN", positionMode: "hedge", position: null, positions });
+  const find = f.bybit.tradingFind, expected = [];
+  f.bybit.tradingFind = (...args) => { expected.push(args[3].expected); return find(...args); };
+  f.book.configure({ ...config, slippageBps: 0 });
+  f.book.start(true);
+  await f.book.tick();
+  assert.equal(f.sent[0].side, "Sell");
+  assert.equal(f.sent[0].positionIdx, 2);
+  const qty = Number(f.sent[0].qty);
+  f.fill({ qty });
+  positions = [flat(1), { ...flat(2), qty, side: "short", averagePrice: 25, seq: "1" }];
+  await f.step();
+  assert.equal(expected[0].positionIdx, 2);
+  assert.equal(f.book.snapshot().position.positionIdx, 2);
+  f.book.close();
+  const restored = f.create();
+  assert.equal(restored.snapshot().position.positionIdx, 2);
+  // External exposure in the opposite slot blocks automatic operation.
+  positions = [{ ...flat(1), side: "long", qty: 1, averagePrice: 25, seq: "10" }, positions[1]];
+  restored.requestClose(true);
+  await f.step(restored);
+  assert.equal(f.sent.length, 1);
+  positions[0] = flat(1);
+  await f.step(restored);
+  assert.equal(f.sent[1].positionIdx, 2);
+  assert.equal(f.sent[1].side, "Buy");
+  assert.equal(f.sent[1].reduceOnly, true);
+  f.fill({ qty });
+  positions = [flat(1), flat(2)];
+  const final = await f.step(restored);
+  assert.equal(expected.at(-1).positionIdx, 2);
+  assert.equal(final.position, null);
+});
+
 test("a throttled market scan records the real error and waits before another scan", async t => {
   const f = setup(t, { environment: "demo-trading" });
   const events = [];

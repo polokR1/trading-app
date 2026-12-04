@@ -9,10 +9,10 @@ Wybierz środowisko **Demo** lub **Live** i kliknij **Odśwież saldo** nad usta
 ## Próba w Demo
 
 1. W Bybit Global przełącz się na **Demo Trading** i w ustawieniach API utwórz klucz HMAC do handlu. Uprawnienia to **Spot Trade** dla Spot i **Contract Trade** z dostępem **Order** oraz **Position** dla Futures. Jeden klucz handlowy danego środowiska może mieć oba zestawy uprawnień.
-2. W PoloqP wybierz **Automat Bybit → Bybit Demo**, a potem **Dodaj lub zmień API do handlu**. Wpisz klucz i sekret w oknie Windows. Wybierz rynek i zapisz wartości limitów. Dla Futures na giełdzie ustaw tryb One-Way, izolowany depozyt i dźwignię 1×. Wyłącz automatyczne dodawanie depozytu.
+2. W PoloqP wybierz **Uruchom handel Spot** lub **Uruchom handel Futures**, następnie **Bybit Demo**. W ustawieniach połączenia dodaj klucz i zapisz wartości limitów. Futures obsługuje One-Way oraz Hedge. Wybrana strona wymaga izolowanego depozytu, dźwigni 1× i wyłączonego automatycznego dodawania depozytu.
 3. Kliknij **Odśwież stan giełdy** i sprawdź wynik odczytu. Następnie kliknij **Uruchom automat**. Skan wyświetla czas, liczbę sprawdzonych par, najlepszego kandydata oraz powód pominięcia. Przejrzyj w historii giełdy cały cykl od wejścia do wyjścia przed osobnym startem w Live.
 
-Jeśli powodem pominięcia jest **tryb Hedge**, sprawdź tryb pozycji tej pary na giełdzie. Ustawienie pojedynczej pary ma pierwszeństwo przed ustawieniem dla wszystkich par rozliczanych w USDT. Zmianę wykonujesz na koncie odpowiedniego środowiska w Bybit. [Tryby pozycji Bybit](https://bybit-exchange.github.io/docs/v5/position/position-mode)
+W trybie **Hedge** automat przed wejściem sprawdza obie strony pozycji na danej parze. Obie muszą być puste, bez aktywnych zleceń. Następnie automat zapisuje indeks wybranej strony i zamyka własną pozycję z tym samym indeksem i flagą `reduceOnly`. [Tryby pozycji Bybit](https://bybit-exchange.github.io/docs/v5/position/position-mode)
 
 ## Sugestia limitu zlecenia
 
@@ -51,7 +51,7 @@ Zlecenia mają typ **Limit IOC**. Giełda może wykonać zlecenie w całości, w
 | --- | --- | --- |
 | Ręczny Spot Demo na Windows | Limit GTC, kupno lub sprzedaż BTC/USDT | Ręczne anulowanie pozostałej ilości |
 | Automat Spot Demo lub Live | Limit IOC, kupno za USDT, bez pożyczki | Sprzedaż ilości należącej do automatu |
-| Automat Futures Demo lub Live | Limit IOC, long lub short w trybie One-Way | Przeciwny kierunek, `positionIdx=0`, `reduceOnly=true` |
+| Automat Futures Demo lub Live | Limit IOC, long lub short w trybie One-Way lub Hedge | Przeciwny kierunek, zapisany `positionIdx` i `reduceOnly=true` |
 
 Przed wysłaniem aplikacja zapisuje w SQLite identyfikator zlecenia, konto, parę, stronę, ilość i cenę graniczną. Potwierdzenie przyjęcia przez Bybit rozpoczyna sprawdzanie stanu. Po timeoutcie lub restarcie silnik odczytuje to samo zlecenie. Gdy odpowiedź ma inne parametry albo podaje mniejszą ilość wykonaną niż wcześniej, zapis czeka na zgodne dane.
 

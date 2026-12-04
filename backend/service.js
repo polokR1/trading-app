@@ -37,7 +37,7 @@ const AUTO_COMMANDS = ["autoSnapshot", "autoConfigure", "autoStart", "autoStop"]
 const STUDY_COMMANDS = new Set(["spotStudySnapshot", "spotStudyStart", "spotStudyStop"]);
 const FUTURES_COMMANDS = ["futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop", "futuresAutoNewRiskSession"];
 const STRATEGY_COMMANDS = ["strategySnapshot", "saveStrategySelection"];
-const HISTORY_COMMANDS = ["poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel"];
+const HISTORY_COMMANDS = ["poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "poloqModelExport", "poloqModelImport"];
 const INTELLIGENCE_COMMANDS = ["intelligenceSnapshot", "intelligenceRefresh", "intelligenceConfigure", "intelligenceStudy"];
 const INTELLIGENCE_QUOTE_INTERVAL = 20_000;
 const HISTORY_STORAGE_MESSAGE = "Nie można otworzyć bazy SQLite treningu Poloq strategy. Sprawdź zapis i uruchom aplikację ponownie.";
@@ -130,9 +130,9 @@ class TradingService {
       try { this.poloqTrainer = new PoloqTrainer(root, { now, WorkerImpl: trainingWorkerImpl }); }
       catch { this.log("operation-error", { operation: "poloq-history", errorCode: "STORAGE_ERROR", status: "error" }); }
       this.poloqInsights = null;
-      try { this.poloqInsights = new PoloqInsights(root, { now, trainer: this.poloqTrainer }); }
+      try { this.poloqInsights = new PoloqInsights(root, { now, trainer: this.poloqTrainer, log: this.log }); }
       catch { this.log("operation-error", { operation: "poloq-insights", errorCode: "STORAGE_ERROR", status: "error" }); }
-      this.poloqEngine = new PoloqEngine(root, { now, WebSocketImpl, trainer: this.poloqTrainer, insights: this.poloqInsights, insightsRequired: true });
+      this.poloqEngine = new PoloqEngine(root, { now, WebSocketImpl, trainer: this.poloqTrainer, insights: this.poloqInsights, insightsRequired: true, log: this.log });
       this.scalp = null;
       try { this.scalp = new ScalpResearch(root, { now, flow: this.poloqEngine.flow, bybit: () => this.getBybit() }); }
       catch { this.log("operation-error", { operation: "poloq-scalping", errorCode: "STORAGE_ERROR", status: "error" }); }
@@ -731,14 +731,15 @@ class TradingService {
   }
 
   dispatchPoloqTraining(command) {
+    const argument = { poloqTrainStart: "options", poloqModelExport: "modelId", poloqModelImport: "bundle" }[command?.type];
     if (!command || !HISTORY_COMMANDS.includes(command.type)
-        || Reflect.ownKeys(command).length !== (command.type === "poloqTrainStart" ? 2 : 1)
-        || (command.type === "poloqTrainStart" && !Object.hasOwn(command, "options"))) {
+        || Reflect.ownKeys(command).length !== (argument ? 2 : 1)
+        || (argument && !Object.hasOwn(command, argument))) {
       throw error("VALIDATION_ERROR", "Nieprawidłowa komenda treningu Poloq strategy.");
     }
     if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
     if (!this.poloqTrainer) {
-      if (command.type === "poloqTrainStart") throw error("VALIDATION_ERROR", HISTORY_STORAGE_MESSAGE);
+      if (argument) throw error("VALIDATION_ERROR", HISTORY_STORAGE_MESSAGE);
       return { state: "unavailable", message: HISTORY_STORAGE_MESSAGE, progress: null, models: [] };
     }
     if (command.type === "poloqTrainStart") {
@@ -747,6 +748,8 @@ class TradingService {
       }
       return this.poloqTrainer.start(command.options);
     }
+    if (command.type === "poloqModelExport") return this.poloqTrainer.exportModel(command.modelId);
+    if (command.type === "poloqModelImport") return this.poloqTrainer.importModel(command.bundle);
     return command.type === "poloqTrainCancel"
       ? this.poloqTrainer.cancel() : this.poloqTrainer.snapshot();
   }

@@ -68,4 +68,7 @@
     <string name="scalp_demo_panel">Poloq Scalping · Bybit Demo</string>
     <string name="scalp_demo_notification">Poloq Scalping · sesja Bybit Demo</string>
     <string name="scalp_demo_failed">Operacja Bybit Demo niedostępna.</string>
+    <string name="launcher_back">Wróć do pulpitu</string>
+    <string name="launcher_heading">Wybierz działanie</string>
+    <string name="launcher_notice">Wybór ekranu nie uruchamia transakcji. Live wymaga oddzielnej, ręcznej zgody.</string>
 </resources>

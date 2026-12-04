@@ -349,6 +349,12 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     cancelTraining() {
       return trainingSummary(service.dispatch({ type: "poloqTrainCancel" }));
     },
+    modelExport(modelId) {
+      return service.dispatch({ type: "poloqModelExport", modelId });
+    },
+    modelImport(bundle) {
+      return trainingSummary(service.dispatch({ type: "poloqModelImport", bundle }));
+    },
     trainingRunning() {
       return service.poloqTrainer?.status.state === "running";
     },

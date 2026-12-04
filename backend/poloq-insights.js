@@ -10,7 +10,12 @@ const MARKETS = ["spot", "futures"];
 const MODES = ["auto", "pinned", "realtime"];
 const DEFAULT_FIXED = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT"];
 const MAX_RECORDS = 1200;
-const MAX_OUTCOMES = 300;
+// Keep active measurements for the full horizon even when scanners produce
+// dozens of new candidates every minute. Only completed history may rotate.
+const MAX_PENDING_OUTCOMES = 4096;
+const MAX_COMPLETED_OUTCOMES = 300;
+const MAX_OUTCOMES = MAX_PENDING_OUTCOMES + MAX_COMPLETED_OUTCOMES;
+const SAVE_INTERVAL = 60_000;
 const MAX_ROTATING = 3;
 const ROTATE_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
@@ -24,6 +29,9 @@ const plain = object => object && typeof object === "object" && !Array.isArray(o
 const failure = message => Object.assign(new Error(message), { code: "VALIDATION_ERROR" });
 const clean = (value, length = 240) => typeof value === "string" ? value.slice(0, length) : null;
 const uniqueSymbols = symbols => [...new Set(symbols.filter(validSymbol))];
+const hasPending = sample => sample.returns.some(result => result.state === "pending");
+const hasMeasured = sample => sample.returns.some(result => result.state === "measured");
+const outcomeKey = sample => [sample.environment, sample.market, sample.symbol, sample.side].join("/");
 const defaults = () => ({ fixed: [...DEFAULT_FIXED], mode: "auto", modelId: null });
 const empty = () => ({ environment: ENV, monitors: Object.fromEntries(MARKETS.map(m => [m, defaults()])), decisions: [], rejectedOutcomes: [] });
 
@@ -52,13 +60,15 @@ function summarize(rows) {
 }
 
 class PoloqInsights {
-  constructor(root, { now = Date.now, trainer = null } = {}) {
+  constructor(root, { now = Date.now, trainer = null, log = () => {} } = {}) {
     this.now = now;
     this.trainer = trainer;
+    this.log = log;
     this.store = new Store(root, ENV);
     this.dirty = false;
     this.failed = false;
     this.lastSaved = 0;
+    this.lastSaveAttempt = 0;
     this.runtime = Object.fromEntries(MARKETS.map(m => [m, { rotating: [], rotatedAt: null, known: null, liquid: null, positions: [] }]));
     try {
       const loaded = this.store.load();
@@ -92,6 +102,7 @@ class PoloqInsights {
     this.runtime[patch.market].rotatedAt = null;
     this.runtime[patch.market].rotating = [];
     this.dirty = false;
+    this.saved();
     return structuredClone(next);
   }
 
@@ -125,8 +136,7 @@ class PoloqInsights {
     // Outcomes are hypothetical midpoint returns, not exchange fills. Settle
     // only from an actual quote around the requested horizon, never extrapolate.
     for (const sample of this.state.rejectedOutcomes) {
-      if (sample.market !== market) continue;
-      const quote = tickers?.get(sample.symbol);
+      const quote = sample.market === market ? tickers?.get(sample.symbol) : null;
       for (const result of sample.returns) {
         if (result.state !== "pending") continue;
         const due = sample.time + result.minutes * 60_000;
@@ -140,6 +150,13 @@ class PoloqInsights {
           this.dirty = true;
         }
       }
+    }
+    let pendingCount = 0;
+    const lastOutcome = new Map();
+    for (const sample of this.state.rejectedOutcomes) {
+      if (hasPending(sample)) pendingCount++;
+      const key = outcomeKey(sample);
+      lastOutcome.set(key, Math.max(lastOutcome.get(key) ?? 0, sample.time));
     }
     for (const candidate of ranked.slice(0, 64)) {
       if (!validSymbol(candidate.symbol)) continue;
@@ -168,16 +185,24 @@ class PoloqInsights {
       this.state.decisions.push(row);
       // Sample each rejected direction at most once per quarter-hour per
       // environment to avoid overweighting dozens of repeated evaluations.
-      if (!row.eligible && quote && num(quote.bid) > 0 && num(quote.ask) > 0 && row.costPct !== null
-          && !this.state.rejectedOutcomes.some(o => o.market === market && o.environment === environment
-            && o.symbol === row.symbol && o.side === side && at - o.time < 15 * 60_000)) {
+      const key = outcomeKey(row);
+      const lastSample = lastOutcome.get(key);
+      if (pendingCount < MAX_PENDING_OUTCOMES && !row.eligible && quote && num(quote.bid) > 0 && num(quote.ask) > 0 && row.costPct !== null
+          && (lastSample === undefined || at - lastSample >= 15 * 60_000)) {
         this.state.rejectedOutcomes.push({ time: at, market, environment, symbol: row.symbol, side,
           reason: row.reason, entry: (quote.bid + quote.ask) / 2, costPct: row.costPct,
           returns: HORIZONS.map(minutes => ({ minutes, state: "pending", netPct: null })) });
+        pendingCount++;
+        lastOutcome.set(key, at);
       }
     }
     this.state.decisions = this.state.decisions.slice(-MAX_RECORDS);
-    this.state.rejectedOutcomes = this.state.rejectedOutcomes.slice(-MAX_OUTCOMES);
+    const completed = this.state.rejectedOutcomes.filter(sample => !hasPending(sample));
+    if (completed.length > MAX_COMPLETED_OUTCOMES) {
+      const retained = new Set(completed.slice(-MAX_COMPLETED_OUTCOMES));
+      this.state.rejectedOutcomes = this.state.rejectedOutcomes.filter(sample => hasPending(sample) || retained.has(sample));
+      this.dirty = true;
+    }
     if (ranked.length) this.dirty = true;
   }
 
@@ -196,12 +221,28 @@ class PoloqInsights {
   }
 
   flush(force = false) {
-    if (!this.dirty || this.failed || (!force && this.now() - this.lastSaved < 60_000)) return;
+    if (!this.dirty || (!force && this.now() - Math.max(this.lastSaved, this.lastSaveAttempt) < SAVE_INTERVAL)) return;
+    this.lastSaveAttempt = this.now();
     try {
       this.revision = this.store.save(this.state, this.revision, { type: "market-observations" });
       this.dirty = false;
-      this.lastSaved = this.now();
-    } catch { this.failed = true; }
+      this.saved();
+    } catch (error) {
+      this.failed = true;
+      const errorCode = error?.code === "STORE_CONFLICT" || error?.code === "STORE_INVALID" ? error.code : "STORAGE_ERROR";
+      try { this.log("operation-error", { operation: "poloq-insights", errorCode, status: "error" }); }
+      catch { /* An unavailable diagnostic destination must not affect the book. */ }
+    }
+  }
+
+  saved() {
+    this.lastSaved = this.now();
+    const recovered = this.failed;
+    this.failed = false;
+    if (recovered) {
+      try { this.log("operation-complete", { operation: "poloq-insights", status: "ready" }); }
+      catch { /* Storage recovery is independent of diagnostics. */ }
+    }
   }
 
   snapshot(flow) {
@@ -221,12 +262,16 @@ class PoloqInsights {
       return [m, { ...config, watching, rotating: runtime.rotating, positions: runtime.positions, items }];
     }));
     const all = this.state.decisions;
+    const outcomes = this.state.rejectedOutcomes;
+    const measured = outcomes.filter(hasMeasured).slice(-90).reverse();
+    const displayed = new Set(measured);
+    const recent = outcomes.filter(sample => !displayed.has(sample)).slice(-(120 - measured.length)).reverse();
     return structuredClone({ status: this.failed ? "unavailable" : "ready", monitors, models,
       decisions: all.slice(-160).reverse(), counts: summarize(all),
       periods: Object.fromEntries([["hour", 3_600_000], ["day", DAY_MS], ["week", 7 * DAY_MS], ["month", 30 * DAY_MS]]
         .map(([name, age]) => [name, summarize(all.filter(row => row.time >= this.now() - age))])),
       historyLimit: MAX_RECORDS, historyOldestAt: all[0]?.time ?? null,
-      rejectedOutcomes: this.state.rejectedOutcomes.slice(-120).reverse() });
+      rejectedOutcomes: [...measured, ...recent] });
   }
   close() { this.flush(true); this.store.close(); }
 }

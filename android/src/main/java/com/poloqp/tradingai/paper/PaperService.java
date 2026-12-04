@@ -190,7 +190,7 @@ public final class PaperService extends Service {
     private record SettingsRequest(String market, String risk, String settings, Consumer<String> done) {}
     private record SettingsResult(Report report, String error) {}
     private enum ResearchAction { STRATEGY, SAVE, STATUS, START, CANCEL, INSIGHTS, CONFIGURE, RISK, SCALP, LEVERAGE,
-        INTELLIGENCE_STATUS, INTELLIGENCE_CONFIGURE, INTELLIGENCE_REFRESH, INTELLIGENCE_STUDY }
+        INTELLIGENCE_STATUS, INTELLIGENCE_CONFIGURE, INTELLIGENCE_REFRESH, INTELLIGENCE_STUDY, MODEL_EXPORT, MODEL_IMPORT }
     private record ResearchRequest(ResearchAction action, String market, String value, BiConsumer<JSONObject, String> done) {}
     private record ResearchResult(JSONObject snapshot, String error) {}
     private record RiskLookup(String symbol, double notional, BiConsumer<JSONObject, String> done) {}
@@ -255,6 +255,14 @@ public final class PaperService extends Service {
 
     static void readTraining(Context context, int market, String symbol, BiConsumer<JSONObject, String> done) {
         queueResearch(context, new ResearchRequest(ResearchAction.STATUS, marketName(market), symbol, done));
+    }
+
+    static void exportModel(Context context, String modelId, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.MODEL_EXPORT, "", modelId, done));
+    }
+
+    static void importModel(Context context, String bundle, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.MODEL_IMPORT, "", bundle, done));
     }
 
     static void readInsights(Context context, BiConsumer<JSONObject, String> done) {
@@ -441,6 +449,8 @@ public final class PaperService extends Service {
                             case 'START': report = paperRuntime.startTraining(JSON.parse(researchValue)); break;
                             case 'CANCEL': report = paperRuntime.cancelTraining(); break;
                             case 'INSIGHTS': report = paperRuntime.researchSnapshot(); break;
+                            case 'MODEL_EXPORT': report = { json: JSON.stringify(paperRuntime.modelExport(researchValue)) }; break;
+                            case 'MODEL_IMPORT': report = paperRuntime.modelImport(JSON.parse(researchValue)); break;
                             case 'CONFIGURE': report = paperRuntime.researchConfigure(JSON.parse(researchValue)); break;
                             case 'RISK': report = paperRuntime.riskQuote(JSON.parse(researchValue)); break;
                             case 'SCALP': report = paperRuntime.scalpConfigure(JSON.parse(researchValue)); break;

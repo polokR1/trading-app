@@ -25,9 +25,31 @@
 <body>
   <header>
     <div><small>PoloqP · Windows <span id="app-version"></span></small><h1>Trading AI</h1><p class="muted">Rynek, pozycje i kontrola automatu</p></div>
-    <div class="header-actions"><span id="engine-badge" class="badge">Uruchamianie silnika</span><button id="open-settings" type="button">Ustawienia</button><button id="open-help" type="button">Pomoc</button></div>
+    <div class="header-actions"><span id="engine-badge" class="badge">Uruchamianie silnika</span><button id="home-details" type="button">Szczegóły i ustawienia</button></div>
   </header>
   <main>
+    <section class="home-panel" aria-labelledby="home-heading">
+      <div class="home-heading"><h2 id="home-heading">Co chcesz zrobić?</h2><p class="muted hint">Wybierz narzędzie lub rynek. Każdy automat uruchamiasz osobno.</p></div>
+      <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
+      <div class="home-grid">
+        <button id="home-models" type="button" class="home-action"><strong>Modele aplikacji</strong><span>Wybór strategii i filtrów</span></button>
+        <button id="home-trained-models" type="button" class="home-action"><strong>Wytrenowane modele</strong><span>Biblioteka, trening i udostępnianie</span></button>
+        <button id="home-spot" type="button" class="home-action"><strong>Uruchom handel Spot</strong><span>Paper · Bybit Demo · Live</span></button>
+        <button id="home-futures" type="button" class="home-action"><strong>Uruchom handel Futures</strong><span>Paper · Bybit Demo · Live</span></button>
+        <button id="home-scalping" type="button" class="home-action"><strong>Uruchom scalping</strong><span>Paper · Bybit Demo</span></button>
+        <button id="home-activity" type="button" class="home-action"><strong>Podgląd działań</strong><span>Decyzje, sygnały i dziennik</span></button>
+      </div>
+    </section>
+    <dialog id="workspace-dialog" class="workspace-dialog" aria-labelledby="workspace-heading">
+      <div class="workspace-head">
+        <div><h2 id="workspace-heading">Szczegóły i ustawienia</h2><p id="workspace-engine-status" class="muted hint" role="status"></p></div>
+        <div class="header-actions"><button id="open-settings" type="button">Ustawienia</button><button id="open-help" type="button">Pomoc</button><button id="workspace-close" type="button" class="primary" autofocus>Wróć do menu</button></div>
+      </div>
+      <section id="workspace-launch-options" class="workspace-launch-options" aria-labelledby="workspace-launch-title" hidden>
+        <h3 id="workspace-launch-title">Wybierz tryb handlu</h3>
+        <div class="actions"><label id="workspace-model-market-control" hidden>Rynek<select id="workspace-model-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label><button id="workspace-paper" type="button">Paper · symulacja</button><button id="workspace-demo" type="button">Bybit Demo · środki demonstracyjne</button><button id="workspace-live" type="button" class="workspace-live-button">Bybit Live · rzeczywiste środki</button></div>
+        <p id="workspace-launch-note" class="muted hint">Wybór trybu otwiera sterowanie automatem.</p>
+      </section>
     <nav class="mode-tabs" aria-label="Rachunki Paper i środowiska Bybit">
       <button id="paper-tab" type="button" class="active" aria-pressed="true">Paper · syntetyczny</button>
       <button id="paper-market-tab" type="button" aria-pressed="false">Paper · notowania Bybit</button>
@@ -40,7 +62,6 @@
       <button id="market-intelligence-tab" type="button" aria-controls="market-intelligence" aria-pressed="false">Market Intelligence</button>
     </nav>
 
-    <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
     <div id="operation-feedback" class="operation-feedback" role="status" aria-live="polite" hidden><strong id="operation-title"></strong><span id="operation-detail"></span></div>
     <nav id="section-navigation" class="section-navigation" aria-label="Podzakładki wybranego środowiska" data-i18n-skip></nav>
     <div id="standard-dashboard">
@@ -1011,8 +1032,10 @@
           <button type="submit" id="research-model-save" class="primary">Zapisz wybór modelu</button>
         </form>
         <p id="research-model-feedback" class="action-status" role="status"></p><p id="research-active-model" class="muted hint">Nie ma jeszcze zarejestrowanej decyzji.</p>
-        <div class="table-wrap research-table"><table aria-labelledby="research-model-heading"><thead><tr><th>Identyfikator</th><th>Para / rynek</th><th>Zakres UTC</th><th>Horyzont</th><th>Trening</th><th>Próbki</th><th>Test netto (%)</th><th>Wygrane testu</th><th>Profile</th><th>Gotowość</th></tr></thead><tbody id="research-model-list"></tbody></table></div>
-        <div class="actions save-actions"><button type="button" id="research-train-spot">Otwórz trening Spot</button><button type="button" id="research-train-futures">Otwórz trening Futures</button></div>
+        <div class="actions save-actions"><button type="button" id="research-train-spot">Otwórz trening Spot</button><button type="button" id="research-train-futures">Otwórz trening Futures</button><button type="button" id="research-model-import" disabled>Importuj plik modelu</button></div>
+        <p class="muted hint">Zapisz plik wybranego modelu, aby przekazać go innemu użytkownikowi. Importowane modele mogą być używane w Paper i Demo. Live wymaga lokalnie wytrenowanego modelu.</p>
+        <p id="research-model-transfer-status" class="action-status" role="status" aria-live="polite" data-i18n-skip></p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-model-heading"><thead><tr><th>Para / rynek</th><th>Zakres UTC</th><th>Horyzont</th><th>Trening</th><th>Próbki</th><th>Test netto (%)</th><th>Wygrane testu</th><th>Profile</th><th>Gotowość</th><th>Pochodzenie</th><th>Plik modelu</th><th>Identyfikator</th></tr></thead><tbody id="research-model-list"></tbody></table></div>
       </section>
       <section class="panel research-section" data-research-section="decisions" aria-labelledby="research-decisions-heading">
         <h3 id="research-decisions-heading">Decyzje i przyczyny odrzuceń</h3>
@@ -1054,7 +1077,7 @@
             <label>Rynek Demo<select id="scalp-demo-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
             <label>Maksymalny czas pozycji<select id="scalp-demo-horizon"><option value="1">1 minuta</option><option value="3" selected>3 minuty</option><option value="5">5 minut</option></select></label>
           </div>
-          <p class="muted hint">Co najwyżej jedna próba wejścia na parę w oknie 15 minut. Futures wymaga trybu jednokierunkowego, izolowanego depozytu i dźwigni 1×. Wstrzymanie blokuje nowe wejścia, a aktywna aplikacja nadal obsługuje ochronę pozycji.</p>
+          <p class="muted hint">Co najwyżej jedna próba wejścia na parę w oknie 15 minut. Futures obsługuje One-Way i Hedge z depozytem izolowanym i dźwignią 1×. Automat zarządza jedną własną pozycją na parę. Wstrzymanie blokuje nowe wejścia, a aktywna aplikacja nadal obsługuje ochronę pozycji.</p>
           <p class="muted hint">Cel ruchu ceny wynosi 0,55% brutto. Filtr pomija sygnał, jeśli konserwatywny szacunek kosztów wejścia i wyjścia, obejmujący prowizje, spread i ustawiony poślizg, pochłania ten cel.</p>
           <p id="scalp-demo-key" class="connection-state" role="status">Stan klucza Demo nie został odczytany.</p>
           <div class="actions">
@@ -1164,6 +1187,8 @@
       <p id="logs-directory" class="muted footnote" data-i18n-skip></p>
       <ol id="activity-list" aria-live="polite"><li>Oczekiwanie na silnik…</li></ol>
     </section>
+    <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomione automaty mogą działać dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ aplikację i silnik” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji automaty wymagają ręcznego startu.</p></footer>
+    </dialog>
     <dialog id="scalp-demo-confirmation" aria-labelledby="scalp-demo-confirm-title">
       <h2 id="scalp-demo-confirm-title">Potwierdzenie Bybit Demo</h2>
       <p id="scalp-demo-confirm-details"></p>
@@ -1211,7 +1236,7 @@
         <li>Dodaj API w oknie Windows, zapisz limity, odśwież stan giełdy i uruchom automat. Sprawdź status skanu oraz faktyczne wykonania zleceń.</li>
         <li>Live używa rzeczywistych środków. Wybierz Live po sprawdzeniu działania w Demo. Ustaw osobne limity i przeczytaj podsumowanie przed potwierdzeniem startu.</li>
       </ol>
-      <p>Dla Futures ustaw na Bybit depozyt izolowany, dźwignię 1× i tryb jednokierunkowy. Wyłącz automatyczne dodawanie depozytu. Progi wyjścia obserwuje uruchomiona aplikacja. Po zatrzymaniu automatu możesz ręcznie zamknąć jego pozycję lub sprawdzić ją na giełdzie.</p>
+      <p>Dla Futures ustaw na Bybit depozyt izolowany, dźwignię 1× i tryb One-Way lub Hedge. Wyłącz automatyczne dodawanie depozytu. Automat zarządza jedną własną pozycją na parę. Progi wyjścia obserwuje uruchomiona aplikacja. Po zatrzymaniu automatu możesz ręcznie zamknąć jego pozycję lub sprawdzić ją na giełdzie.</p>
       <h3>Zatrzymanie i praca w tle</h3>
       <p>Zatrzymaj wstrzymuje zakupy, sprzedaż i odczyt cen Auto Paper. Pozycje pozostają zapisane. Zamknięcie okna chowa aplikację do zasobnika. Wybierz Zakończ w menu ikony, aby zamknąć program. Po restarcie automat wymaga ponownego uruchomienia.</p>
       <h3>Gdy wystąpi błąd</h3>
@@ -1242,7 +1267,6 @@
       </label>
       <div class="actions"><button id="exchange-confirm-back" type="button" autofocus>Wróć</button><button id="exchange-confirm-accept" class="danger" type="button" data-i18n-skip></button></div>
     </dialog>
-    <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomione automaty mogą działać dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ aplikację i silnik” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji automaty wymagają ręcznego startu.</p></footer>
   </main>
 </body>
 </html>

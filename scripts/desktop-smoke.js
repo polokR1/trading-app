@@ -34,7 +34,7 @@ if (!process.versions.electron) {
   });
 } else {
   const assert = require("node:assert/strict");
-  const { app, BrowserWindow } = require("electron");
+  const { app, BrowserWindow, dialog } = require("electron");
   const { once } = require("node:events");
   const { DesktopRuntime } = require("../desktop/runtime");
   const { DiagnosticLog } = require("../backend/diagnostic-log");
@@ -109,6 +109,42 @@ if (!process.versions.electron) {
   }
   async function visible(window, selector) {
     return page(window, `document.querySelector(${JSON.stringify(selector)})?.checkVisibility() === true`);
+  }
+  async function exerciseLauncher(window) {
+    assert.equal(await page(window, "document.getElementById('workspace-dialog').open"), false);
+    assert.equal(await visible(window, ".mode-tabs"), false);
+    for (const id of ["home-models", "home-trained-models", "home-spot", "home-futures", "home-scalping", "home-activity"]) {
+      assert.equal(await visible(window, "#" + id), true, id + " is available in the main menu");
+    }
+    await capture(window, "desktop-home-smoke.png");
+    for (const [id, selector] of [
+      ["home-models", "#paper-spot-model-strategy-panel"], ["home-trained-models", "#research-model-list"],
+      ["home-spot", "#auto-start"], ["home-futures", "#futures-start"], ["home-scalping", "#research-scalp-environment"],
+      ["home-activity", "#research-decision-list"]
+    ]) {
+      await page(window, `document.getElementById(${JSON.stringify(id)}).click()`);
+      assert.equal(await page(window, "document.getElementById('workspace-dialog').open"), true);
+      assert.equal(await visible(window, selector), true, id + " navigates to its workspace");
+      if (id === "home-futures") {
+        await page(window, "document.getElementById('workspace-live').click()");
+        assert.equal(await page(window, "document.getElementById('exchange-market').value"), "futures");
+        assert.equal(await page(window, "document.getElementById('exchange-environment').value"), "live-trading");
+        assert.equal(await page(window, "document.getElementById('exchange-confirmation').open"), false);
+        assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).running, false);
+      }
+      if (id === "home-trained-models") {
+        await until(window, "!document.getElementById('research-model-import').disabled", "model import control ready");
+      }
+      if (id === "home-activity") await subtab(window, "monitor");
+      await page(window, "document.getElementById('workspace-close').click()");
+      assert.equal(await page(window, "document.getElementById('workspace-dialog').open"), false);
+    }
+    assert.equal((await autoSnapshot(window)).running, false);
+    assert.equal((await page(window, "window.poloqp.futuresAutoSnapshot()")).snapshot.running, false);
+    assert.equal((await page(window, "window.poloqp.researchSnapshot()")).snapshot.scalp.active, false);
+    await page(window, "document.getElementById('home-spot').click(); document.getElementById('workspace-demo').click(); document.getElementById('workspace-close').click()");
+    await page(window, "document.getElementById('home-details').click()");
+    assert.equal(await visible(window, ".mode-tabs"), true);
   }
   async function exerciseResearchCenter(window) {
     await page(window, "document.getElementById('paper-tab').click()");
@@ -591,6 +627,40 @@ if (!process.versions.electron) {
     return { market: model.market, symbol: model.symbol, endDate: model.endDate,
       trades: model.historicalTrades, samples: model.totalSamples };
   }
+  async function exerciseModelTransfer(window) {
+    const { buildModel, validateOptions, FIVE_MIN_MS } = require("../backend/poloq-history");
+    const { encodeModel, decodeModel } = require("../backend/poloq-model-transfer");
+    const now = Date.now(), endDate = new Date(Math.floor(now / 86400000) * 86400000 - 86400000).toISOString().slice(0, 10);
+    const checked = validateOptions({ market: "spot", symbol: "SMOKETESTUSDT", days: 7, endDate,
+      horizonMinutes: 15, costPct: .05 }, now);
+    const buckets = new Map();
+    for (let time = checked.start, index = 0; time < checked.endExclusive; time += FIVE_MIN_MS, index++) {
+      buckets.set(time, { time, flowTrades: 50, flowBuyUsdt: 85_000, flowSellUsdt: 15_000,
+        lastAt: time + FIVE_MIN_MS - 1, lastPrice: 100 * Math.exp(index / 1000) });
+    }
+    const model = { ...buildModel(checked, buckets, now), historicalTrades: 500000 };
+    const bundle = encodeModel(model, now);
+    const sourceFile = path.join(process.env.POLOQP_SMOKE_DIRECTORY, "fixture-import.poloq.json");
+    const savedFile = path.join(process.env.POLOQP_SMOKE_DIRECTORY, "fixture-export.poloq.json");
+    fs.writeFileSync(sourceFile, JSON.stringify(bundle), "utf8");
+    const open = dialog.showOpenDialog, save = dialog.showSaveDialog;
+    try {
+      dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+      await page(window, "document.getElementById('workspace-close').click(); document.getElementById('home-trained-models').click()");
+      await until(window, "!document.getElementById('research-model-import').disabled", "import ready");
+      await page(window, "document.getElementById('research-model-import').click()");
+      await until(window, "document.getElementById('research-model-transfer-status').textContent.includes('Anulowano')", "native cancel displayed");
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [sourceFile] });
+      await page(window, "document.getElementById('research-model-import').click()");
+      await until(window, "window.poloqp.poloqTrainStatus().then(r => r.snapshot.models.some(m=>m.symbol==='SMOKETESTUSDT' && m.origin==='imported'))", "native import stored");
+      await until(window, "document.querySelector('#research-model-list [data-model-export-id]')?.matches(':enabled')", "model file export button enabled");
+      assert.ok(await page(window, "document.getElementById('research-model-list').textContent.includes('Importowany')"));
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: savedFile });
+      await page(window, "document.querySelector('#research-model-list [data-model-export-id]').click()");
+      await until(window, "document.getElementById('research-model-transfer-status').textContent.includes('Plik modelu zapisano')", "native export displayed");
+      assert.deepEqual(decodeModel(JSON.parse(fs.readFileSync(savedFile, "utf8")), Date.now()), bundle.model);
+    } finally { dialog.showOpenDialog = open; dialog.showSaveDialog = save; }
+  }
   async function until(window, condition, label, timeout = 4000) {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
@@ -727,7 +797,7 @@ if (!process.versions.electron) {
       "exchangeConnection", "exchangeRefresh", "exchangeRiskAdvice", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoNewRiskSession", "futuresAutoSnapshot",
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
       "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "saveStrategySelection", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
-      "status", "step", "strategySnapshot", "poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "suggestModelSettings",
+      "status", "step", "strategySnapshot", "poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "poloqModelSaveFile", "poloqModelLoadFile", "suggestModelSettings",
       "researchSnapshot", "researchConfigure", "riskQuote", "riskInstrument", "scalpConfigure", "scalpDemoStart", "futuresPaperLeverage",
       "intelligenceSnapshot", "intelligenceConfigure", "intelligenceRefresh", "intelligenceStudy"].sort());
     assert.equal(window.webContents.getLastWebPreferences().sandbox, true);
@@ -738,6 +808,7 @@ if (!process.versions.electron) {
     const starting = await snapshot(window);
     assert.equal(starting.environment, "paper");
     assert.equal(starting.running.spot, false);
+    await exerciseLauncher(window);
     await page(window, "document.getElementById('paper-tab').click()");
     await until(window, `!document.getElementById('settings-fields').disabled`, "Paper loaded");
     window.setSize(1280, 1100);
@@ -768,6 +839,8 @@ if (!process.versions.electron) {
     assert.equal(untrusted.error.code, "ACCESS_DENIED");
     const untrustedExchange = await page(otherWindow, `window.poloqp.exchangeStart('live-trading','spot',true)`);
     assert.equal(untrustedExchange.error.code, "ACCESS_DENIED");
+    const untrustedFile = await page(otherWindow, `window.poloqp.poloqModelLoadFile()`);
+    assert.equal(untrustedFile.error.code, "ACCESS_DENIED");
     otherWindow.destroy();
     for (const environment of ["bybit-demo", "live"]) {
       const exchange = await snapshot(window, environment);
@@ -816,6 +889,7 @@ if (!process.versions.electron) {
     }
     finally { runtime.client.command = command; }
     const historyEvidence = await exercisePoloqTraining(window);
+    await exerciseModelTransfer(window);
     const liveRead = await page(window, `window.poloqp.refreshDemo('live')`);
     assert.equal(liveRead.error.code, "ENVIRONMENT_BLOCKED");
     const invalid = await page(window, `window.poloqp.configure('paper','spot',{size:NaN})`);
@@ -873,7 +947,7 @@ if (!process.versions.electron) {
     if (reopened.webContents.isLoading()) await once(reopened.webContents, "did-finish-load");
     await ready(runtime.client);
     const restored = await snapshot(reopened);
-    await page(reopened, "document.getElementById('paper-tab').click()");
+    await page(reopened, "document.getElementById('home-details').click();document.getElementById('paper-tab').click()");
     assert.equal(restored.configs.spot.size, 725);
     assert.deepEqual(restored.accounts.spot.position, position);
     assert.equal(restored.figures.spot.realized, realized);
@@ -932,7 +1006,7 @@ if (!process.versions.electron) {
       assert.ok(trained.some(model => model.symbol === historyEvidence.symbol && model.endDate === historyEvidence.endDate
         && model.historicalTrades === historyEvidence.trades));
     }
-    await page(stopped, "document.getElementById('paper-tab').click()");
+    await page(stopped, "document.getElementById('home-details').click();document.getElementById('paper-tab').click()");
     runtime.client.child.kill();
     await once(runtime.client.child, "exit");
     assert.equal((await page(stopped, `window.poloqp.status()`)).state, "failed");

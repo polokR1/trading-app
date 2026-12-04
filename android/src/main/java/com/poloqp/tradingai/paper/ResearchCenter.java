@@ -7,6 +7,7 @@ import static com.poloqp.tradingai.paper.PoloqTrainingDialog.label;
 import static com.poloqp.tradingai.paper.PoloqTrainingDialog.select;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -49,7 +50,7 @@ final class ResearchCenter {
     private final DateFormat date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM);
     private JSONObject snapshot;
     private LiveDialog demoDialog;
-    private boolean active, reading, scalpLoaded;
+    private boolean active, reading, scalpLoaded, refreshAfterRead;
     private int currentSection, loadedMarket = -1;
     private long scalpBusyUntil;
     private String modelCatalog = "";
@@ -100,6 +101,14 @@ final class ResearchCenter {
         modelMode = select(models, "Wybór źródła Paper", new String[]{"Automatyczny", "Przypięty model", "Obserwacje na żywo"});
         pinnedModel = select(models, "Model do przypięcia", new String[]{"Brak modelu"});
         modelSave = button(models, "Zapisz wybór modelu Paper", this::saveModel);
+        label(models, "Przenieś zapisany model pomiędzy Windows i Androidem w pliku Poloq JSON. Import nie uruchomi handlu. Modele importowane wymagają lokalnego treningu dla Live.");
+        button(models, "Eksportuj wytrenowany model", this::chooseExport);
+        button(models, "Importuj wytrenowany model", () -> {
+            if (activity instanceof MainActivity main) main.importTrainedModel();
+        });
+        button(models, "Trenuj nowy model", () -> {
+            if (activity instanceof MainActivity main) main.showTraining();
+        });
         modelStatus = label(models, "Brak odczytu.");
         listen(modelMarket, () -> { modelCatalog = ""; render(); });
 
@@ -177,9 +186,47 @@ final class ResearchCenter {
         if (demoDialog != null) demoDialog.dismiss();
     }
 
-    private void openDemo() {
+    private void openDemo() { openDemo(PaperService.SPOT); }
+
+    void openDemo(int market) {
         if (demoDialog != null) demoDialog.dismiss();
         demoDialog = new LiveDialog(activity, null, LiveCredentialStore.Venue.DEMO);
+        demoDialog.selectMarket(market);
+    }
+
+    void selectScalpMarket(int market) {
+        JSONObject scalp = snapshot == null ? null : snapshot.optJSONObject("scalp");
+        if (scalp != null && scalp.optBoolean("active")) {
+            error.setText("Scalping Paper już pracuje. Wstrzymaj go przed zmianą rynku.");
+            return;
+        }
+        scalpLoaded = true;
+        scalpMarket.setSelection(market == PaperService.FUTURES ? 1 : 0);
+    }
+
+    void refreshModelsAfterTransfer() {
+        modelCatalog = "";
+        if (reading) refreshAfterRead = true;
+        else refresh();
+    }
+
+    private void chooseExport() {
+        if (!(activity instanceof MainActivity main)) return;
+        JSONArray models = snapshot == null ? null : snapshot.optJSONArray("models");
+        ArrayList<String> ids = new ArrayList<>(), titles = new ArrayList<>();
+        rows(models, 100, item -> {
+            String id = item.optString("id");
+            if (!id.matches("[a-f0-9]{32}")) return;
+            ids.add(id);
+            titles.add(item.optString("market") + " · " + item.optString("symbol") + " · "
+                + item.optInt("days") + " d · " + item.optInt("horizonMinutes") + " min · " + item.optString("endDate"));
+        });
+        if (ids.isEmpty()) {
+            error.setText("Nie ma jeszcze zapisanego modelu do eksportu. Zakończ trening lub import."); return;
+        }
+        new AlertDialog.Builder(activity).setTitle("Wybierz model do eksportu")
+            .setItems(titles.toArray(new String[0]), (dialog, index) -> main.exportTrainedModel(ids.get(index)))
+            .setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void refresh() {
@@ -187,7 +234,12 @@ final class ResearchCenter {
         reading = true;
         PaperService.readInsights(activity, (report, failure) -> {
             reading = false;
-            if (!active || activity.isDestroyed()) return;
+            if (!active || activity.isDestroyed()) { refreshAfterRead = false; return; }
+            if (refreshAfterRead) {
+                refreshAfterRead = false;
+                refresh(); // Discard a snapshot requested before the model import completed.
+                return;
+            }
             if (failure != null || report == null) {
                 error.setText(failure == null ? "Nie udało się odczytać centrum." : failure);
                 return;
@@ -288,7 +340,9 @@ final class ResearchCenter {
                 + " d · " + item.optInt("horizonMinutes") + " min · " + item.optString("endDate")); }
             text.append("\n\n").append(item.optString("symbol")).append(" · ").append(item.optInt("days"))
                 .append(" dni · ").append(item.optInt("horizonMinutes")).append(" min")
-                .append("\nID: ").append(id).append("\nDane do ").append(item.optString("endDate")).append(" UTC")
+                .append("\nID: ").append(id).append(" · pochodzenie: ")
+                .append("imported".equals(item.optString("origin")) ? "importowany (Paper/Demo)" : "trening lokalny")
+                .append("\nDane do ").append(item.optString("endDate")).append(" UTC")
                 .append(" · trening ").append(time(item.optLong("generatedAt")))
                 .append("\nPróbki: ").append(item.optInt("totalSamples")).append(" · uczące: ")
                 .append(item.optInt("trainSamples")).append(" · późniejszy test: ").append(item.optInt("testSamples"))
@@ -456,8 +510,11 @@ final class ResearchCenter {
         if (validation != null) {
             JSONObject training = validation.optJSONObject("training"), test = validation.optJSONObject("test");
             text.append("\nPróba ucząca: ").append(training == null ? 0 : training.optInt("closed"))
+                .append(" · średni wynik netto ").append(training == null ? "—" : num(training, "meanNetPct") + "%")
                 .append(" · późniejsza próba: ").append(test == null ? 0 : test.optInt("closed"))
-                .append(validation.optBoolean("sufficient") ? " · liczba próbek wystarczająca do oceny" : " · za mało próbek");
+                .append(" · średni wynik netto ").append(test == null ? "—" : num(test, "meanNetPct") + "%")
+                .append(!validation.optBoolean("sufficient") ? " · za mało próbek" : validation.optBoolean("validated")
+                    ? " · obie próby dodatnie po kosztach" : " · brak potwierdzonego dodatniego wyniku po kosztach");
         }
         text.append("\nNiekompletne obserwacje: ").append(scalp.optInt("discarded"));
         text.append("\n").append(scalp.optString("assumptions"));

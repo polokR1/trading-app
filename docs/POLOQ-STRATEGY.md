@@ -76,3 +76,9 @@ Dłuższy zakres dostarcza więcej obserwacji tej samej godziny i dnia tygodnia,
 - https://bybit-exchange.github.io/docs/v5/websocket/public/trade
 - https://bybit-exchange.github.io/docs/v5/ws/connect
 - https://bybit-exchange.github.io/docs/v5/market/recent-trade (ostatnie transakcje; limit Spot 60 i Futures 1000, nie służy do odtwarzania długiej historii w tej wersji)
+
+## Przenoszenie wytrenowanych modeli
+
+W **Wytrenowane modele** wybierz **Zapisz model**, aby utworzyć plik `.poloq.json`. Drugie urządzenie może go otworzyć przez **Importuj model**. Plik zawiera parametry archiwum, statystyki i wyniki walidacji. Aplikacja sprawdza format oraz sumę kontrolną SHA-256 i oznacza model jako importowany.
+
+Importowany model może uczestniczyć w analizie Paper lub Demo. Automat Live korzysta z modeli wytrenowanych lokalnie. Podczas importu plik o tym samym identyfikatorze i tej samej zawartości pozostawia istniejący wpis w bibliotece.

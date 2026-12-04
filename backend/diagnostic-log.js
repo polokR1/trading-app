@@ -41,11 +41,23 @@ const REASON_TEXT = Object.freeze({
   "Poloq strategy: brak wystarczającej agresji sprzedających.": "poloq-insufficient-aggression",
   "Poloq strategy: błąd zapisu wyników badania; wejścia zablokowane.": "poloq-storage-error",
   "Poloq strategy: konfiguracja monitorowania niedostępna; wejścia zablokowane.": "poloq-storage-error",
+  "Poloq strategy: nieprawidłowe dane lub koszt badania przekracza 5%.": "poloq-research-input",
   "Poloq strategy: sygnał wygasł lub strumień agresywnych transakcji został przerwany.": "poloq-flow-stale",
   "Poloq strategy: Live tylko do podglądu w tej sesji.": "poloq-observation-only",
   "Wstępnie dodatni wynik badania przepływu dla tej pory tygodnia.": "poloq-research-ready",
   "Wynik Poloq strategy potwierdzony na późniejszej próbie archiwalnej (badanie Paper/Demo).": "poloq-archive-ready",
   "Historyczna przewaga nie pokrywa bieżących kosztów.": "insufficient-edge",
+  "Nieprawidłowy lub zbyt wysoki koszt finansowania Futures.": "funding-cost-unavailable",
+  "Godzina lub dzień poza wybranym filtrem czasu.": "calendar-filter",
+  "Brak sygnału strategii trend.": "trend-signal-missing",
+  "Brak sygnału strategii breakout.": "breakout-signal-missing",
+  "Za mało skutecznych prób historycznych dla trend.": "trend-validation-insufficient",
+  "Za mało skutecznych prób historycznych dla breakout.": "breakout-validation-insufficient",
+  "Sygnał strategii trend przeszedł historyczne sprawdzenie.": "trend-ready",
+  "Sygnał strategii breakout przeszedł historyczne sprawdzenie.": "breakout-ready",
+  "Model regresyjny nie spełnia warunków.": "model-validation-insufficient",
+  "Sygnał modelu regresyjnego.": "model-ready",
+  "Brak danych do obliczenia sygnału wybranej strategii.": "strategy-data-unavailable",
   "Stop loss": "stop-loss", "Take profit": "take-profit", "Limit czasu": "time-limit",
   "Limit obsunięcia": "drawdown", "Dzienny cel zysku": "daily-goal",
   "Likwidacja izolowana (symulacja)": "liquidation"
@@ -75,7 +87,7 @@ const OPERATIONS = new Set(["autoStart", "autoStop", "autoConfigure", "autoFutur
   "saveAppSettings", "manageConnection", "demoOrderConnection", "demoPlaceOrder", "demoCancelOrder", "demoResolveUnknown",
   "refreshAccount", "refreshDemo", "demoRefreshOrders", "saveModelSettings", "exchangeConfigure", "exchangeStart", "exchangeStop",
   "exchangeRefresh", "exchangeRiskAdvice", "exchangeClose", "exchangeConnection", "exchangeSettle",
-  "strategy-memory", "poloq-history", "poloq-insights", "poloq-scalping", "market-intelligence", "intelligenceConfigure", "intelligenceRefresh", "intelligenceStudy"]);
+  "strategy-memory", "poloq-history", "poloqModelImport", "poloqModelExport", "poloq-orderflow-open", "poloq-orderflow-save", "poloq-insights", "poloq-scalping", "market-intelligence", "intelligenceConfigure", "intelligenceRefresh", "intelligenceStudy"]);
 const ENUMS = {
   environment: new Set(["paper-auto", "paper-futures", "paper", "paper-market", "bybit-demo", "live", "demo-trading", "live-trading"]),
   market: new Set(["spot", "futures"]), risk: new Set(["low", "medium", "high"]), side: new Set(["long", "short"]),

@@ -1,6 +1,28 @@
 header p { margin: 7px 0 0; }
 .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .header-actions .badge { margin-right: 8px; }
+.home-panel { margin-top: 22px; }
+.home-heading h2 { font-size: 1.35rem; }
+.home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 20px 0; }
+.home-action { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 9px; text-align: left; min-height: 108px; padding: 20px; border-radius: 12px; background: #151e2a; border-color: #344760; }
+.home-action:hover { background: #233247; border-color: #75ebbb; }
+.home-action strong { font-size: 1.1rem; color: #e7edf5; }
+.home-action span { font-size: .91rem; color: #afc0d5; line-height: 1.4; }
+.workspace-dialog { width: min(1220px, calc(100vw - 24px)); max-width: none; max-height: calc(100vh - 24px); padding: 18px 22px; overscroll-behavior: contain; }
+.workspace-head { position: sticky; top: -18px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; background: #151e2a; border-bottom: 1px solid #344760; padding: 12px 0; margin-bottom: 12px; }
+.workspace-head h2 { font-size: 1.25rem; }
+#workspace-engine-status { margin-top: 4px; font-size: .82rem; }
+#workspace-engine-status[data-state="failed"] { color: #ffbebe; }
+.workspace-launch-options { padding: 12px 0; margin-bottom: 8px; }
+.workspace-launch-options h3 { margin-top: 0; }
+.workspace-launch-options .actions { align-items: flex-end; }
+.workspace-launch-options label { display: grid; gap: 2px; padding-right: 4px; }
+.workspace-launch-options button[aria-pressed="true"] { background: #193d36; border-color: #75ebbb; color: #b4ffdf; }
+.workspace-live-button { border-color: #a25364; }
+.workspace-dialog .panel-head { position: static; padding: 0; background: transparent; }
+body:has(.workspace-dialog[open]) { overflow: hidden; }
+@media (max-width: 950px) { .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 550px) { .home-grid { grid-template-columns: 1fr; } .home-action { min-height: 92px; } }
 .operation-feedback { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; padding: 12px 14px; background: #17352f; border: 1px solid #3b7f6e; border-radius: 8px; color: #d0f6e8; overflow-wrap: anywhere; }
 .operation-feedback[data-kind="error"] { background: #35212a; border-color: #a25364; color: #ffbebe; }
 .operation-feedback[data-kind="pending"] { background: #30291b; border-color: #665633; color: #f1d99e; }
@@ -8,13 +30,13 @@ header p { margin: 7px 0 0; }
 dialog { width: min(850px, calc(100vw - 36px)); max-height: 88vh; color: #e7edf5; background: #151e2a; border: 1px solid #465e7d; border-radius: 14px; padding: 24px; overflow: auto; box-shadow: 0 20px 100px #0009; }
 dialog::backdrop { background: #060b14bd; }
 dialog h2 { margin: 0; }
-dialog h3 { margin: 22px 0 10px; }
-dialog label { color: #bccce0; font-size: .9rem; }
-dialog input, dialog select { margin-top: 5px; }
-dialog hr { border: 0; border-top: 1px solid #344760; margin: 24px 0; }
-dialog p, dialog li { line-height: 1.6; }
-dialog li + li { margin-top: 6px; }
-dialog .panel-head { position: sticky; top: -24px; background: #151e2a; padding: 12px 0; z-index: 1; }
+dialog:not(.workspace-dialog) h3 { margin: 22px 0 10px; }
+dialog:not(.workspace-dialog) label { color: #bccce0; font-size: .9rem; }
+dialog:not(.workspace-dialog) input, dialog:not(.workspace-dialog) select { margin-top: 5px; }
+dialog:not(.workspace-dialog) hr { border: 0; border-top: 1px solid #344760; margin: 24px 0; }
+dialog:not(.workspace-dialog) p, dialog:not(.workspace-dialog) li { line-height: 1.6; }
+dialog:not(.workspace-dialog) li + li { margin-top: 6px; }
+dialog:not(.workspace-dialog) .panel-head { position: sticky; top: -24px; background: #151e2a; padding: 12px 0; z-index: 1; }
 dialog #application-settings-form > fieldset > select { display: block; min-width: 150px; margin-bottom: 15px; }
 .connection-actions { margin: 12px 0; }
 .activity-panel { margin-top: 16px; }

@@ -578,7 +578,7 @@
       : "Brak skanu dla wybranego rynku.")));
     write("exchange-market-note", t(mode.market === "spot"
       ? "Spot kupuje i sprzedaje posiadane kryptowaluty bez pożyczania środków."
-      : "Futures USDT obsługuje long i short w trybie jednokierunkowym, z depozytem izolowanym i dźwignią 1×."));
+      : "Futures USDT obsługuje long i short w trybach One-Way i Hedge, z depozytem izolowanym i dźwignią 1×. Automat zarządza jedną własną pozycją na parę."));
     renderOrders(mode.snapshot);
   }
 

@@ -17,6 +17,7 @@ import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.AdapterView;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -85,7 +86,7 @@ final class LiveDialog {
         form = column(activity);
         label(form, demo ? "Poloq Scalping · Bybit Demo · środki wirtualne. Zlecenia i wykonania obsługuje konto Demo na giełdzie. " + LOCAL_PROTECTION
             : "Rzeczywiste pieniądze · Poloq strategy. " + LOCAL_PROTECTION);
-        label(form, "Spot bez pożyczki. Futures USDT wymaga trybu jednokierunkowego, izolowanego depozytu i dźwigni 1×.");
+        label(form, "Spot bez pożyczki. Futures USDT: One-Way lub Hedge (oba sloty muszą być początkowo wolne od zewnętrznej ekspozycji), izolowany depozyt i dźwignia 1×.");
         market = select(form, "Rynek", PoloqTrainingDialog.MARKETS);
         state = label(form, "Odczytywanie stanu " + venueName + "…");
         stop = button(form, "Wstrzymaj nowe wejścia", () -> command(PaperService.LiveAction.STOP, currentMarket()));
@@ -112,6 +113,15 @@ final class LiveDialog {
             form.setPadding(0, 0, 0, 0);
             parent.addView(form);
         }
+        market.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int index, long id) {
+                // Never expose controls for the previous market while the newly selected market is loading.
+                if (shownMarket != currentMarket()) { snapshot = null; render(); if (visible()) refresh(); }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {
+                snapshot = null; shownMarket = -1; render();
+            }
+        });
     }
 
     private static LinearLayout section(LinearLayout parent) {
@@ -136,6 +146,14 @@ final class LiveDialog {
     }
 
     void dismiss() { setActive(false); if (dialog != null) dialog.dismiss(); }
+
+    void selectMarket(int selectedMarket) {
+        market.setSelection(selectedMarket == PaperService.FUTURES ? 1 : 0);
+        shownMarket = -1;
+        snapshot = null;
+        render();
+        if (visible()) refresh();
+    }
 
     private int currentMarket() { return marketId(market.getSelectedItemPosition()); }
 
@@ -164,7 +182,7 @@ final class LiveDialog {
     private int selectedHorizon() { return demo ? 1 + 2 * horizon.getSelectedItemPosition() : 0; }
 
     private void render() {
-        boolean available = snapshot != null;
+        boolean available = snapshot != null && shownMarket == currentMarket();
         boolean credentials = available && snapshot.optBoolean("credentialsConfigured");
         boolean changing = SystemClock.elapsedRealtime() < busyUntil;
         boolean protecting = available && snapshot.optBoolean("protecting");
@@ -234,7 +252,7 @@ final class LiveDialog {
 
     private void confirmStart() {
         JSONObject config = snapshot == null ? null : snapshot.optJSONObject("config");
-        if (config == null || !start.isEnabled()) return;
+        if (config == null || shownMarket != currentMarket() || !start.isEnabled()) return;
         int selectedMarket = currentMarket();
         int selectedMinutes = selectedHorizon();
         var contents = column(activity);
@@ -261,7 +279,7 @@ final class LiveDialog {
 
     private void confirmClose() {
         JSONObject position = snapshot == null ? null : snapshot.optJSONObject("position");
-        if (position == null || !close.isEnabled()) return;
+        if (position == null || shownMarket != currentMarket() || !close.isEnabled()) return;
         int selectedMarket = currentMarket();
         new AlertDialog.Builder(activity).setTitle("Zamknij pozycję " + venueName)
             .setMessage("Wstrzymaj nowe wejścia i zleć zamknięcie " + position.optString("symbol")

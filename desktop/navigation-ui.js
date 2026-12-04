@@ -8,6 +8,7 @@
   const centerTab = $("research-center-tab");
   const intelligence = $("market-intelligence");
   const intelligenceTab = $("market-intelligence-tab");
+  const workspace = $("workspace-dialog");
   const mainTabs = [...main.querySelectorAll(".mode-tabs button")];
   const groups = [];
   const remembered = new Map();
@@ -37,6 +38,7 @@
   const standard = ["paper", "paper-market", "bybit-demo", "live"];
   let environment = "paper-auto", researchOpen = false, intelligenceOpen = false, ready = false, busy = false;
   let signature = "";
+  let shortcut = null, shortcutMarket = "spot", shortcutVenue = "paper", routingShortcut = false;
 
   function group(owner, tabs, target) {
     const elements = typeof target === "string" ? [...document.querySelectorAll(target)] : [...target];
@@ -132,8 +134,13 @@
       button.classList.remove("active");
       button.setAttribute("aria-pressed", "false");
     }
-    window.poloqpResearchCenter?.update({ visible: researchOpen, section: active, ready });
-    window.poloqpMarketIntelligence?.update({ visible: intelligenceOpen, section: active, ready });
+    window.poloqpResearchCenter?.update({ visible: workspace.open && researchOpen, section: active, ready });
+    window.poloqpMarketIntelligence?.update({ visible: workspace.open && intelligenceOpen, section: active, ready });
+    for (const venue of ["paper", "demo", "live"]) {
+      const button = $("workspace-" + venue);
+      button.disabled = busy;
+      button.setAttribute("aria-pressed", String(shortcutVenue === venue));
+    }
   }
 
   function go(owner, tab) {
@@ -144,6 +151,70 @@
       if (tab === "market") window.dispatchEvent(new Event("resize"));
     }
   }
+  function openWorkspace(title) {
+    $("workspace-heading").textContent = title;
+    if (!workspace.open) workspace.showModal();
+    workspace.scrollTop = 0;
+    render();
+  }
+
+  function openSection(owner, section) {
+    go(owner, section);
+    routingShortcut = true;
+    try {
+      $(owner === "research" ? "research-center-tab" : owner === "intelligence" ? "market-intelligence-tab" : owner + "-tab").click();
+    } finally { routingShortcut = false; }
+  }
+
+  function selectVenue(venue) {
+    if (busy) return;
+    shortcutVenue = venue;
+    const section = shortcut === "models" ? "strategies" : "overview";
+    if (venue === "paper") openSection(shortcutMarket === "spot" ? "paper-auto" : "paper-futures", section);
+    else {
+      $("exchange-environment").value = venue === "demo" ? "demo-trading" : "live-trading";
+      $("exchange-market").value = shortcutMarket;
+      $("exchange-market").dispatchEvent(new Event("change"));
+      openSection("exchange-auto", section);
+    }
+    render();
+  }
+
+  function openShortcut(kind, title) {
+    shortcut = kind;
+    const marketShortcut = ["models", "spot", "futures"].includes(kind);
+    $("workspace-launch-options").hidden = !marketShortcut;
+    $("workspace-model-market-control").hidden = kind !== "models";
+    $("workspace-launch-title").textContent = kind === "models" ? "Wybierz model dla środowiska i rynku" : "Wybierz tryb handlu";
+    openWorkspace(title);
+    if (marketShortcut) {
+      shortcutMarket = kind === "models" ? $("workspace-model-market").value : kind;
+      selectVenue("paper");
+    } else if (kind === "trained") openSection("research", "models");
+    else if (kind === "scalp") openSection("research", "scalp");
+    else if (kind === "activity") openSection("research", "decisions");
+    else if (kind === "details") openSection("paper", "overview");
+    window.poloqpI18n?.apply(workspace);
+  }
+
+  for (const [id, kind, title] of [
+    ["home-models", "models", "Modele aplikacji"], ["home-trained-models", "trained", "Wytrenowane modele"],
+    ["home-spot", "spot", "Uruchom handel Spot"], ["home-futures", "futures", "Uruchom handel Futures"],
+    ["home-scalping", "scalp", "Uruchom scalping"], ["home-activity", "activity", "Podgląd działań"],
+    ["home-details", "details", "Szczegóły i ustawienia"]
+  ]) $(id).addEventListener("click", () => openShortcut(kind, title));
+  for (const venue of ["paper", "demo", "live"]) $("workspace-" + venue).addEventListener("click", () => selectVenue(venue));
+  $("workspace-model-market").addEventListener("change", event => { shortcutMarket = event.target.value; selectVenue(shortcutVenue); });
+  $("workspace-close").addEventListener("click", () => workspace.close());
+  workspace.addEventListener("close", () => render());
+  for (const button of mainTabs) button.addEventListener("click", () => {
+    if (routingShortcut) return;
+    shortcut = null;
+    $("workspace-launch-options").hidden = true;
+    $("workspace-heading").textContent = "Szczegóły i ustawienia";
+    window.poloqpI18n?.apply(workspace);
+  });
+
   centerTab.addEventListener("click", () => { researchOpen = true; intelligenceOpen = false; render(); });
   intelligenceTab.addEventListener("click", () => { intelligenceOpen = true; researchOpen = false; render(); });
   for (const [button, target, page] of [

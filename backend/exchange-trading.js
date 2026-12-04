@@ -35,8 +35,8 @@ const STATUS_TEXT = Object.freeze({
   "no-signal": "Brak sygnału, który przeszedł ocenę modelu.",
   "entry-used": "Automat podjął już próbę wejścia na tej parze w bieżącej świecy.",
   "account-busy": "Na tej parze są środki, pozycja lub zlecenia spoza automatu.",
-  "futures-mode": "Sprawdź w Bybit tryb One-Way, izolowany depozyt, dźwignię 1× i wyłączone automatyczne dodawanie depozytu.",
-  "futures-hedge-mode": "Dla tej pary Bybit zgłasza tryb Hedge. Automat Futures wymaga trybu jednokierunkowego (One-Way).",
+  "futures-mode": "Sprawdź w Bybit izolowany depozyt, dźwignię 1× i wyłączone automatyczne dodawanie depozytu dla wybranej pozycji.",
+  "futures-hedge-mode": "Nie można jednoznacznie potwierdzić obu stron Hedge. Wymagany jest pełny odczyt Hedge lub tryb One-Way.",
   "funding-close": "Zbliża się rozliczenie funding. Wejście na tej parze czeka.",
   "funding-pending": "Oczekiwanie na potwierdzenie rozliczenia funding przez Bybit.",
   "no-edge": "Bieżąca cena, koszty i wybrany poślizg przekraczają przewagę sygnału.",
@@ -80,15 +80,30 @@ function orderView(order) {
     filledQty: filledQty ?? (status === "PartiallyFilled" ? null : 0),
     averagePrice: averagePrice ?? null, feeUsdt: feeUsdt ?? null, netPnl: netPnl ?? null, funding: funding ?? null,
     dustQty: dustQty ?? 0, settledAt: settledAt ?? null, exchangeCode: exchangeCode ?? null,
-    ...(scalpMinutes === undefined ? {} : { scalpMinutes }) };
+    ...(scalpMinutes === undefined ? {} : { scalpMinutes }),
+    ...(order.positionIdx === undefined ? {} : { positionIdx: order.positionIdx }) };
 }
 
 const exitAt = position => validScalpMinutes(position.scalpMinutes)
   ? position.openedAt + position.scalpMinutes * 60_000 : holdDeadline(position);
 
-function marketModeOK(account) {
-  return account.marginMode === "ISOLATED_MARGIN" && account.position?.positionIdx === 0
-    && account.position.leverage === 1 && account.position.autoAddMargin === false;
+function hedgeSlots(account) {
+  const list = account.positions;
+  return account.positionMode === "hedge" && Array.isArray(list) && list.length === 2
+    && list.some(p => p.positionIdx === 1) && list.some(p => p.positionIdx === 2) ? list : null;
+}
+
+function futuresSlots(account) {
+  if (account.positionMode === "hedge") return hedgeSlots(account);
+  return account.position?.positionIdx === 0 ? [account.position] : null;
+}
+
+function marketModeOK(account, side) {
+  const slots = futuresSlots(account);
+  if (account.marginMode !== "ISOLATED_MARGIN" || !slots) return false;
+  const selected = side && account.positionMode === "hedge"
+    ? slots.filter(p => p.positionIdx === (side === "long" ? 1 : 2)) : slots;
+  return selected.every(p => p.leverage === 1 && p.autoAddMargin === false);
 }
 
 function marketBalance(account) {
@@ -110,8 +125,11 @@ function hasMatchingPosition(market, account, position) {
     return account.baseBorrowed !== true && approxEqual(marketBalance(account), position.balanceBefore + position.qty)
       && (account.baseBalance >= position.qty || approxEqual(account.baseBalance, position.qty));
   }
-  const remote = account.position;
-  return remote?.positionIdx === 0 && remote.side === position.side && approxEqual(remote.qty, position.qty)
+  const slots = futuresSlots(account);
+  const idx = position.positionIdx ?? 0;
+  const remote = slots?.find(p => p.positionIdx === idx);
+  return slots?.every(p => p.positionIdx === idx || p.qty === 0)
+    && remote?.side === position.side && approxEqual(remote.qty, position.qty)
     && remote.seq === position.seq && positive(remote.averagePrice)
     && Math.abs(remote.averagePrice - position.entryPrice) <= Number(position.priceStep) / 2;
 }
@@ -195,6 +213,7 @@ class ExchangeBook {
     const performance = exchangePerformance(this.state, this.market, openPnl);
     const scalpMinutes = this.scalpMinutes ?? position?.scalpMinutes ?? pending?.scalpMinutes ?? null;
     const viewPosition = position ? { symbol: position.symbol, side: position.side, qty: position.qty,
+      ...(position.positionIdx === undefined ? {} : { positionIdx: position.positionIdx }),
       ...protectionView(position),
       maxHoldMinutes: position.scalpMinutes ?? holdMinutes(position), holdDeadline: exitAt(position),
       entryPrice: position.entryPrice, openedAt: position.openedAt, unrealizedPnl: openPnl } : null;
@@ -381,7 +400,7 @@ class ExchangeBook {
     if (!liveQuote(quote, symbol, this.now())) throw Object.assign(issue("BYBIT_INVALID_RESPONSE"), { readStage: "quote" });
     this.lastReadFailure = null;
     if (this.market === "futures") {
-      const reason = account.positionMode === "hedge" ? "futures-hedge-mode" : !marketModeOK(account) ? "futures-mode" : null;
+      const reason = account.positionMode === "hedge" && !hedgeSlots(account) ? "futures-hedge-mode" : !marketModeOK(account) ? "futures-mode" : null;
       if (reason) {
         this.emit("state-transition", { status: "waiting", reasonCode: reason, symbol });
         return this.transition("waiting", reason);
@@ -460,10 +479,11 @@ class ExchangeBook {
     ]);
     signal.throwIfAborted();
     this.lastReadFailure = null;
-    if (this.market === "futures" && account.positionMode === "hedge") return "futures-hedge-mode";
+    if (this.market === "futures" && account.positionMode === "hedge" && !hedgeSlots(account)) return "futures-hedge-mode";
     if (account.hasOpenOrders !== false || (this.market === "spot"
-      ? !onlyTrackedSpotResidual(account, this.state.orders, auth.uid, symbol) : account.position?.qty !== 0)) return "account-busy";
-    if (this.market === "futures" && !marketModeOK(account)) return "futures-mode";
+      ? !onlyTrackedSpotResidual(account, this.state.orders, auth.uid, symbol)
+      : !futuresSlots(account)?.every(p => p.qty === 0))) return "account-busy";
+    if (this.market === "futures" && !marketModeOK(account, side)) return "futures-mode";
     const quote = await client.tradingQuote(this.market, symbol, { signal });
     signal.throwIfAborted();
     if (!liveQuote(quote, symbol, this.now()) || !this.running || Math.floor(quote.time / BAR_MS) * BAR_MS !== bar) return "quote-stale";
@@ -487,6 +507,7 @@ class ExchangeBook {
     const attempts = { bar, symbols: [...(prior?.bar === bar ? prior.symbols : []), symbol] };
     this.lastScan.reason = null;
     const blocked = await this.submit(client, auth, signal, { kind: "open", direction: side, symbol, base: rules.base, ticket,
+      ...(this.market === "futures" && account.positionMode === "hedge" ? { positionIdx: side === "long" ? 1 : 2 } : {}),
       balanceBefore: this.market === "spot" ? marketBalance(account) : 0, fundingDue: this.market === "futures" ? quote.nextFundingAt : null,
       reason: "signal", attempts, strategy: candidate.strategy, quote, signalTime: time });
     return blocked ?? null;
@@ -553,6 +574,7 @@ class ExchangeBook {
       slippageBps: config.slippageBps, reduceOnly: this.market === "futures" });
     if (!ticket) return this.transition("waiting", "order-minimum");
     await this.submit(client, auth, signal, { kind: "close", direction: side, symbol, base: rules.base, ticket,
+      ...(position.positionIdx === undefined ? {} : { positionIdx: position.positionIdx }),
       balanceBefore: position.balanceBefore, fundingDue: position.fundingDue, reason });
   }
 
@@ -586,6 +608,7 @@ class ExchangeBook {
     const linkId = "px" + randomBytes(16).toString("hex");
     const pending = { uid: auth.uid, kind, direction, side: expectedSide(kind, direction), symbol, base,
       ...ticket, linkId, orderId: null, status: "sending", reason, balanceBefore, fundingDue, time: sentAt,
+      ...(intent.positionIdx === undefined ? {} : { positionIdx: intent.positionIdx }),
       config: kind === "open" ? this.state.config : null,
       ...(scalpMinutes === null ? {} : { scalpMinutes }) };
     this.commit({ ...this.state, pending, attempts: attempts ?? this.state.attempts }, "exchange-send-intent");
@@ -593,7 +616,8 @@ class ExchangeBook {
     this.submitting = true;
     try {
       const result = await client.tradingSubmit(this.environment, this.market, auth.credentials,
-        { symbol, side: pending.side, qty: pending.qty, price: pending.price, linkId, reduceOnly: this.market === "futures" && kind === "close" },
+        { symbol, side: pending.side, qty: pending.qty, price: pending.price, linkId, reduceOnly: this.market === "futures" && kind === "close",
+          ...(pending.positionIdx === undefined ? {} : { positionIdx: pending.positionIdx }) },
         { signal });
       signal.throwIfAborted();
       if (!match(result?.orderId, ORDER_ID)) throw issue("order-unknown");
@@ -620,6 +644,7 @@ class ExchangeBook {
   async reconcile(client, auth, signal) {
     const order = this.state.pending;
     const expected = { side: order.side, qty: order.qty, price: order.price, orderId: order.orderId,
+      ...(order.positionIdx === undefined ? {} : { positionIdx: order.positionIdx }),
       reduceOnly: this.market === "futures" && order.kind === "close" };
     let result;
     try {

@@ -20,11 +20,16 @@ function initialState(environment) {
   return { environment, config: null, position: null, pending: null, orders: [], days: {}, attempts: null, fundingReview: null };
 }
 
+function validPositionIndex(item, market, direction) {
+  return item.positionIdx === undefined || market === "futures" && item.positionIdx === (direction === "long" ? 1 : 2);
+}
+
 function validPending(order, market, statuses = OUTSTANDING) {
   return isPlain(order) && matches(order.uid, UID) && matches(order.linkId, LINK)
     && (order.orderId === null || matches(order.orderId, ORDER_ID)) && matches(order.symbol, SYMBOL) && order.symbol === order.base + "USDT"
     && ["open", "close"].includes(order.kind) && DIRECTION.includes(order.direction) && ORDER_SIDES.includes(order.side)
     && (market === "futures" || order.direction === "long") && order.side === expectedSide(order.kind, order.direction)
+    && validPositionIndex(order, market, order.direction)
     && REASONS.has(order.reason) && (order.kind === "open") === (order.reason === "signal")
     && decimal(order.qty) && Number(order.qty) > 0 && decimal(order.price) && Number(order.price) > 0
     && decimal(order.qtyStep) && Number(order.qtyStep) > 0 && decimal(order.priceStep) && Number(order.priceStep) > 0
@@ -40,6 +45,7 @@ function validPending(order, market, statuses = OUTSTANDING) {
 function validPosition(position, market) {
   return isPlain(position) && matches(position.uid, UID) && matches(position.symbol, SYMBOL) && position.symbol === position.base + "USDT"
     && DIRECTION.includes(position.side) && (market === "futures" || position.side === "long")
+    && validPositionIndex(position, market, position.side)
     && positive(position.qty) && positive(position.entryPrice) && positive(position.basis) && validSavedHold(position)
     && (!Object.hasOwn(position, "scalpMinutes") || validScalpMinutes(position.scalpMinutes))
     && decimal(position.priceStep) && positive(Number(position.priceStep))
@@ -87,7 +93,8 @@ function validateState(state, environment, market) {
     throw Object.assign(new Error("Scalping jest dostępny wyłącznie w Bybit Demo."), { code: "STORE_INVALID" });
   }
   if ((pending?.kind === "open" && position) || (pending?.kind === "close"
-      && (!position || pending.uid !== position.uid || pending.symbol !== position.symbol || pending.direction !== position.side))
+      && (!position || pending.uid !== position.uid || pending.symbol !== position.symbol || pending.direction !== position.side
+        || (pending.positionIdx ?? 0) !== (position.positionIdx ?? 0)))
       || (fundingReview && (position || pending || !orders.some(order => order.linkId === fundingReview.linkId)))
       || new Set(orders.map(order => order.linkId)).size !== orders.length
       || (pending && orders.some(order => order.linkId === pending.linkId))) {
@@ -160,6 +167,7 @@ function settleOrder(state, remote, now) {
     next.position = { uid: order.uid, symbol: order.symbol, base: order.base, side: order.direction, qty,
       entryPrice: summary.averagePrice, basis: fill.value, entryFee: fill.quoteFee, balanceBefore: order.balanceBefore,
       openedAt: fill.time, fundingDue: order.fundingDue, priceStep: order.priceStep, seq: fill.seq,
+      ...(order.positionIdx === undefined ? {} : { positionIdx: order.positionIdx }),
       ...(maxHoldMinutes === DEFAULT_HOLD_MINUTES ? {} : { maxHoldMinutes }),
       ...(order.scalpMinutes === undefined ? {} : { scalpMinutes: order.scalpMinutes }),
       protection: initialProtection(order.direction, summary.averagePrice, fill.time, order.config), exitReason: null };

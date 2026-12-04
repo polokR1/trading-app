@@ -85,6 +85,7 @@ class FuturesPaper {
     this.scanProblem = null;
     this.fundingProblem = null;
     this.quotes.nextAt = this.scanner.nextAt = this.fundingReader.nextAt = 0;
+    this.quotes.noteSuccess();
     this.running = true;
     this.emit("engine-start", { risk: this.state.risk });
     return this.snapshot();
@@ -168,9 +169,11 @@ class FuturesPaper {
       this.quoteProblem = "Brak nowych, aktualnych notowań Futures Bybit. Operacje czekają.";
       this.emit("quote-error", { errorCode: errorCode(result.error, "FUTURES_DATA_STALE") });
       if (result.error?.code === "BYBIT_RATE_LIMITED") this.rateLimitedUntil = this.monotonicNow() + 60000;
+      else if (!result.ok) this.quotes.noteFailure(this.monotonicNow(), QUOTE_INTERVAL_MS, this.state.positions.length ? 15_000 : 60_000);
       return;
     }
     const { time, tickers } = result.value;
+    this.quotes.noteSuccess();
     this.lastQuoteTime = time;
     this.market = { time, tickers: new Map(tickers.map(t => [t.symbol, t])),
       expires: this.monotonicNow() + Math.min(QUOTE_MAX_AGE_MS, time + QUOTE_MAX_AGE_MS - this.now()) };

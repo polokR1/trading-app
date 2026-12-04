@@ -79,6 +79,7 @@ if (!process.versions.electron) {
     });
     if (window.webContents.isLoading()) await once(window.webContents, "did-finish-load");
     window.setSize(1280, 1000);
+    await page(window, "document.getElementById('home-spot').click()");
     await until(window, "!document.getElementById('auto-start').disabled && document.getElementById('app-version').textContent.length > 0", "product ready");
     return window;
   }

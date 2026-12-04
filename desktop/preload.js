@@ -36,6 +36,8 @@ if (process.isMainFrame) {
     poloqTrainStatus: () => invoke("poloqTrainStatus"),
     poloqTrainStart: options => invoke("poloqTrainStart", options),
     poloqTrainCancel: () => invoke("poloqTrainCancel"),
+    poloqModelSaveFile: modelId => invoke("poloqModelSaveFile", modelId),
+    poloqModelLoadFile: () => invoke("poloqModelLoadFile"),
     researchSnapshot: () => invoke("researchSnapshot"),
     researchConfigure: options => invoke("researchConfigure", options),
     intelligenceSnapshot: () => invoke("intelligenceSnapshot"),

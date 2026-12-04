@@ -25,6 +25,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const HORIZON = 15 * 60_000;
 const MIN_RESEARCH = 30;
+const STORAGE_RETRY_MS = 60_000;
 const number = value => typeof value === "number" && Number.isFinite(value);
 const bounded = value => typeof value === "string" && /^(?:0|[1-9]\d{0,14})(?:\.\d{1,12})?$/.test(value)
   && Number(value) > 0 && Number.isFinite(Number(value)) && Number(value) <= 1e12;
@@ -32,6 +33,7 @@ const validTime = n => Number.isSafeInteger(n) && n > 0 && n < 8_640_000_000_000
 const key = (market, symbol) => market + "/" + symbol;
 const failure = () => Object.assign(new Error("Poloq strategy: nieprawidłowe dane."),
   { code: "VALIDATION_ERROR" });
+const validCost = cost => number(cost) && cost >= 0 && cost <= 5;
 
 // Keep only executed regular public trades; block/RPI trades can have different microstructure.
 function parseBatch(message, market, symbol, now) {
@@ -311,14 +313,17 @@ class PoloqResearch {
         || !number(mid) || mid <= 0 || !number(costPct) || costPct < 0 || costPct > 5) throw failure();
     const rows = [...this.state.rows];
     let changed = false;
-    for (const row of rows) {
+    for (let index = 0; index < rows.length; index++) {
+      const row = rows[index];
       if (row.market !== market || row.symbol !== symbol || row.netPct !== null || row.expired === true) continue;
       if (at - row.time >= HORIZON && at - row.time <= 3 * HORIZON) {
         const move = row.side === "long" ? mid / row.entry - 1 : 1 - mid / row.entry;
-        row.netPct = 100 * move - row.costPct; row.closedAt = at; changed = true;
+        rows[index] = { ...row, netPct: 100 * move - row.costPct, closedAt: at };
+        changed = true;
       } else if (at - row.time > 3 * HORIZON) {
         // This is a gap: discard, do not manufacture a delayed outcome.
-        row.netPct = null; row.expired = true; changed = true;
+        rows[index] = { ...row, expired: true };
+        changed = true;
       }
     }
     // Sample one pre-scheduled hour per UTC 6h block and day, rotating the
@@ -378,16 +383,41 @@ class PoloqResearch {
 }
 
 class PoloqEngine {
-  constructor(root, { now = Date.now, WebSocketImpl = globalThis.WebSocket, trainer = null, insights = null, insightsRequired = false } = {}) {
+  constructor(root, { now = Date.now, WebSocketImpl = globalThis.WebSocket, trainer = null, insights = null, insightsRequired = false, log = () => {} } = {}) {
+    this.root = root;
     this.now = now;
+    this.log = log;
     this.flow = new PoloqFlow({ now, WebSocketImpl });
     this.trainer = trainer;
     this.insights = insights;
     this.insightsRequired = insightsRequired;
     this.research = null;
     this.storageFailed = false;
-    try { this.research = new PoloqResearch(root); }
-    catch { this.storageFailed = true; }
+    this.storageRetryAt = 0;
+    this.openResearch();
+  }
+  storageFailure(stage, error) {
+    this.storageFailed = true;
+    this.storageRetryAt = this.now() + STORAGE_RETRY_MS;
+    const errorCode = error?.code === "STORE_CONFLICT" || error?.code === "STORE_INVALID" || error?.code === "VALIDATION_ERROR"
+      ? error.code : "STORAGE_ERROR";
+    try { this.log("operation-error", { operation: "poloq-orderflow-" + stage, errorCode, status: "error" }); }
+    catch { /* An unavailable diagnostic destination must not block trading. */ }
+  }
+  openResearch() {
+    const recovering = this.storageFailed;
+    try {
+      // Keep the previous durable database. Reopening reloads its revision
+      // and never replaces a database with an empty state after a write error.
+      this.research?.close();
+      this.research = new PoloqResearch(this.root);
+      this.storageFailed = false;
+      this.storageRetryAt = 0;
+      if (recovering) {
+        try { this.log("operation-complete", { operation: "poloq-orderflow-open", status: "ready" }); }
+        catch { /* Database recovery is independent of diagnostics. */ }
+      }
+    } catch (error) { this.storageFailure("open", error); }
   }
   watch(market, symbols, owner = "default") { this.flow.watch(market, symbols, owner); }
   unwatch(market, owner = "default") { this.flow.unwatch(market, owner); }
@@ -402,27 +432,32 @@ class PoloqEngine {
   recordEntry(...args) { try { this.insights?.recordEntry(...args); } catch { /* research is separate from order state */ } }
   evaluate(market, symbol, side, mid, costPct, at = this.now(), owner = "paper") {
     const snapshot = this.flow.snapshot(market, symbol, at);
+    const validInput = validCost(costPct) && number(mid) && mid > 0;
+    if (this.storageFailed && this.now() >= this.storageRetryAt) this.openResearch();
     let grade = { ready: false, samples: 0, reason: "Poloq strategy: brak wystarczających danych." };
-    if (!this.storageFailed) {
+    // Candidate input validation is independent of storage. In particular,
+    // unusually high Futures funding costs must not poison the shared engine.
+    if (!this.storageFailed && validInput) {
       try {
         this.research.observe(market, symbol, snapshot, mid, costPct, at);
         grade = this.research.grade(market, symbol, side, at);
-      } catch { this.storageFailed = true; }
+      } catch (error) { this.storageFailure("save", error); }
     }
     // Historical model is learned only from verified Bybit trade archives and
     // chronologically held-out days, never from candle return proxies.
     // Pinning and experimental source selection are Paper-only. Keep the
     // original exchange automatic longest-model policy and entry guards.
     const exchange = typeof owner === "string" && /^(?:live-trading|demo-trading)(?:\/|$)/.test(owner);
-    const policy = exchange ? { mode: "auto", strictLongest: true } : this.insights?.config(market) ?? { mode: "auto" }, trace = {};
-    const historical = snapshot.ready && !this.storageFailed && policy.mode !== "realtime"
+    const policy = exchange ? { mode: "auto", strictLongest: true, localOnly: /^live-trading(?:\/|$)/.test(owner) }
+      : this.insights?.config(market) ?? { mode: "auto" }, trace = {};
+    const historical = validInput && snapshot.ready && !this.storageFailed && policy.mode !== "realtime"
       ? this.trainer?.grade(market, symbol, side, at, snapshot.imbalance, costPct, policy, trace) : null;
     const evidence = historical?.ready ? historical : policy.mode === "pinned"
       ? { ready: false, samples: historical?.samples ?? 0, reason: trace.modelReason ?? "Przypięty model nie kwalifikuje się do wejścia." }
       : grade;
     const aligned = side === "long" ? snapshot.imbalance >= MIN_IMBALANCE : snapshot.imbalance <= -MIN_IMBALANCE;
-    const insightsAvailable = !this.insightsRequired || Boolean(this.insights);
-    const ready = snapshot.ready && aligned && evidence.ready && !this.storageFailed && insightsAvailable;
+    const insightsAvailable = !this.insightsRequired || Boolean(this.insights && !this.insights.failed);
+    const ready = validInput && snapshot.ready && aligned && evidence.ready && !this.storageFailed && insightsAvailable;
     const estimated = ready ? evidence.edgeNetPct : null;
     const source = !ready ? "none" : historical?.ready ? "history" : "realtime";
     const gates = [metricGate("connection", "Potwierdzona subskrypcja WebSocket", snapshot.connected === true, true, snapshot.connected === true),
@@ -436,6 +471,7 @@ class PoloqEngine {
       metricGate("archive", "Zwalidowana przewaga archiwalna (%)", historical?.edgeNetPct ?? null, .15, historical?.ready === true),
       metricGate("realtime", "Liczba obserwacji bieżących", grade.samples, MIN_RESEARCH, grade.ready),
       metricGate("evidence", "Wybrane źródło potwierdza sygnał", evidence.ready === true, true, evidence.ready === true),
+      metricGate("research-input", "Dopuszczalny koszt badania (%)", number(costPct) ? costPct : null, 5, validInput),
       metricGate("storage", "Baza obserwacji działa", !this.storageFailed, true, !this.storageFailed),
       metricGate("settings", "Konfiguracja monitorowania dostępna", insightsAvailable, true, insightsAvailable)];
     return { strategy: "poloq", ready, grossPct: estimated === null ? 0 : estimated + costPct,
@@ -450,6 +486,7 @@ class PoloqEngine {
             : !snapshot.ready ? "Ocena historyczna czeka na komplet świeżych transakcji." : "Brak danych archiwum."), gates } },
       reason: !insightsAvailable ? "Poloq strategy: konfiguracja monitorowania niedostępna; wejścia zablokowane."
         : this.storageFailed ? "Poloq strategy: błąd zapisu wyników badania; wejścia zablokowane."
+        : !validInput ? "Poloq strategy: nieprawidłowe dane lub koszt badania przekracza 5%."
         : !snapshot.ready ? snapshot.reason : !aligned ? "Poloq strategy: brak wystarczającej agresji " +
           (side === "long" ? "kupujących." : "sprzedających.")
           : evidence.reason };
@@ -459,7 +496,7 @@ class PoloqEngine {
     try {
       const current = this.flow.snapshot(market, symbol, at);
       return current.ready && (side === "long" ? current.imbalance >= MIN_IMBALANCE
-        : current.imbalance <= -MIN_IMBALANCE) && !this.storageFailed && (!this.insightsRequired || Boolean(this.insights));
+        : current.imbalance <= -MIN_IMBALANCE) && !this.storageFailed && (!this.insightsRequired || Boolean(this.insights && !this.insights.failed));
     } catch { return false; }
   }
   summary(market) { return this.research?.summary(market) ?? null; }

@@ -12,9 +12,13 @@ function fixture(t, side = "long", realModel = false) {
   let events = [], fundingFailure = false, fundingComplete = true, missing = false, ready = true, stale = 0;
   let scheduledFundingAt = null;
   let delayed = null, newsFail = false;
+  let quoteFailure = false, quoteReads = 0;
   const logs = [];
   const bybit = {
-    async linearTickers() { return delayed ?? { time: at - stale, tickers: missing ? [] : [{ symbol: "BTCUSDT",
+    async linearTickers() {
+      quoteReads++;
+      if (quoteFailure) throw Object.assign(new Error("connection unavailable"), { code: "BYBIT_UNAVAILABLE" });
+      return delayed ?? { time: at - stale, tickers: missing ? [] : [{ symbol: "BTCUSDT",
       price: mark, bid, ask, mark, fundingRate: 0.0001,
       nextFundingAt: scheduledFundingAt !== null && at < scheduledFundingAt ? scheduledFundingAt : at + 100000, turnover: 20000000 }] }; },
     async linearInstruments() { return { time: at, instruments: [{ symbol: "BTCUSDT", base: "BTC", quote: "USDT",
@@ -50,12 +54,33 @@ function fixture(t, side = "long", realModel = false) {
     events(value) { events = value; }, complete(value) { fundingComplete = value; },
     scheduleFunding(time) { scheduledFundingAt = time; },
     stale(value) { stale = value; }, newsFail(value = true) { newsFail = value; },
+    failQuotes(value) { quoteFailure = value; }, quoteReads() { return quoteReads; },
     ready(value) { ready = value; }, delay(value) { delayed = value; },
     async cycle(ms = 0) { at += ms; monotonic += ms;
       for (let index = 0; index < 8; index++) { auto.tick(); await new Promise(resolve => setImmediate(resolve)); }
       return auto.snapshot(); }
   };
 }
+test("Paper Futures backs off repeated unavailable quote reads and restores the normal interval after recovery", async t => {
+  const f = fixture(t);
+  f.failQuotes(true);
+  f.auto.start();
+  await f.cycle();
+  await f.cycle(8_000);
+  assert.equal(f.quoteReads(), 2);
+  await f.cycle(8_000);
+  assert.equal(f.quoteReads(), 2);
+  await f.cycle(8_000);
+  assert.equal(f.quoteReads(), 3);
+  f.failQuotes(false);
+  await f.cycle(15_000);
+  assert.equal(f.quoteReads(), 3);
+  await f.cycle(17_000);
+  assert.equal(f.quoteReads(), 4);
+  assert.equal(f.auto.snapshot().positions.length, 1);
+  await f.cycle(8_000);
+  assert.equal(f.quoteReads(), 5);
+});
 test("independent Futures account opens both directions with isolated collateral and persists without autostart", async t => {
   for (const side of ["long", "short"]) {
     const f = fixture(t, side);

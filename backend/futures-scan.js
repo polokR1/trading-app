@@ -13,6 +13,8 @@ const MIN_FUNDING_ALLOWANCE = 0.0001;
 const FEED_MAX_AGE_MS = 5 * 60_000;
 const NEWS_AGE_MS = 7 * 24 * 60 * 60_000;
 const MAX_PRICE_DRIFT_PCT = 0.5;
+const invalidFundingCost = "Nieprawidłowy lub zbyt wysoki koszt finansowania Futures.";
+const usableCost = cost => Number.isFinite(cost) && cost >= 0 && cost < 100;
 const recent = (time, now, age) => Number.isSafeInteger(time) && time > 0 && time <= now + 2000 && time + age > now;
 const latestClosedBar = time => Math.floor(time / BAR_MS) * BAR_MS - BAR_MS;
 const positive = value => Number.isFinite(value) && value > 0;
@@ -70,6 +72,12 @@ async function scan(bybit, market, signal, now, analyze = analyzePair, settings 
     const candidates = ["long", "short"].map(side => ({ symbol: ticker.symbol, side, instrument,
       costPct: Math.ceil(costPct(ticker, instrument) * 20) / 20, netPct: null, validationTrades: 0,
       validationNetPct: null, eligible: false, reason: "Brak ciągłej historii aktualnych świec Futures." }));
+    // A single extreme or unavailable funding estimate must not abort the
+    // other pairs. The model accepts costs below 100% only.
+    if (!usableCost(candidates[0].costPct)) {
+      for (const candidate of candidates) candidate.reason = invalidFundingCost;
+      return candidates;
+    }
     let history = null;
     if (!poloqOnly) {
       try { history = await bybit.linearCandles(ticker.symbol, { signal }); }
@@ -138,6 +146,8 @@ function rankCandidates(analysis, market, now, minNetPct = MIN_NET_PCT, poloqFlo
       reason: view.eligible ? "Oczekuje na aktualną analizę Futures." : view.reason };
     const mid = (ticker.bid + ticker.ask) / 2;
     const currentCost = Math.max(view.costPct, costPct(ticker, instrument));
+    if (!usableCost(currentCost)) return { ...view, costPct: Number.isFinite(currentCost) ? currentCost : null,
+      netPct: null, eligible: false, reason: invalidFundingCost };
     const basis = view.side === "long" ? Math.max(reference, mid) : Math.min(reference, mid);
     if (view.strategy === "poloq" && view.netPct === null) return { ...view, costPct: currentCost };
     const gross = 100 * (view.side === "long" ? target / basis - 1 : 1 - target / basis);

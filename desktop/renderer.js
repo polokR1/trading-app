@@ -340,6 +340,8 @@
     $("engine-badge").className = "badge " + engineStatus.state;
     $("engine-status").className = "engine-status " + engineStatus.state;
     $("engine-status").textContent = engineStatus.message || labels[engineStatus.state];
+    $("workspace-engine-status").textContent = $("engine-status").textContent;
+    $("workspace-engine-status").dataset.state = engineStatus.state;
   }
 
   function renderControls() {

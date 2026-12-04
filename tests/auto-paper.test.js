@@ -18,11 +18,15 @@ function fixture(t, { log } = {}) {
   let bid = 99.98;
   let delayedTickers;
   let quoteAge = 0;
+  let quoteFailure = false;
+  let quoteReads = 0;
   let missingTicker = false;
   let announcements = [];
   let ready = true;
   const bybit = {
     async spotTickers() {
+      quoteReads++;
+      if (quoteFailure) throw Object.assign(new Error("connection unavailable"), { code: "BYBIT_UNAVAILABLE" });
       if (delayedTickers) return delayedTickers;
       const tickers = [
         { symbol: "BTCUSDT", bid, ask: bid + 0.02, price: bid, turnover: 20_000_000 },
@@ -59,6 +63,8 @@ function fixture(t, { log } = {}) {
     now() { return now; },
     stale() { quoteAge = 120_000; },
     ageQuotes(ms) { quoteAge = ms; },
+    failQuotes(value) { quoteFailure = value; },
+    quoteReads() { return quoteReads; },
     dropTicker() { missingTicker = true; },
     resetClock(value) { now = value; },
     delayQuotes(promise) { delayedTickers = promise; },
@@ -112,6 +118,27 @@ test("uses liquid Spot pairs and accounts for ask, bid and both commissions acro
   assert.ok(Math.abs(closed.cash - (10_000 + trade.pnl)) < 1e-9);
   f.restart();
   assert.deepEqual(f.auto.snapshot().trades, closed.trades);
+});
+
+test("Paper Spot backs off repeated unavailable quote reads and restores the normal interval after recovery", async t => {
+  const f = fixture(t);
+  f.failQuotes(true);
+  f.auto.start();
+  await f.cycle();
+  await f.cycle(8_000);
+  assert.equal(f.quoteReads(), 2);
+  await f.cycle(8_000);
+  assert.equal(f.quoteReads(), 2);
+  await f.cycle(8_000);
+  assert.equal(f.quoteReads(), 3);
+  f.failQuotes(false);
+  await f.cycle(15_000);
+  assert.equal(f.quoteReads(), 3);
+  await f.cycle(17_000);
+  assert.equal(f.quoteReads(), 4);
+  assert.equal(f.auto.snapshot().positions.length, 1);
+  await f.cycle(8_000);
+  assert.equal(f.quoteReads(), 5);
 });
 
 test("fresh data without model evidence does not open a position", async t => {

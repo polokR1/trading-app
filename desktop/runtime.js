@@ -1,11 +1,12 @@
 "use strict";
 
 const path = require("node:path");
-const { app, BrowserWindow, ipcMain, Menu, Tray, session, utilityProcess, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, Tray, session, utilityProcess, shell, dialog } = require("electron");
 const fs = require("node:fs");
 const { DiagnosticLog } = require("../backend/diagnostic-log");
 const { ServiceClient } = require("./service-client");
 const { pageURL, isTrustedSender, restrictSession, restrictWindow, windowOptions } = require("./security");
+const { MAX_MODEL_FILE_BYTES } = require("../backend/poloq-model-transfer");
 
 const commands = Object.freeze({
   snapshot: environment => ({ type: "snapshot", environment }),
@@ -90,7 +91,7 @@ class DesktopRuntime {
       serviceName: "PoloqP Trading Engine", stdio: "ignore", session: this.session
     });
     this.client = new ServiceClient(worker);
-    this.handlers = [...Object.keys(commands), "status", "openDiagnosticLogs"];
+    this.handlers = [...Object.keys(commands), "status", "openDiagnosticLogs", "poloqModelSaveFile", "poloqModelLoadFile"];
     for (const [name, makeCommand] of Object.entries(commands)) {
       ipcMain.handle("poloqp:" + name, (event, ...args) => {
         if (!this.trusted(event)) return denied();
@@ -98,6 +99,14 @@ class DesktopRuntime {
       });
     }
     ipcMain.handle("poloqp:status", event => this.trusted(event) ? this.client.status : denied());
+    ipcMain.handle("poloqp:poloqModelSaveFile", (event, ...args) => {
+      if (!this.trusted(event) || args.length !== 1 || typeof args[0] !== "string" || !/^[a-f0-9]{32}$/.test(args[0])) return denied();
+      return this.transferModelFile("save", args[0]);
+    });
+    ipcMain.handle("poloqp:poloqModelLoadFile", (event, ...args) => {
+      if (!this.trusted(event) || args.length) return denied();
+      return this.transferModelFile("load");
+    });
     ipcMain.handle("poloqp:openDiagnosticLogs", async (event, ...args) => {
       if (!this.trusted(event) || args.length) return denied();
       try {
@@ -115,6 +124,46 @@ class DesktopRuntime {
 
   trusted(event) {
     return !this.quitting && isTrustedSender(event, this.window?.webContents);
+  }
+
+  async transferModelFile(action, modelId) {
+    if (this.modelFileBusy) return { ok: false, error: { code: "VALIDATION_ERROR", message: "Zakończ otwartą operację pliku modelu." } };
+    this.modelFileBusy = true;
+    const filters = [{ name: "PoloqP model", extensions: ["json"] }];
+    try {
+      if (action === "save") {
+        const result = await this.client.command({ type: "poloqModelExport", modelId });
+        if (!result.ok) return result;
+        const model = result.snapshot.model;
+        const filename = model.symbol + "-" + model.market + "-" + model.days + "d-" + model.horizonMinutes + "m-" + model.endDate + ".poloq.json";
+        const chosen = await dialog.showSaveDialog(this.window, { title: "Zapisz wytrenowany model", defaultPath: filename, filters });
+        if (chosen.canceled || !chosen.filePath || this.quitting) return { ok: true, cancelled: true };
+        await fs.promises.writeFile(chosen.filePath, JSON.stringify(result.snapshot, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+        return { ok: true, cancelled: false };
+      }
+      const chosen = await dialog.showOpenDialog(this.window, { title: "Importuj wytrenowany model", properties: ["openFile"], filters });
+      if (chosen.canceled || !chosen.filePaths.length || this.quitting) return { ok: true, cancelled: true };
+      const handle = await fs.promises.open(chosen.filePaths[0], "r");
+      let bundle;
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.size > MAX_MODEL_FILE_BYTES) throw new Error("Invalid model file");
+        const data = Buffer.alloc(MAX_MODEL_FILE_BYTES + 1);
+        let length = 0;
+        while (length < data.length) {
+          const { bytesRead } = await handle.read(data, length, data.length - length, null);
+          if (!bytesRead) break;
+          length += bytesRead;
+        }
+        if (length > MAX_MODEL_FILE_BYTES) throw new Error("Oversized model file");
+        bundle = JSON.parse(data.subarray(0, length).toString("utf8"));
+      } finally { await handle.close(); }
+      if (this.quitting) return { ok: true, cancelled: true };
+      const result = await this.client.command({ type: "poloqModelImport", bundle });
+      return { ...result, cancelled: false };
+    } catch {
+      return { ok: false, error: { code: "VALIDATION_ERROR", message: "Nie udało się odczytać lub zapisać pliku modelu (maksymalnie 2 MiB)." } };
+    } finally { this.modelFileBusy = false; }
   }
 
   logProcessError(type, errorCode) {

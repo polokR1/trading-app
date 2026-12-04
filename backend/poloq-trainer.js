@@ -6,6 +6,7 @@ const { Worker } = require("node:worker_threads");
 const { Store } = require("./store");
 const { USDT_SYMBOL } = require("./bybit");
 const { validateOptions, DAY_MS, MODEL_VERSION } = require("./poloq-history");
+const { encodeModel, decodeModel } = require("./poloq-model-transfer");
 
 const ENV = "poloq-history";
 const MAX_MODELS = 20;
@@ -24,6 +25,7 @@ function modelAvailable(model, at) {
 function describeModel(m, at) {
   const eligible = modelAvailable(m, at) && (m.validatedGroups > 0 || [...m.byTime, ...m.byHour, ...m.byWeekHour].some(row => row.ready));
   return { id: modelId(m), kind: m.horizonMinutes < 15 ? "scalping" : "poloq", version: m.version, market: m.market, symbol: m.symbol, days: m.days,
+    origin: m.origin === "imported" ? "imported" : "local",
     endDate: m.endDate, startAt: m.startAt ?? null, endAt: m.endAt ?? null,
     horizonMinutes: m.horizonMinutes, costPct: m.costPct, generatedAt: m.generatedAt,
     historicalTrades: m.historicalTrades ?? 0, totalSamples: m.totalSamples, trainSamples: m.trainSamples,
@@ -66,6 +68,34 @@ class PoloqTrainer {
       ...describeModel(m, this.now()),
       byHour: m.byHour, byTime: m.byTime, byWeekHour: m.byWeekHour
     })) };
+  }
+  exportModel(id) {
+    if (typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)) throw Object.assign(new Error("Wybierz zapisany model."), { code: "VALIDATION_ERROR" });
+    const model = this.state.models.find(item => modelId(item) === id);
+    if (!model) throw Object.assign(new Error("Wybrany model nie istnieje."), { code: "VALIDATION_ERROR" });
+    return encodeModel(model, this.now());
+  }
+  importModel(bundle) {
+    if (this.closed || this.worker || this.batch || this.terminating) {
+      throw Object.assign(new Error("Zakończ trening przed zaimportowaniem modelu."), { code: "VALIDATION_ERROR" });
+    }
+    const model = decodeModel(bundle, this.now());
+    const id = modelId(model);
+    const existing = this.state.models.find(item => modelId(item) === id);
+    if (existing) {
+      if (this.exportModel(id).sha256 !== bundle.sha256) {
+        throw Object.assign(new Error("Lokalny model o tym identyfikatorze ma inną zawartość."), { code: "VALIDATION_ERROR" });
+      }
+      return this.snapshot();
+    }
+    if (this.state.models.length >= MAX_MODELS) {
+      throw Object.assign(new Error("Biblioteka ma już 20 modeli i nie przyjmie kolejnego pliku."), { code: "VALIDATION_ERROR" });
+    }
+    const next = { ...this.state, models: [...this.state.models, { ...model, origin: "imported" }] };
+    try { this.revision = this.store.save(next, this.revision, { type: "model-import" }); }
+    catch { throw Object.assign(new Error("Nie zapisano importowanego modelu."), { code: "VALIDATION_ERROR" }); }
+    this.state = next;
+    return this.snapshot();
   }
   start(options) {
     if (this.closed) throw Object.assign(new Error("Trening jest niedostępny."), { code: "VALIDATION_ERROR" });
@@ -231,9 +261,13 @@ class PoloqTrainer {
       .sort((a, b) => b.days - a.days || b.generatedAt - a.generatedAt);
     const matching = policy.mode === "pinned"
       ? models.filter(m => modelId(m) === policy.modelId) : models;
-    const available = matching.filter(m => modelAvailable(m, at));
+    const available = matching.filter(m => modelAvailable(m, at) && !(policy.localOnly && m.origin === "imported"));
     trace.candidateModelId = (available[0] ?? matching[0]) ? modelId(available[0] ?? matching[0]) : null;
     if (!available.length) {
+      if (policy.localOnly && matching.some(m => m.origin === "imported" && modelAvailable(m, at))) {
+        trace.modelReason = "Model importowany wymaga lokalnego treningu przed automatem Live.";
+        return null;
+      }
       trace.modelReason = policy.mode === "pinned" ? "Przypięty model nie jest dostępny dla tej pary lub stracił aktualność."
         : matching.length ? "Brak aktualnego wielodniowego modelu tej pary i rynku." : "Nie wytrenowano modelu dla tej pary i rynku.";
       return null;

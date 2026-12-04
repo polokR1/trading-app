@@ -6,6 +6,7 @@ class RequestSlot {
     this.pending = null;
     this.result = null;
     this.nextAt = 0;
+    this.failures = 0;
   }
 
   get busy() {
@@ -34,6 +35,18 @@ class RequestSlot {
     this.result = null;
     return result;
   }
+
+  noteFailure(now, interval, cap) {
+    this.failures = Math.min(8, this.failures + 1);
+    // An isolated failure keeps the normal cadence. Repeated transport errors
+    // progressively defer only this read, never the processing of fresh data.
+    if (this.failures > 1) {
+      const delay = Math.min(cap, interval * 2 ** (this.failures - 1));
+      this.nextAt = Math.max(this.nextAt, now + delay);
+    }
+  }
+
+  noteSuccess() { this.failures = 0; }
 
   cancel() {
     const pending = this.pending;

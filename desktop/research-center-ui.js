@@ -112,13 +112,22 @@
       + (latest.profile ? " · profil: " + toText(latest.profile) : "") + " · " + text(latest.reason) : "Brak zarejestrowanych ocen.";
     $("research-active-model").textContent = "Ustawienie Paper: " + modeLabel(config?.mode) + " · " + realSource;
     table("research-model-list", models, (body, model) => {
-      const row = cells(body, [text(model.id), model.symbol + " / " + marketLabel(model.market), utc(model.startAt) + " — "
+      const row = cells(body, [model.symbol + " / " + marketLabel(model.market), utc(model.startAt) + " — "
         + (model.endDate || utc(model.endAt)) + " (" + format(model.days) + " d)", format(model.horizonMinutes) + " min",
         time(model.generatedAt), format(model.totalSamples) + " (uczenie " + format(model.trainSamples) + ", test " + format(model.testSamples) + ")",
-        format(model.testNetPct), ratio(model.testWinRate), format(model.validatedGroups), model.eligible ? "Potwierdzone grupy" : "Obserwacja / niegotowy"]);
-      row.cells[6].className = model.testNetPct < 0 ? "negative" : model.testNetPct > 0 ? "positive" : "";
-      if (model.horizonMinutes < 15) row.cells[9].textContent = "Scalping · raport, bez wejść";
-      row.cells[9].className = model.eligible && model.horizonMinutes >= 15 ? "positive" : "muted";
+        format(model.testNetPct), ratio(model.testWinRate), format(model.validatedGroups), model.eligible ? "Potwierdzone grupy" : "Obserwacja / niegotowy",
+        model.origin === "imported" ? "Importowany" : "Lokalny"]);
+      row.cells[5].className = model.testNetPct < 0 ? "negative" : model.testNetPct > 0 ? "positive" : "";
+      if (model.horizonMinutes < 15) row.cells[8].textContent = "Scalping · raport, bez wejść";
+      row.cells[8].className = model.eligible && model.horizonMinutes >= 15 ? "positive" : "muted";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.modelExportId = model.id;
+      button.textContent = window.poloqpI18n?.text("Zapisz plik") ?? "Zapisz plik";
+      button.setAttribute("aria-label", button.textContent + " — " + modelLabel(model));
+      button.addEventListener("click", () => void transferModel("export", model.id));
+      row.insertCell().append(button);
+      row.insertCell().textContent = text(model.id);
     }, "Brak modeli dla tego rynku. Najpierw otwórz trening historyczny.");
   }
   function renderDecisions() {
@@ -190,9 +199,11 @@
     $("research-scalp-fees").textContent = format(stats?.feesUsdt);
     $("research-scalp-assumptions").textContent = (scalp?.assumptions ?? "") + (finite(scalp?.discarded) && scalp.discarded > 0 ? " · Niekompletne symulacje odrzucone: " + format(scalp.discarded) : "");
     const v = scalp?.validation;
-    $("research-scalp-validation").textContent = v ? "Porównanie chronologiczne (dane z symulacji, nie szkolenie sieci): wcześniejsze " + format(v.training?.closed)
-      + " zamknięć / " + format(v.training?.netUsdt) + " USDT; późniejsze " + format(v.test?.closed) + " zamknięć / " + format(v.test?.netUsdt)
-      + " USDT. " + (v.sufficient ? "Liczba pomiarów wystarczająca do dalszego badania, nie gwarancja skuteczności." : "Za mało pomiarów do porównywania.") : "";
+    $("research-scalp-validation").textContent = v ? "Wcześniejsza próba obejmuje " + format(v.training?.closed)
+      + " zamknięć ze średnim wynikiem netto " + pct(v.training?.meanNetPct) + ". Późniejsza obejmuje "
+      + format(v.test?.closed) + " zamknięć ze średnim wynikiem netto " + pct(v.test?.meanNetPct) + ". "
+      + (!v.sufficient ? "Za mało pomiarów do porównania." : v.validated
+        ? "Obie próby mają dodatni wynik po kosztach." : "Próby nie potwierdziły dodatniego wyniku po kosztach.") : "";
     table("research-scalp-candidates", list(scalp?.candidates), (body, item) => {
       const row = cells(body, [text(item.symbol), side(item.side), format(item.price), ratio(item.imbalance15), ratio(item.imbalance60),
         format(item.trades), ratio(item.bookImbalance), pct(item.spreadPct), item.ready ? "Kandydat" : "Oczekiwanie", text(item.reason)]);
@@ -387,6 +398,10 @@
     $("research-model-mode").disabled = !can || !state;
     $("research-model-pin").disabled = !can || !state || $("research-model-mode").value !== "pinned";
     $("research-model-save").disabled = !can || !state || ($("research-model-mode").value === "pinned" && !$("research-model-pin").value);
+    $("research-model-import").disabled = !can || typeof bridge?.poloqModelLoadFile !== "function";
+    for (const button of $("research-model-list").querySelectorAll("[data-model-export-id]")) {
+      button.disabled = !can || typeof bridge?.poloqModelSaveFile !== "function";
+    }
     for (const field of $("research-scalp-form").querySelectorAll("select, input")) field.disabled = !can || !!state?.scalp?.active;
     $("research-scalp-start").disabled = !can || !state?.scalp || !!state.scalp.active;
     $("research-scalp-stop").disabled = !can || !state?.scalp?.active;
@@ -433,6 +448,21 @@
     } catch (error) { feedback(id, error.message || "Nie udało się zapisać ustawienia.", true); }
     finally { pending = false; lastPoll = 0; render(); void poll(true); }
   }
+  async function transferModel(kind, modelId) {
+    const method = kind === "import" ? "poloqModelLoadFile" : "poloqModelSaveFile";
+    if (pending || !ready || !visible || typeof bridge?.[method] !== "function") return;
+    pending = true; epoch++; controls();
+    const target = "research-model-transfer-status";
+    const message = value => window.poloqpI18n?.text(value) ?? value;
+    feedback(target, message("Otwieranie okna wyboru pliku…"));
+    try {
+      const response = kind === "import" ? await bridge[method]() : await bridge[method](modelId);
+      if (response?.ok !== true) throw new Error(responseError(response));
+      if (response.cancelled) feedback(target, message("Anulowano operację na pliku."));
+      else feedback(target, message(kind === "import" ? "Model wczytano do lokalnej biblioteki." : "Plik modelu zapisano i można go udostępnić."));
+    } catch (error) { feedback(target, error.message || message("Nie udało się wykonać operacji na pliku."), true); }
+    finally { pending = false; lastPoll = 0; render(); void poll(true); }
+  }
   $("research-refresh").addEventListener("click", () => { void poll(true); });
   $("research-scalp-environment").addEventListener("change", renderScalpMode);
   $("research-monitor-market").addEventListener("change", () => render());
@@ -450,6 +480,7 @@
     void action("researchConfigure", { market, fixed }, "research-monitor-feedback", () => monitorDrafts.delete(market));
   });
   $("research-model-market").addEventListener("change", () => render());
+  $("research-model-import").addEventListener("click", () => void transferModel("import"));
   function captureModel() {
     modelDrafts.set($("research-model-market").value, { mode: $("research-model-mode").value, modelId: $("research-model-pin").value, dirty: true });
     controls();

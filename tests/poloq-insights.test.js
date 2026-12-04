@@ -111,6 +111,83 @@ test("scanner decisions persist and only observed later public prices settle rej
   assert.equal(view.rejectedOutcomes[0].returns[0].state, "measured");
 });
 
+test("heavy scans cannot erase pending 15/30/60 minute tests before their deadlines", t => {
+  const { root, track, opened } = suite(t);
+  let now = BASE;
+  const book = track(new PoloqInsights(root, { now: () => now }));
+  const flow = track(new PoloqFlow({ now: () => now, WebSocketImpl: null }));
+  const quotes = new Map();
+  for (let i = 0; i <= 60; i++) {
+    now = BASE + i * 60_000;
+    const candidates = Array.from({length:42}, (_, j) => {
+      const symbol = "TEST" + (i*100+j) + "USDT";
+      quotes.set(symbol, {bid:100, ask:100});
+      return { symbol, side:"long", eligible:false, costPct:.2, reason:"Brak dowodu" };
+    });
+    if (i > 0) quotes.set("TEST0USDT", {bid:101, ask:101});
+    book.record("paper-auto", "spot", candidates, now, quotes);
+    if (i === 8) assert.ok(book.state.rejectedOutcomes.some(s => s.symbol === "TEST0USDT"));
+  }
+  const saved = book.state.rejectedOutcomes.find(s => s.symbol === "TEST0USDT");
+  assert.ok(saved);
+  assert.deepEqual(saved.returns.map(r => r.state), ["measured","measured","measured"]);
+  assert.equal(saved.returns[2].observedAt, BASE + 60 * 60_000);
+  const view = book.snapshot(flow);
+  assert.ok(view.rejectedOutcomes.some(s => s.returns.some(r => r.state === "measured")));
+  book.close(); opened.splice(opened.indexOf(book),1);
+  const restored = track(new PoloqInsights(root,{ now:()=>now }));
+  assert.ok(restored.state.rejectedOutcomes.some(s => s.symbol === "TEST0USDT" && s.returns[2].state === "measured"));
+});
+
+test("at capacity new rejected samples wait instead of evicting older pending tests", t => {
+  const { root, track } = suite(t);
+  const book = track(new PoloqInsights(root, { now: () => BASE }));
+  const quotes = new Map();
+  for (let minute = 0; minute <= 35; minute++) {
+    for (const [offset,environment] of [[0,"paper-auto"],[64,"demo-trading"]]) {
+      const candidates = Array.from({length:64}, (_, j) => {
+        const symbol = "CAP" + (minute*128+offset+j) + "USDT";
+        quotes.set(symbol, {bid:100,ask:100});
+        return { symbol, side:"long", eligible:false, costPct:.2 };
+      });
+      book.record(environment,"spot",candidates,BASE+minute*60_000,quotes);
+    }
+  }
+  assert.equal(book.state.rejectedOutcomes.length,4096);
+  assert.equal(book.state.rejectedOutcomes.find(s => s.symbol === "CAP0USDT").returns[2].state,"pending");
+  // Even if Spot is paused, a later real Futures scan expires stale Spot
+  // observations rather than letting them occupy all pending slots.
+  book.record("paper-futures","futures",[], BASE+100*60_000,new Map());
+  assert.equal(book.state.rejectedOutcomes.length,300);
+  assert.ok(book.state.rejectedOutcomes.every(s => s.returns.every(r=>r.state !== "pending")));
+});
+
+test("an isolated failed observation save is retried and does not permanently disable recording", t => {
+  const { root, track } = suite(t);
+  let now = BASE;
+  const events = [];
+  const book = track(new PoloqInsights(root, { now: () => now, log: (type, details) => events.push({type, details}) }));
+  const flow = track(new PoloqFlow({ now: () => now, WebSocketImpl: null }));
+  const quotes = new Map([["BTCUSDT",{bid:100,ask:100}]]);
+  const original = book.store.save.bind(book.store);
+  let failOnce = true;
+  t.mock.method(book.store, "save", (...args) => {
+    if (failOnce) { failOnce = false; throw Object.assign(new Error("private path"), {code:"STORE_INVALID"}); }
+    return original(...args);
+  });
+  book.record("paper-auto","spot",[{symbol:"BTCUSDT",side:"long",eligible:false,costPct:.2}],now,quotes);
+  book.flush();
+  assert.equal(book.snapshot(flow).status,"unavailable");
+  assert.equal(events[0].details.errorCode,"STORE_INVALID");
+  now += 1_000;
+  book.flush();
+  assert.equal(book.snapshot(flow).status,"unavailable");
+  now += 60_000;
+  book.flush();
+  assert.equal(book.snapshot(flow).status,"ready");
+  assert.equal(events.at(-1).details.status,"ready");
+});
+
 test("research commands run standalone public monitoring, never Live, and emergency stop disables scalping", async t => {
   const { root, track } = suite(t);
   let now = BASE;

@@ -79,6 +79,7 @@ function historyValid(row) {
 function statsFor(rows) {
   const wins = rows.filter(row => row.pnlUsdt > 0).length;
   return { closed: rows.length, wins, netUsdt: rows.reduce((n, r) => n + r.pnlUsdt, 0),
+    meanNetPct: rows.length ? rows.reduce((n, r) => n + r.netPct, 0) / rows.length : null,
     feesUsdt: rows.reduce((n, r) => n + r.feesUsdt, 0), winRate: rows.length ? wins / rows.length : null };
 }
 
@@ -165,9 +166,10 @@ class ScalpResearch {
     const chronological = [...selected].reverse();
     const split = Math.floor(chronological.length * .7);
     const training = statsFor(chronological.slice(0, split)), validation = statsFor(chronological.slice(split));
+    const sufficient = training.closed >= 30 && validation.closed >= 15;
     return structuredClone({ active: this.active, observationOnly: this.observationOnly, settings: this.state.settings, candidates: this.candidates,
       positions: this.positions, history: this.state.history.slice(0, 80), stats: statsFor(selected),
-      validation: { training, test: validation, sufficient: training.closed >= 30 && validation.closed >= 15 },
+      validation: { training, test: validation, sufficient, validated: sufficient && training.meanNetPct > 0 && validation.meanNetPct > 0 },
       discarded: this.state.discarded, message: this.observationOnly ? "Aktywny monitoring publicznego przepływu."
         : this.active ? "Scalping Paper — publiczne transakcje 15/60 s i pięć poziomów arkusza. Brak prawdziwych zleceń."
         : "Scalping Paper wstrzymany. Dane i wyniki pozostają lokalnie. Włączenie nie uruchamia Live.",

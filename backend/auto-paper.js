@@ -114,6 +114,7 @@ class AutoPaper {
     this.quoteProblem = null;
     this.scanProblem = null;
     this.quotes.nextAt = 0;
+    this.quotes.noteSuccess();
     this.scanner.nextAt = 0;
     this.running = true;
     this.emit("engine-start", { running: true, positions: this.state.positions.length, trades: this.state.trades.length });
@@ -240,11 +241,13 @@ class AutoPaper {
       this.market = null;
       this.quoteProblem = "Bybit nie dostarczył nowych, aktualnych notowań. Operacje Paper czekają.";
       if (result.error?.code === "BYBIT_RATE_LIMITED") this.rateLimitedUntil = this.monotonicNow() + RETRY_RATE_LIMIT_MS;
+      else if (!result.ok) this.quotes.noteFailure(this.monotonicNow(), QUOTE_INTERVAL_MS, this.state.positions.length ? 15_000 : 60_000);
       this.emit("quote-error", { reasonCode: result.ok ? "stale-quote" : "quote-unavailable",
         ...(result.ok ? {} : { errorCode: diagnosticErrorCode(result.error) }) });
       return;
     }
     const { time, tickers } = result.value;
+    this.quotes.noteSuccess();
     this.lastQuoteTime = time;
     this.market = {
       time, tickers: new Map(tickers.map(ticker => [ticker.symbol, ticker])),

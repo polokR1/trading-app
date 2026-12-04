@@ -1,6 +1,7 @@
 package com.poloqp.tradingai.paper;
 
 import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
@@ -23,6 +24,8 @@ import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import java.text.DateFormat;
 import java.text.NumberFormat;
@@ -34,6 +37,8 @@ public final class MainActivity extends Activity {
     private static final String PENDING_MARKET = "pendingMarket";
     private static final String PENDING_RISK_CONFIRMATION = "pendingRiskConfirmation";
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private ModelFileTransfer modelTransfer;
+    private Object detailBackCallback;
     private final DateFormat clock = DateFormat.getTimeInstance(DateFormat.MEDIUM);
     private final NumberFormat amounts = NumberFormat.getNumberInstance();
     private int pendingMarket;
@@ -130,6 +135,8 @@ public final class MainActivity extends Activity {
         researchCenter = new ResearchCenter(this, findViewById(R.id.page_research));
         intelligencePanel = new MarketIntelligencePanel(this, findViewById(R.id.page_intelligence));
         homeSummary = findViewById(R.id.home_summary);
+        modelTransfer = new ModelFileTransfer(this, researchCenter);
+        setupLauncher();
         spotHistory = findViewById(R.id.spot_history_summary);
         futuresHistory = findViewById(R.id.futures_history_summary);
         findViewById(R.id.pause_everything).setOnClickListener(v -> new AlertDialog.Builder(this)
@@ -140,15 +147,112 @@ public final class MainActivity extends Activity {
                 startService(new Intent(this, PaperService.class).setAction(PaperService.STOP)))
             .show());
         var prefs = getPreferences(MODE_PRIVATE);
-        mainPage = clampPage(prefs.getInt("mainPage", 0), MAIN_TABS.length);
+        // On fresh app launch the user always sees the six primary actions.
+        mainPage = saved == null ? 0 : clampPage(saved.getInt("mainPage", 0), MAIN_TABS.length);
         paperPage = clampPage(prefs.getInt("paperPage", 0), PAPER_TABS.length);
         for (int i = 0; i < lastSubpages.length; i++) lastSubpages[i] = prefs.getInt("subPage" + i, 0);
         for (int i = 0; i < paperSubpages.length; i++) paperSubpages[i] = prefs.getInt("paperSub" + i, 0);
         if (saved != null) {
             pendingMarket = saved.getInt(PENDING_MARKET);
             pendingRiskConfirmation = saved.getBoolean(PENDING_RISK_CONFIRMATION);
+            modelTransfer.restore(saved);
         }
         applyNavigation(false);
+    }
+
+    private void setupLauncher() {
+        LinearLayout actions = findViewById(R.id.launcher_actions);
+        PoloqTrainingDialog.button(actions, "Modele aplikacji", this::showApplicationModels);
+        PoloqTrainingDialog.button(actions, "Wytrenowane modele", () -> openDetail(3, 1));
+        PoloqTrainingDialog.button(actions, "Uruchom handel Spot", () -> chooseTradingEnvironment(PaperService.SPOT));
+        PoloqTrainingDialog.button(actions, "Uruchom handel Futures", () -> chooseTradingEnvironment(PaperService.FUTURES));
+        PoloqTrainingDialog.button(actions, "Uruchom scalping", this::chooseScalpingEnvironment);
+        PoloqTrainingDialog.button(actions, "Podgląd działań", () -> openDetail(3, 2));
+        PoloqTrainingDialog.button(actions, "Więcej informacji i ustawień", () -> openDetail(4, 0));
+        for (int i = 0; i < actions.getChildCount(); i++) {
+            Button action = (Button) actions.getChildAt(i);
+            action.setMinHeight(Math.round(52 * getResources().getDisplayMetrics().density));
+            action.setTextSize(16);
+        }
+        findViewById(R.id.back_to_home).setOnClickListener(v -> openDetail(0, 0));
+    }
+
+    private void showApplicationModels() {
+        LinearLayout page = PoloqTrainingDialog.column(this);
+        PoloqTrainingDialog.label(page, "Modele wbudowane i ich zastosowania. Wybór strategii Paper nie uruchamia handlu. Modele uczone z historii znajdują się oddzielnie w Wytrenowane modele.");
+        PoloqTrainingDialog.label(page, "Poloq Strategy: przepływ transakcji, agresja i cykle czasu.\nModel AI: ocena statystyczna.\nTrend: ruch w kierunku trendu.\nWybicie: zmiana poziomu ceny.\nPoloq Scalping: osobne krótkie horyzonty w Paper i Bybit Demo.");
+        AlertDialog details = new AlertDialog.Builder(this).setTitle("Modele aplikacji").setView(PoloqTrainingDialog.scroll(page))
+            .setPositiveButton("Zamknij", null).create();
+        PoloqTrainingDialog.button(page, "Wybierz strategie Paper Spot/Futures", () -> {
+            details.dismiss(); PoloqTrainingDialog.showStrategies(this);
+        });
+        PoloqTrainingDialog.button(page, "Zobacz ustawienia scalpingu", () -> { details.dismiss(); openDetail(3, 4); });
+        PoloqTrainingDialog.button(page, "Biblioteka wytrenowanych modeli", () -> { details.dismiss(); openDetail(3, 1); });
+        details.show();
+    }
+
+    private void chooseTradingEnvironment(int market) {
+        String name = market == PaperService.SPOT ? "Spot" : "Futures";
+        new AlertDialog.Builder(this).setTitle("Uruchom handel " + name)
+            .setItems(new String[]{"Paper – lokalna symulacja", "Bybit Demo – test giełdowy scalpingu", "Bybit Live – rzeczywiste środki"}, (dialog, which) -> {
+                if (which == 0) {
+                    int index = market == PaperService.SPOT ? 0 : 1;
+                    paperSubpages[index] = 0;
+                    openDetail(1, index);
+                } else if (which == 1) {
+                    openDetail(3, 4);
+                    researchCenter.openDemo(market);
+                } else {
+                    openDetail(2, 0);
+                    liveDialog.selectMarket(market);
+                }
+            }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void chooseScalpingEnvironment() {
+        new AlertDialog.Builder(this).setTitle("Uruchom scalping")
+            .setItems(new String[]{"Paper Spot – lokalna symulacja", "Paper Futures – lokalna symulacja",
+                    "Bybit Demo Spot – test giełdowy", "Bybit Demo Futures – test giełdowy"}, (dialog, which) -> {
+                openDetail(3, 4);
+                int market = which % 2 == 0 ? PaperService.SPOT : PaperService.FUTURES;
+                if (which < 2) researchCenter.selectScalpMarket(market);
+                else researchCenter.openDemo(market);
+            }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void openDetail(int page, int section) {
+        mainPage = clampPage(page, MAIN_TABS.length);
+        lastSubpages[mainPage] = section;
+        applyNavigation(true);
+    }
+
+    void showTraining() { openDetail(3, 3); }
+    void exportTrainedModel(String id) { modelTransfer.beginExport(id); }
+    void importTrainedModel() { modelTransfer.beginImport(); }
+
+    // Modern back gestures use the dispatcher on Android 13+; this override is
+    // only the legacy fallback for API 26–32.
+    @SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && mainPage != 0) openDetail(0, 0);
+        else super.onBackPressed();
+    }
+
+    private void updateDetailBack(boolean active) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        if (active && detailBackCallback == null) {
+            OnBackInvokedCallback callback = () -> openDetail(0, 0);
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+            detailBackCallback = callback;
+        } else if (!active && detailBackCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((OnBackInvokedCallback) detailBackCallback);
+            detailBackCallback = null;
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        modelTransfer.result(request, result, data);
     }
 
     private static int clampPage(int page, int count) { return page >= 0 && page < count ? page : 0; }
@@ -187,7 +291,9 @@ public final class MainActivity extends Activity {
         };
         subPage = clampPage(lastSubpages[mainPage], subs.length);
         if (mainPage == 1) paperPage = subPage;
-        tabs(R.id.main_tabs, MAIN_TABS, mainPage, index -> {
+        updateDetailBack(mainPage != 0);
+        findViewById(R.id.back_to_home).setVisibility(mainPage == 0 ? View.GONE : View.VISIBLE);
+        tabs(R.id.main_tabs, mainPage == 0 ? new String[0] : MAIN_TABS, mainPage, index -> {
             mainPage = index; applyNavigation(true);
         });
         tabs(R.id.sub_tabs, subs, subPage, index -> {
@@ -251,6 +357,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        updateDetailBack(false);
         if (alertOptions != null) alertOptions.dismiss();
         if (paperResults != null) paperResults.dismiss();
         if (liveDialog != null) liveDialog.dismiss();
@@ -262,6 +369,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle saved) {
         saved.putInt(PENDING_MARKET, pendingMarket);
+        saved.putInt("mainPage", mainPage);
+        modelTransfer.save(saved);
         saved.putBoolean(PENDING_RISK_CONFIRMATION, pendingRiskConfirmation);
         super.onSaveInstanceState(saved);
     }
@@ -462,10 +571,8 @@ public final class MainActivity extends Activity {
         renderSettings(spotSettingsStatus, report == null ? null : report.spot(), true);
         renderSettings(futuresSettingsStatus, report == null ? null : report.futures(), false);
         if (mainPage == 0) {
-            homeSummary.setText("Paper Spot: " + spotStatus.getText() + "\n\nPaper Futures: " + futuresStatus.getText()
-                + "\n\nPorównanie: " + cooldownStatus.getText()
-                + "\n\nLive: wejdź do zakładki Live, aby zobaczyć stan rachunku. Zmiana zakładki nie aktywuje Live."
-                + "\n\nMarket Intelligence: osobna obserwacja wiadomości, kalendarza i reakcji rynku. Otwarcie zakładki nie uruchamia zbierania.");
+            homeSummary.setText("Paper Spot: " + (spot ? "aktywny" : "wstrzymany")
+                + " · Futures: " + (futures ? "aktywny" : "wstrzymany"));
         }
         if (mainPage == 1 && paperPage < 2 && paperSubpages[paperPage] == 1) {
             TextView history = paperPage == 0 ? spotHistory : futuresHistory;
