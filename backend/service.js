@@ -613,8 +613,8 @@ class TradingService {
         throw error("VALIDATION_ERROR", "Wybierz rynek oraz horyzont i potwierdź Scalping Bybit Demo.");
       }
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
-      if (market === "spot" && this.demoOrders.operation.busy) {
-        throw error("QUOTE_WAIT", "Zaczekaj na zakończenie obsługi ręcznych zleceń Demo.");
+      if (market === "spot" && (this.demoOrders.operation.busy || this.demoOrders.hasActiveOrders())) {
+        throw error("QUOTE_WAIT", "Rozlicz ręczne zlecenia Spot Demo przed uruchomieniem scalpingu.");
       }
       return this.exchangeTrading.dispatch({ type: "scalpDemoStart", environment: "demo-trading", market, horizonMinutes, confirmed });
     }
@@ -624,14 +624,20 @@ class TradingService {
           && command.confirmed === true && this.poloqTrainer?.status.state === "running") {
         throw error("VALIDATION_ERROR", "Zakończ trening archiwalny przed uruchomieniem automatu Live.");
       }
-      if (["exchangeStart", "exchangeClose"].includes(command.type) && command.environment === "demo-trading"
-          && command.market === "spot" && this.demoOrders.operation.busy) {
-        throw error("QUOTE_WAIT", "Zaczekaj na zakończenie obsługi ręcznych zleceń Demo.");
+      if (command.environment === "demo-trading" && command.type === "exchangeConnection" && command.action === "save"
+          && this.demoOrders.operation.busy) throw error("QUOTE_WAIT", "Zaczekaj na zakończenie obsługi ręcznych zleceń Demo.");
+      if (command.environment === "demo-trading" && ((command.type === "exchangeStart" && command.market === "spot")
+          || (command.type === "exchangeConnection" && command.action === "remove"))
+          && (this.demoOrders.operation.busy || this.demoOrders.hasActiveOrders())) {
+        throw error("QUOTE_WAIT", "Rozlicz ręczne zlecenia Spot Demo przed wykonaniem tej operacji.");
       }
       return this.exchangeTrading.dispatch(command);
     }
     if (DEMO_ORDER_COMMANDS.includes(command?.type)) {
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia i sprawdzenia zapisu.");
+      if (command.type === "demoPlaceOrder" && this.exchangeTrading.connectionChanges.has("demo-trading")) {
+        throw error("QUOTE_WAIT", "Zakończ zmianę klucza Bybit przed wysłaniem zlecenia.");
+      }
       if (command.type === "demoPlaceOrder" && this.exchangeTrading.managesSpotDemo()) {
         throw error("QUOTE_WAIT", "Zatrzymaj automat Spot Demo i rozlicz jego pozycję przed ręcznym zleceniem.");
       }

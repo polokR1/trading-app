@@ -395,6 +395,33 @@ const execution = patch => ({ symbol: SYMBOL, orderId: ORDER, orderLinkId: LINK,
   execId: "trade-1", execQty: "0.1", execPrice: "2000.02", execFee: "0.0001", feeCurrency: "ETH",
   execTime: String(NOW - 400), execType: "Trade", ...patch });
 
+test("IOC lookup verifies side, exact limit, quantity, ownership and exposure flags against the saved intent", async () => {
+  for (const market of ["spot", "futures"]) {
+    const category = market === "spot" ? "spot" : "linear";
+    const expected = { side: "Buy", qty: "0.50", price: "2000.02", orderId: ORDER, reduceOnly: market === "futures" };
+    const row = closed({ orderStatus: "New", cumExecQty: "0", price: "2000.0200", isLeverage: "0",
+      positionIdx: 0, reduceOnly: true });
+    const check = patch => fixture(() => list(category, [{ ...row, ...patch }]), { environment: DEMO })
+      .client.tradingFind(DEMO, market, FAKE, { ...FIND, expected });
+    assert.equal((await check({})).status, "New");
+    for (const patch of [{ side: "Sell" }, { qty: "0.500000000000000001" }, { price: "2000.02000000000001" },
+      { orderId: "another" }, { cumExecQty: "0.1" }, ...(market === "spot" ? [{ isLeverage: "1" }]
+        : [{ positionIdx: 1 }, { reduceOnly: false }])]) {
+      await assert.rejects(check(patch), { code: "BYBIT_INVALID_RESPONSE" });
+    }
+  }
+});
+
+test("a recent cancelled IOC can be recovered when Bybit omits closed statuses from default history", async () => {
+  const f = fixture(url => {
+    const cancelled = url.pathname.endsWith("/history") && url.searchParams.get("orderStatus")?.split(",").includes("Cancelled");
+    return list("linear", cancelled ? [closed({ orderStatus: "Cancelled", cumExecQty: "0" })] : []);
+  }, { environment: DEMO });
+  const order = await f.client.tradingFind(DEMO, "futures", FAKE, { ...FIND, time: NOW });
+  assert.equal(order?.status, "Cancelled");
+  assert.deepEqual(order.fills, []);
+});
+
 test("lookup verifies realtime then history and sums fully paginated executions without float rounding", async () => {
   const f = fixture(url => {
     assert.equal(url.searchParams.get("orderLinkId"), LINK);

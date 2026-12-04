@@ -45,6 +45,20 @@ Filtry skanowania znajdują się w **Ustawieniach automatu**. Zapis dotyczy wybr
 
 Zlecenia mają typ **Limit IOC**. Giełda może wykonać zlecenie w całości, wykonać część lub anulować je bez transakcji. Limit ceny wyznacza najgorszą dopuszczoną cenę tego zlecenia. Przy luce cenowej albo braku płynności próg straty może zostać przekroczony przed wykonaniem zamknięcia. Futures zamyka pozycje z flagą `reduceOnly`. Dźwignię, tryb pozycji i depozytu silnik odczytuje z giełdy przed wejściem. [Typy zleceń Bybit](https://bybit-exchange.github.io/docs/v5/order/create-order) · [Dane pozycji](https://bybit-exchange.github.io/docs/v5/position)
 
+## Rozliczanie zlecenia
+
+| Tryb | Wejście | Wyjście |
+| --- | --- | --- |
+| Ręczny Spot Demo na Windows | Limit GTC, kupno lub sprzedaż BTC/USDT | Ręczne anulowanie pozostałej ilości |
+| Automat Spot Demo lub Live | Limit IOC, kupno za USDT, bez pożyczki | Sprzedaż ilości należącej do automatu |
+| Automat Futures Demo lub Live | Limit IOC, long lub short w trybie One-Way | Przeciwny kierunek, `positionIdx=0`, `reduceOnly=true` |
+
+Przed wysłaniem aplikacja zapisuje w SQLite identyfikator zlecenia, konto, parę, stronę, ilość i cenę graniczną. Potwierdzenie przyjęcia przez Bybit rozpoczyna sprawdzanie stanu. Po timeoutcie lub restarcie silnik odczytuje to samo zlecenie. Gdy odpowiedź ma inne parametry albo podaje mniejszą ilość wykonaną niż wcześniej, zapis czeka na zgodne dane.
+
+Panel pokazuje ilość potwierdzoną przez giełdę i ilość zamówioną. **Oczekiwanie na wykonania i prowizje** oznacza, że giełda podała stan końcowy, a do zaksięgowania brakuje zgodnej listy wykonań i opłat. Dopiero po rozliczeniu automat aktualizuje pozycję. Wyszukiwanie historii uwzględnia statusy anulowania i odrzucenia. Dostępność starszych rekordów zależy od środowiska i statusu. [Historia zleceń Bybit](https://bybit-exchange.github.io/docs/v5/order/order-list) · [Historia wykonań](https://bybit-exchange.github.io/docs/v5/order/execution)
+
+Każda instalacja prowadzi własną księgę. Windows i Android nie synchronizują identyfikatorów otwartych pozycji. Równoczesne prowadzenie tej samej pary na tym samym rachunku przez dwa urządzenia może spowodować rozbieżność pozycji.
+
 ## Stop kroczący
 
 Startując z ceny 100 USDT, przy celu 4% i odstępie 1% cena 104 uruchamia stop kroczący. Stop long jest na 102,96 USDT. Przy wzroście ceny do 106 stop przesuwa się na 104,94 USDT, więc przekracza wcześniejszy cel przed opłatami. Przy cofnięciu ceny do 105 stop pozostaje na 104,94 USDT. Po dotknięciu stopu automat próbuje zamknąć pozycję, także po niewykonaniu pierwszego zlecenia. W short kierunki są odwrotne. Do ochrony stosuje się stronę notowania potrzebną do zamknięcia, czyli bid dla long i ask dla short.

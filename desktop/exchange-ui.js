@@ -36,6 +36,7 @@
   };
   const orderStatuses = {
     sending: "Wysyłanie", unknown: "Wynik nieznany", acknowledged: "Przyjęto żądanie", New: "Aktywne",
+    "awaiting-fills": "Oczekiwanie na wykonania i prowizje",
     PartiallyFilled: "Częściowo wykonane", Filled: "Wykonane", Cancelled: "Anulowane", Rejected: "Odrzucone",
     PartiallyFilledCanceled: "Częściowo wykonane i anulowane", Deactivated: "Nieaktywne"
   };
@@ -458,7 +459,8 @@
     const orderIds = order => [order.linkId, order.orderId].filter(Boolean).join(" · ") || "—";
     showMessage("exchange-pending", pending ? [
       t("Zlecenie w toku"), orderKind(pending.kind), pending.symbol, exchangeSide(pending.side),
-      exitReason(pending.reason), number(pending.qty), number(pending.price, "USDT"), orderStatus(pending.status), orderIds(pending)
+      exitReason(pending.reason), t("Potwierdzona ilość") + " " + number(pending.filledQty) + " / " + number(pending.qty),
+      number(pending.price, "USDT"), orderStatus(pending.status), orderIds(pending)
     ].filter(Boolean).join(" · ") : "");
     $("exchange-orders").hidden = orders.length === 0;
     $("exchange-orders-region").hidden = orders.length === 0;

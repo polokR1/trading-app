@@ -15,6 +15,40 @@ function setup(t) {
 const command = (type, extra = {}) => ({ type, environment:"paper", market:"spot", ...extra });
 const snapshot = service => service.dispatch({type:"snapshot",environment:"paper"});
 
+test("resting manual Demo Spot orders still reserve the book after restart, while Futures can start independently", async t => {
+  const f = setup(t);
+  const manager = f.service.demoOrders;
+  const time = Date.now();
+  manager.save([{ account: "123", linkId: "poloqp-" + "0".repeat(28), orderId: "manual-id", side: "Buy",
+    qty: "0.001", price: "50000", status: "New", filledQty: "0", avgPrice: null,
+    createdAt: time, exchangeUpdatedAt: time, cancelRequestedAt: null }], "demo-reconcile");
+  f.restart();
+  const environment = "demo-trading";
+  const config = { orderLimit: 100, exposureLimit: 120, dailyLossLimit: 15, slippageBps: 10, stopLossPct: 2,
+    trailActivationPct: 4, trailDistancePct: 1 };
+  for (const market of ["spot", "futures"]) f.service.dispatch({ type: "exchangeConfigure", market, environment, config });
+  assert.throws(() => f.service.dispatch({ type: "exchangeStart", environment, market: "spot", confirmed: true }), { code: "QUOTE_WAIT" });
+  assert.throws(() => f.service.dispatch({ type: "scalpDemoStart", market: "spot", horizonMinutes: 1, confirmed: true }), { code: "QUOTE_WAIT" });
+  assert.throws(() => f.service.dispatch({ type: "exchangeConnection", environment, action: "remove" }), { code: "QUOTE_WAIT" });
+  assert.equal(f.service.dispatch({ type: "scalpDemoStart", market: "futures", horizonMinutes: 1, confirmed: true }).running, true);
+});
+
+test("editing the shared Demo key and sending a manual ticket cannot overlap in either direction", async t => {
+  const { service } = setup(t);
+  const environment = "demo-trading";
+  const keyDialog = Promise.withResolvers();
+  const editing = service.exchangeTrading.changeConnection(environment, "save", () => keyDialog.promise);
+  try {
+    assert.throws(() => service.dispatch({ type: "demoPlaceOrder", order: { side: "Buy", qty: "0.001", price: "50000" } }),
+      { code: "QUOTE_WAIT" });
+  } finally { keyDialog.resolve(); await editing; }
+  const sending = Promise.withResolvers();
+  service.demoOrders.operation.start(0, 0, () => sending.promise);
+  try {
+    assert.throws(() => service.dispatch({ type: "exchangeConnection", environment, action: "save" }), { code: "QUOTE_WAIT" });
+  } finally { sending.resolve(); }
+});
+
 test("open positions, configuration, fees and history survive restart with automation paused", t => {
   const f = setup(t);
   f.service.dispatch(command("configure", {patch:{strategy:"breakout",auto:true,size:500}}));

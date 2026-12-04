@@ -1,5 +1,7 @@
 # PoloqP Trading AI
 
+Windows 0.13.1 i Android 0.6.1 pokazują potwierdzoną część zlecenia. Po przerwie silnik sprawdza jego parametry i wykonania przed rozliczeniem. Odświeżanie panelu pozwala już wykonywać aktywną ochronę pozycji w tym samym cyklu. [Struktura i rozliczanie zleceń](docs/BYBIT-AUTOMATION.md#rozliczanie-zlecenia)
+
 Windows 0.11.2 i Android 0.4.1 poprawiają obsługę jednoliterowych par USDT, m.in. OUSDT, w pamięci strategii, skanerach i treningu Poloq. Zlecenia Live Poloq wymagają ręcznego potwierdzenia na urządzeniu, z którego uruchamiasz sesję. [Poloq strategy i trening](docs/POLOQ-STRATEGY.md) · [Wersje i paczki](docs/RELEASES.md)
 
 W **Automacie Bybit** wybierz Demo lub Live i kliknij **Odśwież saldo**. Zobaczysz saldo portfela w USDT, łączną wartość rachunku w USD i czas odczytu. Podgląd korzysta z klucza zapisanego w ustawieniach połączenia dla wybranego środowiska.

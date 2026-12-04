@@ -115,6 +115,113 @@ function deferSubmission(f) {
   return { started: started.promise, response };
 }
 
+test("the saved IOC ticket is sent to reconciliation and partial progress survives restart and older snapshots", async t => {
+  const f = setup(t, { market: "futures" });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const sent = f.sent[0];
+  const find = f.bybit.tradingFind;
+  let lookup;
+  f.bybit.tradingFind = (...args) => { lookup = args[3]; return find(...args); };
+  f.fill({ status: "PartiallyFilled", qty: 1 });
+  let state = await f.step();
+  assert.equal(state.pending.filledQty, 1);
+  for (const field of ["side", "qty", "price", "reduceOnly"]) assert.equal(lookup.expected[field], sent[field]);
+  assert.equal(lookup.expected.orderId, "order-1");
+  f.book.close();
+  const book = f.create();
+  assert.equal(book.snapshot().pending.filledQty, 1);
+  for (const [status, qty] of [["New", 0], ["Cancelled", 0.5], ["Rejected", 1]]) {
+    f.fill({ status, qty });
+    state = await f.step(book);
+    assert.equal(state.pending?.status, "PartiallyFilled");
+    assert.equal(state.pending.filledQty, 1);
+  }
+  f.fill({ status: "Cancelled", qty: 1.5 });
+  state = await f.step(book);
+  assert.equal(state.orders[0].filledQty, 1.5);
+  assert.equal(state.position.qty, 1.5);
+  assert.equal(f.sent.length, 1);
+});
+
+test("refresh cannot defer an armed protective exit on either side", async t => {
+  for (const market of ["spot", "futures"]) {
+    const f = setup(t, { market });
+    f.book.configure({ ...config, slippageBps: 0 });
+    f.book.start(true);
+    await f.book.tick();
+    const qty = Number(f.sent[0].qty);
+    f.fill({ qty });
+    f.setFunds(market === "spot" ? { spot: qty } : { futures: { qty, side: "short" } });
+    await f.step();
+    assert.equal(f.book.stop().protecting, true);
+    f.setPrice(market === "spot" ? 24 : 26);
+    f.book.refresh();
+    const state = await f.step();
+    assert.equal(state.pending?.kind, "close");
+    assert.equal(f.sent[1].reduceOnly, market === "futures");
+    assert.equal(f.sent[1].side, market === "spot" ? "Sell" : "Buy");
+  }
+});
+
+test("a terminal report survives restart while individual executions and fees are still missing", async t => {
+  const f = setup(t);
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const qty = Number(f.sent[0].qty);
+  f.setRemote({ orderId: "order-1", status: "Filled", filledQty: qty, fills: null });
+  let state = await f.step();
+  assert.equal(state.pending.filledQty, qty);
+  assert.equal(state.position, null);
+  f.book.close();
+  const book = f.create();
+  f.fill({ status: "Cancelled", qty: 0 });
+  state = await f.step(book);
+  assert.equal(state.pending.filledQty, qty);
+  assert.equal(state.orders.length, 0);
+  f.fill({ qty, fee: 0.02 });
+  state = await f.step(book);
+  assert.equal(state.orders[0].feeUsdt, 0.02);
+  assert.equal(state.position.qty, qty);
+  assert.equal(f.sent.length, 1);
+});
+
+test("a fresh quote after slow account reads cannot revive an expired scan", async t => {
+  const f = setup(t);
+  f.book.configure(config);
+  f.book.start(true);
+  const quote = f.bybit.tradingQuote;
+  f.bybit.tradingQuote = async (...args) => {
+    f.book.now = () => f.now() + 60_000;
+    return { ...await quote(...args), time: f.book.now() };
+  };
+  await f.book.tick();
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.book.snapshot().reasonCode, "quote-stale");
+});
+
+test("a definite create rejection stays visible as the reason and ends the current scan", async t => {
+  const entries = [];
+  const f = setup(t, { poloqFlow: { recordEntry: (...args) => entries.push(args) } });
+  f.book.configure(config);
+  f.book.start(true);
+  const scan = f.book.scanner.scan;
+  f.book.scanner.scan = async options => {
+    const result = await scan(options);
+    return { ...result, candidates: [...result.candidates, ...result.candidates], reviewed: [{ ...result.candidates[0], eligible: true }] };
+  };
+  f.bybit.tradingSubmit = async () => { throw Object.assign(new Error(), { code: "BYBIT_ORDER_REJECTED", exchangeCode: 110007 }); };
+  await f.book.tick();
+  const state = f.book.snapshot();
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0][5], "blocked");
+  assert.equal(state.lastScan.reviewed[0].eligible, false);
+  assert.match(state.lastScan.reviewed[0].reason, /110007/);
+  assert.equal(state.reasonCode, "order-rejected");
+});
+
 function demoScalpFixture(t, market) {
   let imbalance = market === "spot" ? .5 : -.5;
   const symbol = "EXAMPLEUSDT", subscriptions = [];

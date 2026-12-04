@@ -5,9 +5,9 @@ const { Store } = require("./store");
 const { ExchangeScanner } = require("./exchange-scan");
 const { MIN_NET_PCT, MIN_VALIDATION_TRADES } = require("./auto-model");
 const { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, ORDER_ID, BAR_MS, FUNDING_BUFFER,
-  COST_BUFFER, MAX_QUOTE_AGE, fields, number, nonnegative, positive, timestamp, approxEqual, liveQuote,
+  COST_BUFFER, fields, number, nonnegative, positive, timestamp, approxEqual, freshMarketTime, liveQuote,
   validConfig, buildTicket, spotBelowMinimum, entryCapacity, riskAdvice } = require("./exchange-order-policy");
-const { TERMINAL, OUTSTANDING, initialState, validateState, expectedSide, dayAt, dayKey, addDay, settleOrder, retainSpotDust,
+const { TERMINAL, initialState, validateState, expectedSide, dayAt, dayKey, addDay, settleOrder, retainSpotDust,
   settleFunding } = require("./exchange-state");
 const { advanceProtection, stopTriggered, protectionView } = require("./exchange-protection");
 const { exchangePerformance } = require("./exchange-performance");
@@ -48,6 +48,7 @@ const STATUS_TEXT = Object.freeze({
   "quote-stale": "Oczekiwanie na aktualne notowanie Bybit.",
   "order-pending": "Oczekiwanie na potwierdzenie zlecenia i wykonania przez Bybit.",
   "order-unknown": "Bybit nie potwierdził jeszcze wyniku. Automat sprawdza to samo zlecenie.",
+  "order-mismatch": "Dane Bybit nie potwierdzają zapisanego zlecenia. Silnik czeka na zgodne dane o zleceniu i wykonaniach.",
   "order-rejected": "Bybit odrzucił zlecenie. Sprawdź limity, saldo i ustawienia rynku.",
   "order-settled": "Wynik zlecenia potwierdzony w historii Bybit.",
   "position-open": "Automat obserwuje pozycję i kontroluje limity.",
@@ -75,7 +76,8 @@ function orderView(order) {
   if (!order) return null;
   const { symbol, side, qty, price, linkId, orderId, status, kind, reason, time,
     filledQty, averagePrice, feeUsdt, netPnl, funding, dustQty, settledAt, exchangeCode, scalpMinutes } = order;
-  return { symbol, side, qty, price, linkId, orderId, status, kind, reason, time, filledQty: filledQty ?? 0,
+  return { symbol, side, qty, price, linkId, orderId, status, kind, reason, time,
+    filledQty: filledQty ?? (status === "PartiallyFilled" ? null : 0),
     averagePrice: averagePrice ?? null, feeUsdt: feeUsdt ?? null, netPnl: netPnl ?? null, funding: funding ?? null,
     dustQty: dustQty ?? 0, settledAt: settledAt ?? null, exchangeCode: exchangeCode ?? null,
     ...(scalpMinutes === undefined ? {} : { scalpMinutes }) };
@@ -318,7 +320,7 @@ class ExchangeBook {
     const blocked = new Set(["no-key", "account-mismatch", "key-error", "credentials-error"]);
     let reason = "exchange-error";
     if (code === "BYBIT_RATE_LIMITED") reason = "rate-limit";
-    else if (code === "quote-stale") reason = code;
+    else if (code === "quote-stale" || code === "order-mismatch") reason = code;
     else if (blocked.has(code)) reason = code;
     else if (/^(?:LIVE|DEMO)_(?:AUTH|KEY_ENVIRONMENT)$/.test(code) || /TRADE_PERMISSION_REQUIRED/.test(code)) reason = "key-error";
     else if (/CREDENTIALS_/.test(code)) reason = "credentials-error";
@@ -356,7 +358,7 @@ class ExchangeBook {
     signal.throwIfAborted();
     if (this.state.pending) return this.reconcile(client, auth, signal);
     if (this.state.fundingReview) return this.reviewFunding(client, auth, signal);
-    if (this.state.position) return this.monitorPosition(client, auth, signal, refresh);
+    if (this.state.position) return this.monitorPosition(client, auth, signal);
     this.closeRequested = false;
     this.protecting = false;
     if (refresh) return this.readReadiness(client, auth, signal);
@@ -418,17 +420,20 @@ class ExchangeBook {
         ...(typeof candidate.strategy === "string" ? { strategy: candidate.strategy } : {}) };
       const reason = await this.checkEntry(client, auth, signal, candidate, scan.time);
       signal.throwIfAborted();
+      const rejectionCode = reason === "order-rejected" ? this.state.orders[0]?.exchangeCode : null;
+      const detail = reason ? reasonText(reason, reason) + (Number.isInteger(rejectionCode) ? " Bybit " + rejectionCode : "") : null;
       this.poloqFlow?.recordEntry?.(this.environment, this.market, candidate.symbol, candidate.side,
         this.now(), reason ? "blocked" : this.state.pending ? "sent" : "accepted",
-        reason ? reasonText(reason, reason) : this.state.pending ? "Zlecenie wysłano do sprawdzenia przez Bybit." : "Sygnał przeszedł ocenę; sprawdź historię zleceń.");
+        reason ? detail : this.state.pending ? "Zlecenie wysłano do sprawdzenia przez Bybit." : "Sygnał przeszedł ocenę. Sprawdź historię zleceń.");
       if (!reason) {
         const row = this.lastScan.reviewed.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
         if (row) row.reason = this.state.pending ? "Zlecenie wysłano do sprawdzenia przez Bybit." : "Sygnał przeszedł ocenę, sprawdź historię zleceń.";
         return;
       }
-      this.lastScan.reason = STATUS_TEXT[reason];
+      this.lastScan.reason = detail;
       const row = this.lastScan.reviewed.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
-      if (row) { row.eligible = false; row.reason = reasonText(reason, reason); }
+      if (row) { row.eligible = false; row.reason = detail; }
+      if (reason === "order-rejected") return;
       this.transition("waiting", reason);
       if (reason === "futures-hedge-mode" || reason === "futures-mode") {
         this.emit("state-transition", { status: "waiting", reasonCode: reason, symbol: candidate.symbol });
@@ -442,7 +447,7 @@ class ExchangeBook {
     if (this.environment === "live-trading" && candidate.strategy === "poloq" && !this.allowsLivePoloq()) {
       return "poloq-observation-only";
     }
-    if (!this.running || !timestamp(time) || time < this.now() - MAX_QUOTE_AGE
+    if (!this.running || !freshMarketTime(time, this.now())
         || !match(candidate.symbol, SYMBOL) || !["long", "short"].includes(candidate.side)
         || (this.market === "spot" && candidate.side !== "long")) return "quote-stale";
     const bar = Math.floor(time / BAR_MS) * BAR_MS;
@@ -483,11 +488,11 @@ class ExchangeBook {
     this.lastScan.reason = null;
     const blocked = await this.submit(client, auth, signal, { kind: "open", direction: side, symbol, base: rules.base, ticket,
       balanceBefore: this.market === "spot" ? marketBalance(account) : 0, fundingDue: this.market === "futures" ? quote.nextFundingAt : null,
-      reason: "signal", attempts, strategy: candidate.strategy, quote });
+      reason: "signal", attempts, strategy: candidate.strategy, quote, signalTime: time });
     return blocked ?? null;
   }
 
-  async monitorPosition(client, auth, signal, refresh) {
+  async monitorPosition(client, auth, signal) {
     let position = this.state.position;
     const { symbol, side } = position;
     const [quote, account] = await Promise.all([
@@ -502,8 +507,6 @@ class ExchangeBook {
     }
     this.mark = quote;
     if (!this.running && !this.closeRequested && !this.protecting) return this.transition("stopped", "connected");
-    const openReason = position.protection.trailActive ? "trailing-active" : "position-open";
-    if (refresh) return this.transition(this.running ? "running" : this.protecting ? "protecting" : "checking", this.closeRequested ? "close-requested" : openReason);
     const protection = (this.running || this.protecting) && !position.exitReason ? advanceProtection(position.protection, side, quote) : position.protection;
     const fundingDue = position.fundingDue !== null && timestamp(quote.nextFundingAt)
       ? Math.min(position.fundingDue, quote.nextFundingAt) : position.fundingDue;
@@ -574,9 +577,15 @@ class ExchangeBook {
           || current.reason || current.side !== direction || !(cost + 100 * Math.abs(entry / reference - 1) < SCALP_TARGET_PCT)
           || (direction === "long" ? entry > Number(ticket.price) : entry < Number(ticket.price))) return "scalp-flow-stale";
     }
+    const sentAt = this.now();
+    if (kind === "open") {
+      if (!freshMarketTime(intent.signalTime, sentAt) || !liveQuote(intent.quote, symbol, sentAt)
+          || Math.floor(sentAt / BAR_MS) * BAR_MS !== attempts.bar) return "quote-stale";
+      if (this.market === "futures" && fundingDue - sentAt <= FUNDING_BUFFER) return "funding-close";
+    }
     const linkId = "px" + randomBytes(16).toString("hex");
     const pending = { uid: auth.uid, kind, direction, side: expectedSide(kind, direction), symbol, base,
-      ...ticket, linkId, orderId: null, status: "sending", reason, balanceBefore, fundingDue, time: this.now(),
+      ...ticket, linkId, orderId: null, status: "sending", reason, balanceBefore, fundingDue, time: sentAt,
       config: kind === "open" ? this.state.config : null,
       ...(scalpMinutes === null ? {} : { scalpMinutes }) };
     this.commit({ ...this.state, pending, attempts: attempts ?? this.state.attempts }, "exchange-send-intent");
@@ -598,7 +607,7 @@ class ExchangeBook {
         if (!this.state.position) this.protecting = false;
         const active = this.running || this.protecting || this.closeRequested;
         this.transition(active ? "waiting" : "stopped", "order-rejected");
-        return;
+        return "order-rejected";
       }
       this.commit({ ...this.state, pending: { ...pending, status: "unknown" } }, "exchange-unknown");
       this.transition("waiting", "order-unknown");
@@ -610,16 +619,37 @@ class ExchangeBook {
 
   async reconcile(client, auth, signal) {
     const order = this.state.pending;
-    const result = await client.tradingFind(this.environment, this.market, auth.credentials,
-      { symbol: order.symbol, linkId: order.linkId, time: order.time }, { signal });
+    const expected = { side: order.side, qty: order.qty, price: order.price, orderId: order.orderId,
+      reduceOnly: this.market === "futures" && order.kind === "close" };
+    let result;
+    try {
+      result = await client.tradingFind(this.environment, this.market, auth.credentials,
+        { symbol: order.symbol, linkId: order.linkId, time: order.time, expected }, { signal });
+    } catch (error) {
+      if (error.code === "BYBIT_INVALID_RESPONSE") throw issue("order-mismatch");
+      throw error;
+    }
     signal.throwIfAborted();
-    const trustworthy = result && match(result.orderId, ORDER_ID) && (!order.orderId || result.orderId === order.orderId);
-    if (!trustworthy) return this.transition("waiting", "order-unknown");
+    const qty = Number(order.qty);
+    const filled = result?.filledQty;
+    const trustworthy = result && match(result.orderId, ORDER_ID) && (!order.orderId || result.orderId === order.orderId)
+      && nonnegative(filled) && filled <= qty && filled >= (order.filledQty ?? 0)
+      && (!order.terminalStatus || (result.status === order.terminalStatus && filled === order.filledQty))
+      && (order.status !== "PartiallyFilled" || filled > 0)
+      && (!["New", "Rejected", "Deactivated"].includes(result.status) || filled === 0)
+      && (!["PartiallyFilled", "PartiallyFilledCanceled"].includes(result.status) || (filled > 0 && filled < qty))
+      && (result.status !== "Filled" || filled === qty);
+    if (!trustworthy) return this.transition("waiting", result ? "order-mismatch" : "order-unknown");
     if (!TERMINAL.has(result.status)) {
-      if (!OUTSTANDING.has(result.status)) return this.transition("waiting", "order-unknown");
-      if (order.orderId !== result.orderId || order.status !== result.status) {
-        this.commit({ ...this.state, pending: { ...order, orderId: result.orderId, status: result.status } }, "exchange-open-order");
+      if (!["New", "PartiallyFilled"].includes(result.status)) return this.transition("waiting", "order-unknown");
+      if (order.orderId !== result.orderId || order.status !== result.status || order.filledQty !== filled) {
+        this.commit({ ...this.state, pending: { ...order, orderId: result.orderId, status: result.status, filledQty: filled } }, "exchange-open-order");
       }
+      return this.transition("waiting", "order-pending");
+    }
+    if (result.fills === null) {
+      if (order.status !== "awaiting-fills") this.commit({ ...this.state, pending: { ...order, orderId: result.orderId,
+        status: "awaiting-fills", terminalStatus: result.status, filledQty: filled } }, "exchange-awaiting-fills");
       return this.transition("waiting", "order-pending");
     }
     const next = settleOrder(this.state, result, this.now());

@@ -185,7 +185,15 @@ final class LiveDialog {
             + (snapshot.optJSONObject("config") == null ? "\nZapisz limity dla tego rynku." : "")
             + "\n" + snapshot.optString("message");
         if (demo && snapshot.optBoolean("scalpDemo")) text += "\nSesja Scalping Demo · " + snapshot.optInt("scalpMinutes") + " min";
-        if (pending) text += "\nZlecenie oczekuje na potwierdzenie Bybit.";
+        if (pending) {
+            JSONObject order = snapshot.optJSONObject("pending");
+            String filled = order.isNull("filledQty") ? "—" : order.optString("filledQty");
+            String status = order.optString("status");
+            if (status.equals("awaiting-fills")) status = "Oczekiwanie na wykonania i prowizje";
+            text += "\n" + order.optString("symbol") + " · " + order.optString("side") + " · " + status
+                + "\nPotwierdzona ilość " + filled + " / " + order.optString("qty")
+                + " · limit " + order.optString("price") + " USDT";
+        }
         if (position != null) {
             text += "\nPozycja: " + position.optString("symbol") + " · " + position.optString("side")
                 + " · ilość: " + position.optString("qty");

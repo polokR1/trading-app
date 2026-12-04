@@ -10,10 +10,71 @@ const { createHmac } = require("node:crypto");
 const { createPaperRuntime, publicMarketFetch, publicIntelligenceFetch, liveMarketFetch, demoMarketFetch } = require("../src/main/js/android-paper.cjs");
 const { INTELLIGENCE_SOURCES, isIntelligenceUrl } = require("../../backend/market-intelligence");
 const { Store } = require("../../backend/store");
+const { initialState } = require("../../backend/exchange-state");
 const { StrategyMemory } = require("../../backend/strategy-memory");
 const { MODEL_VERSION } = require("../../backend/poloq-history");
 const { figures, initialize, openPosition, validate } = require("../../backend/futures-portfolio");
 const backend = join(__dirname, "../../backend");
+
+test("Android restores legacy partial IOC orders and settles only the matching signed Demo or Live ticket", async t => {
+  for (const [profile, market] of [["live", "spot"], ["demo", "futures"]]) {
+    const root = mkdtempSync(join(tmpdir(), "poloqp-android-ioc-"));
+    const book = "exchange-" + profile + "-" + market;
+    const spot = market === "spot", side = spot ? "Buy" : "Sell", category = spot ? "spot" : "linear";
+    const time = Date.now() - 1500, linkId = "px" + "1".repeat(32), orderId = "owned-id";
+    const config = { orderLimit: 100, exposureLimit: 120, dailyLossLimit: 15, slippageBps: 10, stopLossPct: 2,
+      trailActivationPct: 4, trailDistancePct: 1 };
+    const store = new Store(root, book);
+    try {
+      store.save({ ...initialState(book), config, pending: { uid: "123", kind: "open", direction: spot ? "long" : "short",
+        side, symbol: "ETHUSDT", base: "ETH", qty: "2", price: "25", qtyStep: "0.001", priceStep: "0.01", linkId, orderId,
+        status: "PartiallyFilled", reason: "signal", balanceBefore: 0, fundingDue: spot ? null : time + 3600000, time, config } },
+      0, { type: "exchange-open-order" });
+    } finally { store.close(); }
+    let remoteSide = spot ? "Sell" : "Buy";
+    const calls = [];
+    const runtime = createPaperRuntime(root, { backend, fetch: async (input, options) => {
+      const url = new URL(input);
+      calls.push([options.method, url.origin, url.pathname, new Headers(options.headers).has("x-bapi-sign")]);
+      const response = result => Response.json({ retCode: 0, time: Date.now(), result });
+      if (url.pathname === "/v5/user/query-api") return response({ userID: "123", readOnly: 0,
+        permissions: { Spot: ["SpotTrade"], ContractTrade: ["Order", "Position"] } });
+      const row = { symbol: "ETHUSDT", orderId, orderLinkId: linkId, side: remoteSide, orderType: "Limit" };
+      if (url.pathname === "/v5/order/realtime") return response({ category, list: [{ ...row, orderStatus: "Cancelled",
+        qty: "2.00", price: "25.0", timeInForce: "IOC", positionIdx: 0, reduceOnly: false, isLeverage: "0",
+        cumExecQty: "1", cumFeeDetail: { USDT: "0.01" }, createdTime: String(time) }], nextPageCursor: "" });
+      if (url.pathname === "/v5/execution/list") return response({ category, nextPageCursor: "", list: [{ ...row, execType: "Trade",
+        execId: "fill-1", execQty: "1", execPrice: "25", execFee: "0.01", feeCurrency: "USDT", seq: 3, execTime: String(time + 150) }] });
+      assert.fail("Unexpected method or route");
+    } });
+    try {
+      if (spot) runtime.setLiveCredentials("test-key", "test-secret");
+      else runtime.setDemoCredentials("test-key", "test-secret", true);
+      const snapshot = () => spot ? runtime.liveSnapshot(market) : runtime.demoScalpSnapshot(market);
+      const refresh = async () => {
+        if (spot) runtime.liveRefresh(market); else runtime.demoScalpRefresh(market);
+        runtime.tick();
+        for (let i = 0; i < 15; i++) await new Promise(resolve => setImmediate(resolve));
+      };
+      assert.equal(snapshot().pending.filledQty, null, "older partial records have no confirmed quantity yet");
+      await refresh();
+      assert.equal(snapshot().pending.linkId, linkId);
+      assert.equal(snapshot().reasonCode, "order-mismatch");
+      assert.equal(snapshot().position, null);
+      assert.equal(calls.some(([, , path]) => path.endsWith("/execution/list")), false);
+      remoteSide = side;
+      await refresh();
+      assert.equal(snapshot().pending, null);
+      assert.equal(snapshot().orders[0].filledQty, 1);
+      assert.equal(snapshot().orders[0].feeUsdt, 0.01);
+      assert.equal(snapshot().position.side, spot ? "long" : "short");
+      assert.equal(snapshot().running, false);
+      assert.equal(snapshot().poloqArmed, false);
+      assert.ok(calls.every(([method, origin, , signed]) => method === "GET" && signed &&
+        origin === (spot ? "https://api.bybit.com" : "https://api-demo.bybit.com")));
+    } finally { runtime.close(); rmSync(root, { recursive: true, force: true }); }
+  }
+});
 
 test("the Android feed accepts public Bybit GET endpoints and refuses private or mutating requests", async () => {
   const requests = [];

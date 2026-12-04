@@ -7,7 +7,7 @@ const { DEFAULT_HOLD_MINUTES, holdMinutes, validSavedHold } = require("./hold-du
 const { validScalpMinutes } = require("./scalp-signal");
 
 const TERMINAL = new Set(["Filled", "Cancelled", "Rejected", "PartiallyFilledCanceled", "Deactivated"]);
-const OUTSTANDING = new Set(["sending", "acknowledged", "unknown", "New", "PartiallyFilled", "Untriggered", "Triggered"]);
+const OUTSTANDING = new Set(["sending", "acknowledged", "unknown", "awaiting-fills", "New", "PartiallyFilled", "Untriggered", "Triggered"]);
 const MAX_ORDERS = 300;
 const DAY_COUNT = 32;
 const DAY_MS = 86_400_000;
@@ -28,6 +28,9 @@ function validPending(order, market, statuses = OUTSTANDING) {
     && REASONS.has(order.reason) && (order.kind === "open") === (order.reason === "signal")
     && decimal(order.qty) && Number(order.qty) > 0 && decimal(order.price) && Number(order.price) > 0
     && decimal(order.qtyStep) && Number(order.qtyStep) > 0 && decimal(order.priceStep) && Number(order.priceStep) > 0
+    && (order.filledQty === undefined || (nonnegative(order.filledQty)
+      && (order.filledQty <= Number(order.qty) || approxEqual(order.filledQty, Number(order.qty)))))
+    && (order.status !== "awaiting-fills" || (TERMINAL.has(order.terminalStatus) && order.filledQty !== undefined))
     && nonnegative(order.balanceBefore)
     && (order.kind === "open" ? validConfig(order.config) : order.config === null)
     && (!Object.hasOwn(order, "scalpMinutes") || validScalpMinutes(order.scalpMinutes))

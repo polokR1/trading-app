@@ -124,7 +124,7 @@ function orderAcknowledgement(result, linkId) {
   return { orderId: result.orderId };
 }
 
-function demoOrder(result, linkId, time) {
+function demoOrder(result, linkId, time, expected) {
   requireResponse(result.category === "spot" && Array.isArray(result.list) && result.list.length <= 1);
   requireResponse(result.nextPageCursor === undefined || result.nextPageCursor === "");
   if (result.list.length === 0) return null;
@@ -133,6 +133,10 @@ function demoOrder(result, linkId, time) {
     && typeof item.orderId === "string" && ORDER_ID.test(item.orderId) && ORDER_STATUSES.has(item.orderStatus));
   const filledQty = decimal(item.cumExecQty);
   requireResponse(Number.isFinite(Number(filledQty)) && Number(filledQty) >= 0 && !filledQty.startsWith("-"));
+  if (expected) {
+    verifyTicket(item, expected, "spot", "GTC");
+    verifyExecutedQty(item.orderStatus, decimalUnits(filledQty), decimalUnits(expected.qty), "spot");
+  }
   let avgPrice = null;
   if (item.avgPrice !== "" && item.avgPrice != null) {
     decimal(item.avgPrice);
@@ -144,7 +148,15 @@ function demoOrder(result, linkId, time) {
   requireResponse(typeof item.updatedTime === "string" && /^\d{1,16}$/.test(item.updatedTime));
   const updatedAt = Number(item.updatedTime);
   requireResponse(validTimestamp(updatedAt) && updatedAt <= time + 2000);
-  return { orderId: item.orderId, status: item.orderStatus, filledQty, avgPrice, updatedAt };
+  if (expected) {
+    const created = stringTimestamp(item.createdTime);
+    requireResponse(created >= expected.createdAt - IOC_CLOCK_TOLERANCE_MS && created <= updatedAt);
+    if (avgPrice !== null) {
+      const average = decimalUnits(avgPrice), limit = decimalUnits(expected.price);
+      requireResponse(expected.side === "Buy" ? average <= limit : average >= limit);
+    }
+  }
+  return { orderId: item.orderId, status: item.orderStatus, filledQty: Number(filledQty) === 0 ? "0" : exactDecimal(filledQty), avgPrice, updatedAt };
 }
 
 function decimal(value) {
@@ -347,7 +359,28 @@ function tradingFeeDetail(value) {
   return totals;
 }
 
-function tradingOrder(rows, category, symbol, linkId, time) {
+function verifyTicket(item, expected, category, timeInForce) {
+  requireResponse(item.orderType === "Limit" && item.timeInForce === timeInForce && item.side === expected.side
+    && (!expected.orderId || item.orderId === expected.orderId)
+    && exactDecimal(item.qty) === exactDecimal(expected.qty) && exactDecimal(item.price) === exactDecimal(expected.price)
+    && (category === "spot" ? item.isLeverage === "0" : item.positionIdx === 0 && item.reduceOnly === expected.reduceOnly)
+    && !["Untriggered", "Triggered"].includes(item.orderStatus));
+}
+
+function verifyExecutedQty(status, filled, requested, category) {
+  requireResponse(filled <= requested && (status !== "Filled" || filled === requested)
+    && (status !== "PartiallyFilled" || (filled > 0n && filled < requested))
+    && (status !== "PartiallyFilledCanceled" || (category === "spot" && filled > 0n && filled < requested))
+    && (!["New", "Rejected", "Deactivated"].includes(status) || filled === 0n));
+}
+
+function historyStatuses(category) {
+  // Bybit excludes cancellations, deactivations and rejections from unfiltered history.
+  return category === "spot" ? "New,PartiallyFilled,Filled,PartiallyFilledCanceled,Cancelled,Rejected,Deactivated"
+    : "New,PartiallyFilled,Filled,Cancelled,Rejected";
+}
+
+function tradingOrder(rows, category, symbol, linkId, time, expected) {
   requireResponse(rows.length <= 1);
   if (rows.length === 0) return null;
   const [item] = rows;
@@ -360,9 +393,8 @@ function tradingOrder(rows, category, symbol, linkId, time) {
   requireResponse(filledQty >= 0 && createdTime <= time + 2000 && positiveDecimal(item.qty));
   const filled = decimalUnits(cumExecQty);
   const requested = decimalUnits(item.qty);
-  requireResponse(filled <= requested && (status !== "Filled" || filled === requested)
-    && (status !== "PartiallyFilledCanceled" || (category === "spot" && filled > 0n && filled < requested))
-    && (!["Rejected", "Deactivated"].includes(status) || filled === 0n));
+  if (expected) verifyTicket(item, expected, category, "IOC");
+  verifyExecutedQty(status, filled, requested, category);
   const feeTotals = TERMINAL_STATUSES.has(status) ? tradingFeeDetail(item.cumFeeDetail) : null;
   return { orderId, status, side, createdTime, filledQty, filled, feeTotals };
 }
@@ -787,16 +819,8 @@ class BybitClient {
   }
 
   async spotOrderRules({ signal } = {}) {
-    const { result } = await this.#get(PUBLIC_ORIGIN + "/v5/market/instruments-info?category=spot&symbol=" + SYMBOL, signal);
-    const list = spotList(result);
-    requireResponse(list.length === 1);
-    const item = list[0];
-    requireResponse(item?.symbol === SYMBOL && item.status === "Trading" && item.baseCoin === "BTC" && item.quoteCoin === "USDT");
-    const { tickSize } = item.priceFilter ?? {};
-    const { basePrecision, minOrderAmt, maxOrderAmt } = item.lotSizeFilter ?? {};
-    requireResponse([tickSize, basePrecision, minOrderAmt].every(positiveDecimal));
-    if (maxOrderAmt != null) requireResponse(positiveDecimal(maxOrderAmt) && Number(maxOrderAmt) >= Number(minOrderAmt));
-    return { tickSize, basePrecision, minOrderAmt, ...(maxOrderAmt == null ? {} : { maxOrderAmt }) };
+    const { tickSize, qtyStep, minNotional, maxQty } = await this.tradingInstrument("spot", SYMBOL, { signal });
+    return { tickSize, basePrecision: qtyStep, minOrderAmt: minNotional, maxLimitOrderQty: maxQty };
   }
 
   async tradingIdentity(environment, market, credentials, { signal } = {}) {
@@ -891,7 +915,7 @@ class BybitClient {
   async tradingFind(environment, market, credentials, lookup, { signal } = {}) {
     const category = tradingCategory(market);
     const connection = tradingConnection(environment, credentials);
-    const { symbol, linkId, time: sentAt } = lookup ?? {};
+    const { symbol, linkId, time: sentAt, expected } = lookup ?? {};
     tradingBase(symbol);
     const now = this.#now();
     if (!validLinkId(linkId) || (sentAt !== undefined && (!validTimestamp(sentAt) || !validTimestamp(now) || sentAt > now + 2000))) {
@@ -906,11 +930,11 @@ class BybitClient {
       endTime: Math.min(realtime.time, now, sentAt + IOC_HISTORY_AFTER_MS)
     };
     requireResponse(window.startTime === undefined || window.startTime <= window.endTime);
-    let order = tradingOrder(realtime.rows, category, symbol, linkId, realtime.time);
+    let order = tradingOrder(realtime.rows, category, symbol, linkId, realtime.time, expected);
     if (!order) {
-      const history = await this.#tradingPages(connection, "/v5/order/history", { ...params, ...window }, signal);
+      const history = await this.#tradingPages(connection, "/v5/order/history", { ...params, ...window, orderStatus: historyStatuses(category) }, signal);
       requireResponse(history);
-      order = tradingOrder(history.rows, category, symbol, linkId, history.time);
+      order = tradingOrder(history.rows, category, symbol, linkId, history.time, expected);
     }
     if (!order) return null;
     requireResponse(window.startTime === undefined || (order.createdTime >= window.startTime && order.createdTime <= window.endTime));
@@ -983,15 +1007,22 @@ class BybitClient {
     return orderAcknowledgement(result, linkId);
   }
 
-  async demoFindOrder(credentials, linkId, { signal } = {}) {
+  async demoFindOrder(credentials, linkId, { signal, expected } = {}) {
     const { key, secret } = requireCredentials(credentials);
-    if (!validLinkId(linkId)) throw new BybitError("VALIDATION_ERROR");
+    if (!validLinkId(linkId) || (expected && !validTimestamp(expected.createdAt))) throw new BybitError("VALIDATION_ERROR");
     const query = "?category=spot&symbol=" + SYMBOL + "&orderLinkId=" + encodeURIComponent(linkId) + "&orderFilter=Order&limit=2";
     const realtime = await this.#demoGet("/v5/order/realtime" + query, key, secret, signal);
-    const found = demoOrder(realtime.result, linkId, realtime.time);
+    const found = demoOrder(realtime.result, linkId, realtime.time, expected);
     if (found) return found;
-    const history = await this.#demoGet("/v5/order/history" + query, key, secret, signal);
-    return demoOrder(history.result, linkId, history.time);
+    let path = "/v5/order/history" + query + "&orderStatus=" + encodeURIComponent(historyStatuses("spot"));
+    if (expected) {
+      const end = realtime.time;
+      const start = Math.max(1, expected.createdAt - IOC_CLOCK_TOLERANCE_MS, end - 7 * DAY_MS);
+      requireResponse(start <= end);
+      path += "&startTime=" + start + "&endTime=" + end;
+    }
+    const history = await this.#demoGet(path, key, secret, signal);
+    return demoOrder(history.result, linkId, history.time, expected);
   }
 
   async demoAccount(credentials, { signal } = {}) {
