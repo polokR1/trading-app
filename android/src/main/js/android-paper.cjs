@@ -258,10 +258,11 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     const { environment, prefix } = paperMarket(market);
     return service.dispatch({ environment, type: prefix + type, ...fields });
   };
+  const { riskAdvice } = require(join(backend, "exchange-order-policy"));
   const liveCommand = (market, type, fields) => {
     paperMarket(market);
     const snapshot = service.dispatch({ environment: LIVE_ENVIRONMENT, market, type: "exchange" + type, ...fields });
-    return { ...snapshot, results: venueResults(service.exchangeTrading.books.get(LIVE_ENVIRONMENT + market), snapshot, service.now()), selection: service.strategyMemory.selected(LIVE_ENVIRONMENT, market),
+    return { ...snapshot, risk: riskAdvice(market, snapshot.config), results: venueResults(service.exchangeTrading.books.get(LIVE_ENVIRONMENT + market), snapshot, service.now()), selection: service.strategyMemory.selected(LIVE_ENVIRONMENT, market),
       policy: service.poloqInsights?.policy(LIVE_ENVIRONMENT, market) ?? null,
       models: service.poloqTrainer?.state.models.filter(m => m.market === market && m.horizonMinutes >= 15 && m.origin !== "imported").map(m => require(join(backend,"poloq-trainer")).describeModel(m, service.now())) ?? [],
       scanner: service.modelSettings.settingsFor(LIVE_ENVIRONMENT, market), credentialsConfigured: liveCredentials !== null };
@@ -286,7 +287,7 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   const demoCommand = (market, type, fields) => {
     paperMarket(market);
     const snapshot = service.dispatch({ environment: DEMO_ENVIRONMENT, market, type: "exchange" + type, ...fields });
-    return { ...snapshot, results: venueResults(service.exchangeTrading.books.get(DEMO_ENVIRONMENT + market), snapshot, service.now()), selection: service.strategyMemory.selected(DEMO_ENVIRONMENT, market),
+    return { ...snapshot, risk: riskAdvice(market, snapshot.config), results: venueResults(service.exchangeTrading.books.get(DEMO_ENVIRONMENT + market), snapshot, service.now()), selection: service.strategyMemory.selected(DEMO_ENVIRONMENT, market),
       policy: service.poloqInsights?.policy(DEMO_ENVIRONMENT, market) ?? null,
       models: service.poloqTrainer?.state.models.filter(m => m.market === market && m.horizonMinutes >= 15).map(m => require(join(backend,"poloq-trainer")).describeModel(m, service.now())) ?? [],
       scanner: service.modelSettings.settingsFor(DEMO_ENVIRONMENT, market), credentialsConfigured: demoCredentials !== null };

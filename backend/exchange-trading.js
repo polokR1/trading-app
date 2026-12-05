@@ -243,7 +243,7 @@ class ExchangeBook {
     if (confirmed !== true || !this.state.config) throw commandError("Zapisz limity i potwierdź uruchomienie automatu.");
     if (this.closeRequested) throw commandError("Zaczekaj na zakończenie zamykania pozycji.");
     if (scalpMinutes !== null && (this.environment !== "demo-trading" || !validScalpMinutes(scalpMinutes))) {
-      throw commandError("Scalping wymaga konta Bybit Demo i horyzontu 1, 3 lub 5 minut.");
+      throw commandError("Scalping wymaga konta Bybit Demo i wyboru czasu pozycji od 1 do 240 minut z listy.");
     }
     const trackedHorizon = this.state.position?.scalpMinutes ?? this.state.pending?.scalpMinutes ?? null;
     if (this.running && this.scalpMinutes !== scalpMinutes || this.protecting && trackedHorizon !== scalpMinutes

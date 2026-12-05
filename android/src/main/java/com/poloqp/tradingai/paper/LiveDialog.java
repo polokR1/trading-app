@@ -59,6 +59,7 @@ final class LiveDialog {
     private final LinearLayout form, controlGroup, settingsGroup, positionsGroup;
     private boolean active;
     private final Spinner market;
+    private static final int[] DEMO_MINUTES = {0, 1, 3, 5, 15, 30, 60, 120, 240};
     private final Spinner horizon;
     private final TextView state;
     private final TextView demoOrders;
@@ -99,7 +100,7 @@ final class LiveDialog {
         controlGroup = section(form);
         settingsGroup = section(form);
         positionsGroup = section(form);
-        horizon = demo ? select(controlGroup, "Sposób handlu Demo", new String[]{"Strategie wybrane poniżej", "Scalping · 1 min", "Scalping · 3 min", "Scalping · 5 min"}) : null;
+        horizon = demo ? select(controlGroup, "Sposób handlu Demo", java.util.Arrays.stream(DEMO_MINUTES).mapToObj(m -> m == 0 ? "Strategie wybrane poniżej" : "Scalping · " + m + " min").toArray(String[]::new)) : null;
         start = button(controlGroup, demo ? "Sprawdź start Demo" : "Sprawdź start Live", this::confirmStart);
         button(settingsGroup, "Strategie i filtry czasu", this::editStrategies);
         button(settingsGroup, "Źródło modelu Poloq", this::editPolicy);
@@ -191,7 +192,7 @@ final class LiveDialog {
 
     private boolean running() { return snapshot != null && snapshot.optBoolean("running"); }
 
-    private int selectedHorizon() { return demo ? switch (horizon.getSelectedItemPosition()) { case 1 -> 1; case 2 -> 3; case 3 -> 5; default -> 0; } : 0; }
+    private int selectedHorizon() { return demo ? DEMO_MINUTES[Math.max(0, horizon.getSelectedItemPosition())] : 0; }
 
     private void render() {
         boolean available = snapshot != null && shownMarket == currentMarket();
@@ -218,7 +219,7 @@ final class LiveDialog {
         JSONObject stats = snapshot.optJSONObject("results");
         String result = "Dzisiaj netto " + money(stats,"net") + " USDT · zamknięte " + (stats == null ? "—" : stats.optInt("closed"))
             + "\nProwizje " + money(stats,"fees") + " · funding " + money(stats,"funding") + " USDT · niezrealizowane " + money(stats,"unrealized") + " USDT";
-        String text = result + "\nStrategie: " + snapshot.optString("selection") + " · Poloq " + snapshot.optString("policy") + "\n" + (running() ? venueName + " włączony" : protecting ? "Wejścia wstrzymane · ochrona pozycji działa" : venueName + " wstrzymany")
+        String text = result + "\nStrategie: " + (snapshot.optBoolean("scalpDemo") ? "Scalping Demo" : HomeTradingControls.strategies(snapshot.optJSONArray("selection"))) + policyDescription() + "\n" + (running() ? venueName + " włączony" : protecting ? "Wejścia wstrzymane · ochrona pozycji działa" : venueName + " wstrzymany")
             + (credentials ? " · klucz zapisany" : " · dodaj klucz handlowy " + venueName)
             + (snapshot.optJSONObject("config") == null ? "\nZapisz limity dla tego rynku." : "")
             + "\n" + (credentials ? describeConnection(connection) + "\n" : "") + snapshot.optString("message");
@@ -298,16 +299,32 @@ final class LiveDialog {
         return stage + " · " + detail + (exchangeCode != 0 ? " Kod Bybit " + exchangeCode + "." : "");
     }
 
+    private String policyDescription() {
+        JSONArray selection = snapshot.optJSONArray("selection");
+        if (snapshot.optBoolean("scalpDemo") || selection == null) return "";
+        for (int i = 0; i < selection.length(); i++) if ("poloq".equals(selection.optString(i))) {
+            JSONObject policy = snapshot.optJSONObject("policy");
+            if (policy == null) return "";
+            return " · źródło Poloq: " + switch (policy.optString("mode")) {
+                case "realtime" -> "bieżący przepływ";
+                case "pinned" -> "wybrany model " + policy.optString("modelId");
+                default -> "wybór automatyczny";
+            };
+        }
+        return "";
+    }
+
     private void renderDemoOrders() {
-        StringBuilder text = new StringBuilder("Ostatnie rozliczone zlecenia Scalping Demo");
+        StringBuilder text = new StringBuilder("Ostatnie rozliczone zlecenia Demo");
         var orders = snapshot.optJSONArray("orders");
         int shown = 0;
         if (orders != null) for (int i = 0; i < orders.length() && shown < 5; i++) {
             var order = orders.optJSONObject(i);
-            if (order == null || !order.has("scalpMinutes")) continue;
+            if (order == null) continue;
             shown++;
             text.append("\n").append(order.optString("symbol")).append(" · ").append(order.optString("side"))
-                .append(" · ").append(order.optInt("scalpMinutes")).append(" min · ").append(order.optString("status"))
+                .append(order.isNull("scalpMinutes") ? "" : " · Scalping " + order.optInt("scalpMinutes") + " min")
+                .append(" · ").append(order.optString("status"))
                 .append(" · wykonano ").append(order.optString("filledQty"));
             if (!order.isNull("netPnl")) text.append(" · wynik ").append(order.optString("netPnl")).append(" USDT");
         }
@@ -334,11 +351,21 @@ final class LiveDialog {
         JSONArray selection = snapshot.optJSONArray("selection");
         if (selection == null) return;
         String reviewedSettings = new JSONArray().put(config).put(selection).put(snapshot.opt("policy")).put(snapshot.opt("scanner")).toString();
-        label(contents, market.getSelectedItem() + " · " + (selectedMinutes > 0 ? "Scalping " + selectedMinutes + " min" : selection.toString())
+        label(contents, market.getSelectedItem() + " · " + (selectedMinutes > 0 ? "Scalping " + selectedMinutes + " min" : HomeTradingControls.strategies(selection) + policyDescription())
             + (demo ? " · środki Demo" : " · rzeczywiste środki"));
         label(contents, "Zlecenie do " + config.optString("orderLimit") + " USDT · ekspozycja do "
             + config.optString("exposureLimit") + " USDT · limit dzienny " + config.optString("dailyLossLimit") + " USDT");
         if (selectedMarket == PaperService.FUTURES) label(contents, "Dźwignia " + config.optInt("leverage",1) + "×. Powyżej 1× automat może ustawić ją na wolnym kontrakcie po sprawdzeniu progu ryzyka.");
+        JSONObject risk = snapshot.optJSONObject("risk");
+        JSONArray scenarios = risk == null ? null : risk.optJSONArray("scenarios");
+        if (scenarios != null) for (int i = 0; i < scenarios.length(); i++) {
+            JSONObject scenario = scenarios.optJSONObject(i);
+            if (scenario != null && scenario.optDouble("stopLossPct") == config.optDouble("stopLossPct")) {
+                label(contents, "Szacowana strata przy stop-loss dla pełnego zlecenia: " + money(scenario, "lossUsdt")
+                    + " USDT z buforem kosztów. Luka cenowa może zwiększyć stratę.");
+                break;
+            }
+        }
         label(contents, LOCAL_PROTECTION);
         var consent = new CheckBox(activity);
         consent.setText(demo ? "Zezwalam na automatyczne zlecenia na koncie Demo w tej sesji."
@@ -382,7 +409,7 @@ final class LiveDialog {
         if (snapshot == null || running()) return;
         int selected = currentMarket();
         String[] ids = {"model","trend","breakout","poloq","weekday","weekend","us-hours"};
-        String[] labels = {"Regresja cenowa","Trend SMA 16/48","Wybicie 20 świec","Poloq · przepływ i czas","Pon.–pt. UTC","Weekend UTC","13–19 UTC"};
+        String[] labels = java.util.Arrays.stream(ids).map(HomeTradingControls::strategyLabel).toArray(String[]::new);
         boolean[] checked = new boolean[ids.length];
         JSONArray selection = snapshot.optJSONArray("selection");
         if (selection == null) return;

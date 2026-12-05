@@ -75,9 +75,9 @@ final class HomeTradingControls {
                         if (id.equals(profile)) details.setText(card.title() + " · dzisiaj " + amount(stats,"net")
                             + " USDT netto · zamknięte " + stats.optInt("closed") + "\nProwizje " + amount(stats,"fees")
                             + " · funding " + amount(stats,"funding") + " USDT · otwarte " + stats.optInt("positions")
-                            + " · niezrealizowane " + amount(stats,"unrealized") + " USDT\nStrategie: " + row.optString("selection")
-                            + (last == null ? "" : "\nOcena " + last.optString("symbol") + " · " + last.optString("strategy") + (last.isNull("modelId") ? "" : " · " + last.optString("modelId")) + " · " + last.optString("reason"))
-                            + (row.isNull("lastStrategy") ? "" : " · ostatnie wejście: " + row.optString("lastStrategy"))
+                            + " · niezrealizowane " + amount(stats,"unrealized") + " USDT\nStrategie: " + strategies(row.optJSONArray("selection"))
+                            + (last == null ? "" : "\nOcena " + last.optString("symbol") + " · " + strategyLabel(last.optString("strategy")) + (last.isNull("modelId") ? "" : " · " + last.optString("modelId")) + " · " + last.optString("reason"))
+                            + (row.isNull("lastStrategy") ? "" : " · ostatnie wejście: " + strategyLabel(row.optString("lastStrategy")))
                             + "\n" + row.optString("error",row.optString("message")));
                     }
                 });
@@ -85,6 +85,26 @@ final class HomeTradingControls {
             handler.postDelayed(this, 3500);
         }
     };
+
+    static String strategyLabel(String id) {
+        return switch (id) {
+            case "model" -> "Regresja cenowa";
+            case "trend" -> "Trend SMA 16/48";
+            case "breakout" -> "Wybicie 20 świec";
+            case "poloq" -> "Poloq · przepływ i czas";
+            case "weekday" -> "Pon.–pt. UTC";
+            case "weekend" -> "Weekend UTC";
+            case "us-hours" -> "13–19 UTC";
+            case "scalp", "scalp-demo" -> "Scalping";
+            default -> id;
+        };
+    }
+
+    static String strategies(JSONArray selection) {
+        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+        if (selection != null) for (int i = 0; i < selection.length(); i++) labels.add(strategyLabel(selection.optString(i)));
+        return labels.isEmpty() ? "—" : String.join(", ", labels);
+    }
 
     private static String amount(JSONObject value, String key) {
         return value.isNull(key) ? "—" : String.format(Locale.getDefault(), "%.2f", value.optDouble(key));

@@ -290,6 +290,18 @@ function demoScalpFixture(t, market) {
   return { ...f, subscriptions, changeImbalance: value => { imbalance = value; } };
 }
 
+test("Demo scalping accepts the four-hour holding limit only on the Demo book", t => {
+  const demo = demoScalpFixture(t, "futures");
+  demo.book.configure(config);
+  assert.throws(() => demo.book.start(true, false, 241), { code: "VALIDATION_ERROR" });
+  assert.equal(demo.book.start(true, false, 240).scalpMinutes, 240);
+  demo.book.stop();
+  const live = setup(t);
+  live.book.configure(config);
+  assert.throws(() => live.book.start(true, false, 240), { code: "VALIDATION_ERROR" });
+  assert.deepEqual(live.sent, []);
+});
+
 test("Scalping can start only in Demo after explicit consent, submits Spot only to Demo and retains a one-minute exit while paused", async t => {
   const live = setup(t); live.book.configure(config);
   assert.throws(() => live.book.start(true, false, 1), { code: "VALIDATION_ERROR" });

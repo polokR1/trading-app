@@ -21,6 +21,7 @@ const { PoloqEngine, PoloqFlow } = require("./poloq-flow");
 const { PoloqTrainer } = require("./poloq-trainer");
 const { PoloqInsights } = require("./poloq-insights");
 const { activitySnapshot } = require("./activity");
+const { validScalpMinutes } = require("./scalp-signal");
 const { riskQuote, ScalpResearch } = require("./research-tools");
 const { MarketIntelligence } = require("./market-intelligence");
 const { studyIntelligence } = require("./market-intelligence-study");
@@ -619,7 +620,7 @@ class TradingService {
     if (command?.type === "scalpDemoStart") {
       const { market, horizonMinutes, confirmed } = command;
       if (Reflect.ownKeys(command).length !== 4 || !["spot", "futures"].includes(market)
-          || ![1, 3, 5].includes(horizonMinutes) || confirmed !== true) {
+          || !validScalpMinutes(horizonMinutes) || confirmed !== true) {
         throw error("VALIDATION_ERROR", "Wybierz rynek oraz horyzont i potwierdź Scalping Bybit Demo.");
       }
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
