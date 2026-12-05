@@ -115,6 +115,55 @@ function deferSubmission(f) {
   return { started: started.promise, response };
 }
 
+test("a definitive clock failure clears the submit intent and defers the next attempt", async t => {
+  const patch = { submitError: "BYBIT_TIME_SYNC" };
+  const f = setup(t, { patch });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const waiting = f.book.snapshot();
+  assert.equal(waiting.status, "waiting");
+  assert.match(waiting.message, /uzgodnić czasu/);
+  assert.equal(waiting.pending, null);
+  assert.equal(f.sent.length, 1);
+  patch.submitError = null;
+  assert.equal((await f.step(f.book, 5000)).pending, null);
+  assert.equal(f.sent.length, 1);
+  assert.equal((await f.step()).pending.linkId, f.sent[1].linkId);
+  assert.notEqual(f.sent[0].linkId, f.sent[1].linkId);
+});
+
+test("a definitive clock failure keeps the protective exit after pausing an open position", async t => {
+  const patch = {};
+  const f = setup(t, { patch });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const qty = Number(f.sent[0].qty);
+  f.fill({ qty });
+  f.setFunds({ spot: qty });
+  await f.step();
+  assert.equal(f.book.stop().protecting, true);
+  patch.submitError = "BYBIT_TIME_SYNC";
+  f.setPrice(24);
+  const failed = await f.step();
+  assert.equal(failed.reasonCode, "clock-sync");
+  assert.equal(failed.protecting, true);
+  assert.equal(failed.running, false);
+  assert.equal(failed.pending, null);
+  assert.equal(failed.position.qty, qty);
+  const rejected = f.sent[1].linkId;
+  patch.submitError = null;
+  assert.equal((await f.step(f.book, 5000)).pending, null);
+  assert.equal(f.sent.length, 2);
+  f.setPrice(25);
+  const retry = await f.step();
+  assert.equal(retry.pending.kind, "close");
+  assert.equal(retry.pending.reason, "stop-loss");
+  assert.equal(retry.protecting, true);
+  assert.notEqual(f.sent[2].linkId, rejected);
+});
+
 test("the saved IOC ticket is sent to reconciliation and partial progress survives restart and older snapshots", async t => {
   const f = setup(t, { market: "futures" });
   f.book.configure(config);

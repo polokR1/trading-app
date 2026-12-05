@@ -1,8 +1,8 @@
-# PoloqP Trading AI na Windows · 0.11.2
+# PoloqP Trading AI na Windows
 
 ## Instalacja i uruchomienie
 
-Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.11.2.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. Instalator ma status `NotSigned`.
+Na Windows 10/11 x64 uruchom `PoloqP-Trading-AI-Setup-x64-0.14.2.exe`. Instalator zapisuje program dla bieżącego użytkownika, domyślnie w `%LOCALAPPDATA%\Programs\poloqp-trading-ai`, i tworzy skróty na pulpicie oraz w menu Start. Pakiet ma własne środowisko Electron i nie wymaga osobnej instalacji Node.js. Instalator ma status `NotSigned`.
 
 Możesz też otworzyć `PoloqP Trading AI.exe` w gotowym folderze `win-unpacked`. Jeżeli przenosisz tę wersję, skopiuj cały folder wraz z plikami zasobów. Obie wersje korzystają ze wspólnego katalogu danych aplikacji opisanego niżej.
 
@@ -24,6 +24,14 @@ Instalator i gotowy folder programu znajdziesz w `dist`. Aby uruchomić aplikacj
 **Ważne:** naciśnięcie Zatrzymaj podczas otwartej pozycji wyłącza nowe wejścia, lecz działający silnik nadal monitoruje stop-loss i zamknięcie aż do rozliczenia pozycji. Nie zamykaj całego programu ani nie usypiaj Windows, jeżeli polegasz na tej lokalnej ochronie. Po restarcie ochrona wymaga ponownego potwierdzonego uruchomienia lub ręcznego zamknięcia pozycji. Nie jest to zlecenie ochronne pozostawione na serwerze Bybit.
 
 Otwórz **Automat Bybit**, w **Bybit Demo** wybierz Spot lub Futures USDT, zapisz limity i dodaj klucz handlowy Demo. Po odświeżeniu połączenia sprawdź stan konta oraz przebieg skanu i wykonania. Live korzysta z własnego klucza, własnych limitów oraz potwierdzenia startu dla wybranego rynku. [Uruchomienie, limity i odtwarzanie zleceń](BYBIT-AUTOMATION.md)
+
+### Czas połączenia z Bybit
+
+Przed podpisaniem odczytu lub zlecenia aplikacja pobiera czas Bybit. Pomiar odbywa się bez klucza, osobno dla Demo i Live. Aplikacja uwzględnia opóźnienie połączenia i może używać pomiaru przez maksymalnie minutę. Wykryty skok zegara lub odpowiedź Bybit z kodem `10002` unieważnia zapisany pomiar. Korekta dotyczy podpisu żądań i oceny aktualności odczytu konta.
+
+Po kodzie `10002` aplikacja ponawia odczyt raz po nowym pomiarze. Żądania złożenia i anulowania zlecenia są wysyłane najwyżej raz. Gdy po wysłaniu wynik jest niepewny, aplikacja sprawdza istniejące zlecenie według jego identyfikatora.
+
+Jeśli pojawi się komunikat o synchronizacji czasu, sprawdź połączenie z giełdą. Przy różnicy powyżej 10 sekund zsynchronizuj zegar przez **Ustawienia Windows → Czas i język → Data i godzina → Synchronizuj teraz**. Systemowy zegar nadal służy do pozostałych pomiarów aplikacji. [Reguła czasu i podpisu Bybit](https://bybit-exchange.github.io/docs/v5/guide)
 
 ## Paper z aktualnymi notowaniami
 

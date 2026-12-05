@@ -60,6 +60,7 @@ test("Android restores legacy partial IOC orders and settles only the matching s
       const url = new URL(input);
       calls.push([options.method, url.origin, url.pathname, new Headers(options.headers).has("x-bapi-sign")]);
       const response = result => Response.json({ retCode: 0, time: Date.now(), result });
+      if (url.pathname === "/v5/market/time") return response({});
       if (url.pathname === "/v5/user/query-api") return response({ userID: "123", readOnly: 0,
         permissions: { Spot: ["SpotTrade"], ContractTrade: ["Order", "Position"] } });
       const row = { symbol: "ETHUSDT", orderId, orderLinkId: linkId, side: remoteSide, orderType: "Limit" };
@@ -93,8 +94,9 @@ test("Android restores legacy partial IOC orders and settles only the matching s
       assert.equal(snapshot().position.side, spot ? "long" : "short");
       assert.equal(snapshot().running, false);
       assert.equal(snapshot().poloqArmed, false);
-      assert.ok(calls.every(([method, origin, , signed]) => method === "GET" && signed &&
-        origin === (spot ? "https://api.bybit.com" : "https://api-demo.bybit.com")));
+      assert.ok(calls.every(([method, origin, path, signed]) => method === "GET" &&
+        signed === (path !== "/v5/market/time") && origin === (spot ? "https://api.bybit.com" : "https://api-demo.bybit.com")));
+      assert.equal(calls.filter(([, , path]) => path === "/v5/market/time").length, 1);
     } finally { runtime.close(); rmSync(root, { recursive: true, force: true }); }
   }
 });
@@ -260,6 +262,35 @@ test("the Android Live transport restricts signed requests to the global venue a
   assert.equal(requests.length, 2);
 });
 
+test("Android signed trading clients fetch exchange time without credentials on their own venue only", async () => {
+  for (const [createTransport, host, other] of [
+    [liveMarketFetch, "https://api.bybit.com", "https://api-demo.bybit.com"],
+    [demoMarketFetch, "https://api-demo.bybit.com", "https://api.bybit.com"]
+  ]) {
+    const requests = [];
+    const response = new Response("{}");
+    const transport = createTransport((url, options) => { requests.push({ url, options }); return response; });
+    const route = "/v5/market/time";
+    const options = { method: "GET", headers: { Accept: "application/json" } };
+    assert.equal(await transport(host + route, options), response);
+    const request = requests[0].options;
+    assert.equal(request.redirect, "error");
+    assert.equal(request.credentials, "omit");
+    assert.equal(request.cache, "no-store");
+    assert.deepEqual([...request.headers.keys()], ["accept"]);
+    for (const [url, invalid] of [
+      [other + route, options], [host + route + "?foo=bar", options],
+      [host + route + "#hash", options], [host + route, { method: "POST" }],
+      [host + route, { method: "GET", body: "{}" }],
+      [host + route, { method: "GET", headers: { "X-BAPI-API-KEY": "test" } }],
+      [host + route, { method: "GET", headers: { cookie: "test" } }],
+      [host.replace("https://", "https://user@") + route, options],
+      ["https://example.com" + route, options]
+    ]) await assert.rejects(() => transport(url, invalid), { code: "ENVIRONMENT_BLOCKED" });
+    assert.equal(requests.length, 1);
+  }
+});
+
 test("Android Demo scalp has separately scoped credentials, explicit start, and Demo-only private transport", async t => {
   const requests = [];
   const transport = demoMarketFetch(async (url, options) => { requests.push({ url, options }); return new Response("{}"); });
@@ -355,6 +386,7 @@ test("Android Live read-only refresh uses scoped signed API calls without starti
     requests.push({ url, method: options.method, signed: headers.has("x-bapi-sign") });
     const time = Date.now();
     const payload = (result, retCode = 0) => Response.json({ retCode, result, time, retMsg: key + secret });
+    if (url.pathname === "/v5/market/time") return payload({});
     if (url.pathname === "/v5/user/query-api") {
       const signature = createHmac("sha256", secret)
         .update(headers.get("x-bapi-timestamp") + key + headers.get("x-bapi-recv-window") + url.search.slice(1)).digest("hex");
@@ -399,6 +431,7 @@ test("Android Live read-only refresh uses scoped signed API calls without starti
   assert.doesNotMatch(JSON.stringify(refreshed), /test-live-key|test-live-secret/);
   assert.deepEqual(requests.filter(({ signed }) => signed).map(({ url }) => url.pathname).sort(),
     ["/v5/account/wallet-balance", "/v5/order/realtime", "/v5/user/query-api"]);
+  assert.equal(requests.filter(({ url, signed }) => url.pathname === "/v5/market/time" && !signed).length, 1);
   assert.ok(requests.every(({ url, method }) => method === "GET" && url.origin === "https://api.bybit.com"));
   paper.clearLiveCredentials();
   assert.equal(paper.liveSnapshot("spot").account, null);
@@ -409,7 +442,9 @@ test("Android Demo reports the API check separately from local credential storag
   const requests = [];
   const runtime = createPaperRuntime(root, { backend, fetch: async (input, options) => {
     const url = new URL(input);
-    requests.push({ origin: url.origin, path: url.pathname, method: options.method });
+    requests.push({ origin: url.origin, path: url.pathname, method: options.method,
+      signed: new Headers(options.headers).has("x-bapi-sign") });
+    if (url.pathname === "/v5/market/time") return Response.json({ retCode: 0, result: {}, time: Date.now() });
     return Response.json({ retCode: 10003, retMsg: "private diagnostic discarded", result: {}, time: Date.now() });
   } });
   t.after(() => { runtime.close(); rmSync(root, { recursive: true, force: true }); });
@@ -424,8 +459,35 @@ test("Android Demo reports the API check separately from local credential storag
   assert.equal(current.running, false);
   assert.equal(current.reasonCode, "key-error");
   assert.deepEqual(current.lastReadFailure, { code: "DEMO_KEY_ENVIRONMENT", readStage: "identity", exchangeCode: 10003 });
-  assert.deepEqual(requests, [{ origin: "https://api-demo.bybit.com", path: "/v5/user/query-api", method: "GET" }]);
+  assert.deepEqual(requests, [
+    { origin: "https://api-demo.bybit.com", path: "/v5/market/time", method: "GET", signed: false },
+    { origin: "https://api-demo.bybit.com", path: "/v5/user/query-api", method: "GET", signed: true }
+  ]);
   assert.doesNotMatch(JSON.stringify(current), /test-demo-key|test-demo-secret|private diagnostic/);
+});
+
+test("Android Demo clock failures are classified separately and never dispatch a signed request", async t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-demo-clock-"));
+  const requests = [];
+  const runtime = createPaperRuntime(root, { backend, fetch: async (input, options) => {
+    const url = new URL(input);
+    requests.push({ origin: url.origin, path: url.pathname, method: options.method,
+      signed: new Headers(options.headers).has("x-bapi-sign") });
+    return Response.json({ retCode: 0, result: {}, time: Date.now() + 120_000 });
+  } });
+  t.after(() => { runtime.close(); rmSync(root, { recursive: true, force: true }); });
+  runtime.setDemoCredentials("test-demo-key", "test-demo-secret");
+  runtime.demoScalpRefresh("spot");
+  runtime.tick();
+  for (let i = 0; i < 30 && runtime.demoScalpActive(); i++) await new Promise(resolve => setImmediate(resolve));
+  const current = runtime.demoScalpSnapshot("spot");
+  assert.equal(current.credentialsConfigured, true);
+  assert.equal(current.running, false);
+  assert.equal(current.reasonCode, "clock-sync");
+  assert.equal(current.lastReadFailure.code, "BYBIT_TIME_SYNC");
+  assert.deepEqual(requests, [
+    { origin: "https://api-demo.bybit.com", path: "/v5/market/time", method: "GET", signed: false }
+  ]);
 });
 
 test("the Android bridge persists strategy choices in the matching Paper market only", t => {

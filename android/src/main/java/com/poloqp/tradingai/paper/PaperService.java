@@ -1090,7 +1090,7 @@ public final class PaperService extends Service {
                     var failure = report.optJSONObject("lastReadFailure");
                     boolean connected = report.optJSONObject("account") != null && report.getJSONObject("account").optBoolean("connected");
                     boolean readError = "error".equals(report.optString("status")) || "exchange-error".equals(reason)
-                        || "rate-limit".equals(reason) || "quote-stale".equals(reason) || "order-mismatch".equals(reason);
+                        || "rate-limit".equals(reason) || "clock-sync".equals(reason) || "quote-stale".equals(reason) || "order-mismatch".equals(reason);
                     String status = checking ? "interrupted" : failure != null || !connected || readError ? "error" : "ready";
                     EXCHANGE_CHECKS.put(target, new JSONObject().put("status", status).put("reason", reason)
                         .put("failure", failure).put("checkedAt", System.currentTimeMillis()));

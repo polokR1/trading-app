@@ -13,6 +13,7 @@ const { advanceProtection, stopTriggered, protectionView } = require("./exchange
 const { exchangePerformance } = require("./exchange-performance");
 const { DEFAULT_HOLD_MINUTES, holdMinutes, holdDeadline } = require("./hold-duration");
 const { diagnosticReadFailure } = require("./diagnostic-log");
+const { BYBIT_TIME_SYNC_MESSAGE } = require("./bybit-clock");
 const { ScalpDemoScanner, DEMO_SCALP_SCAN_MS } = require("./scalp-demo");
 const { SCALP_TARGET_PCT, validScalpMinutes } = require("./scalp-signal");
 
@@ -61,6 +62,7 @@ const STATUS_TEXT = Object.freeze({
   "credentials-error": "Nie udało się odczytać klucza handlowego z Menedżera poświadczeń Windows.",
   "storage-error": "Ochrona zatrzymana z powodu błędu zapisu. Sprawdź zapis i stan rachunku przed ponownym uruchomieniem.",
   "rate-limit": "Bybit ograniczył liczbę połączeń. Kolejna próba nastąpi za chwilę.",
+  "clock-sync": BYBIT_TIME_SYNC_MESSAGE,
   "exchange-error": "Bybit nie zwrócił danych wymaganych do bezpiecznej obsługi zleceń. Automat ponowi odczyt.",
   "close-requested": "Sprawdzanie i zamykanie pozycji automatu.",
   "protection-active": "Nowe wejścia wstrzymane. Silnik nadal monitoruje i zamyka otwartą pozycję, dopóki aplikacja działa.",
@@ -339,6 +341,7 @@ class ExchangeBook {
     const blocked = new Set(["no-key", "account-mismatch", "key-error", "credentials-error"]);
     let reason = "exchange-error";
     if (code === "BYBIT_RATE_LIMITED") reason = "rate-limit";
+    else if (code === "BYBIT_TIME_SYNC") reason = "clock-sync";
     else if (code === "quote-stale" || code === "order-mismatch") reason = code;
     else if (blocked.has(code)) reason = code;
     else if (/^(?:LIVE|DEMO)_(?:AUTH|KEY_ENVIRONMENT)$/.test(code) || /TRADE_PERMISSION_REQUIRED/.test(code)) reason = "key-error";
@@ -605,6 +608,7 @@ class ExchangeBook {
           || Math.floor(sentAt / BAR_MS) * BAR_MS !== attempts.bar) return "quote-stale";
       if (this.market === "futures" && fundingDue - sentAt <= FUNDING_BUFFER) return "funding-close";
     }
+    const previousAttempts = this.state.attempts;
     const linkId = "px" + randomBytes(16).toString("hex");
     const pending = { uid: auth.uid, kind, direction, side: expectedSide(kind, direction), symbol, base,
       ...ticket, linkId, orderId: null, status: "sending", reason, balanceBefore, fundingDue, time: sentAt,
@@ -624,6 +628,11 @@ class ExchangeBook {
       this.commit({ ...this.state, pending: { ...pending, orderId: result.orderId, status: "acknowledged" } }, "exchange-ack");
     } catch (error) {
       if (signal.aborted || error.fatal) throw error;
+      if (error.code === "BYBIT_TIME_SYNC") {
+        // The adapter uses this code only before dispatch or on a definite timestamp rejection.
+        this.commit({ ...this.state, pending: null, attempts: previousAttempts }, "exchange-time-rejected");
+        throw error;
+      }
       if (error.code === "BYBIT_ORDER_REJECTED" && Number.isSafeInteger(error.exchangeCode)) {
         const summary = { ...pending, status: "Rejected", filledQty: 0, feeUsdt: 0, netPnl: null, funding: 0, dustQty: 0,
           averagePrice: null, exchangeCode: error.exchangeCode, settledAt: this.now() };

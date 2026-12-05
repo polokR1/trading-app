@@ -1,6 +1,7 @@
 "use strict";
 const { RequestSlot } = require("./request-slot");
 const { USDT_SYMBOL } = require("./bybit");
+const { BYBIT_TIME_SYNC_MESSAGE } = require("./bybit-clock");
 const { recent } = require("./auto-scan");
 const { diagnosticErrorCode } = require("./diagnostic-log");
 
@@ -18,6 +19,7 @@ const READ_ERRORS = {
   LIVE_KEY_ENVIRONMENT: "Bybit Live nie zaakceptował klucza. Sprawdź, czy klucz jest poprawny i pochodzi z właściwego środowiska Live oraz regionu konta.",
   LIVE_READ_ONLY_REQUIRED: "Podgląd rachunku wymaga klucza Live tylko do odczytu.",
   BYBIT_RATE_LIMITED: "Bybit ograniczył odczyty. Spróbuj ponownie za minutę.",
+  BYBIT_TIME_SYNC: BYBIT_TIME_SYNC_MESSAGE,
   BYBIT_INVALID_RESPONSE: "Bybit zwrócił nieprawidłową odpowiedź.",
   LIVE_CREDENTIALS_INVALID: "Zapisany klucz Live lub sekret ma nieprawidłowy format.",
   LIVE_CREDENTIALS_UNAVAILABLE: "Nie można odczytać klucza z Menedżera poświadczeń Windows."
@@ -50,10 +52,13 @@ class AppOperations {
     this.closed = false;
   }
   accountView() {
-    if (this.live.status === "ready" && !recent(this.live.account?.time, this.service.now(), 30_000)) {
+    if (this.live.status === "ready" && !recent(this.live.account?.time, this.liveNow(), 30_000)) {
       return { ...this.live, status: "stale", message: "Dane rachunku wymagają odświeżenia." };
     }
     return this.live;
+  }
+  liveNow() {
+    return this.service.getBybit().accountNow?.("live") ?? this.service.now();
   }
   connectionStatus(environment) {
     const slot = this.managerSlots[environment];
@@ -164,7 +169,7 @@ class AppOperations {
     }
     const result = this.liveSlot.take();
     if (!result) return;
-    if (result.ok && recent(result.value?.time, this.service.now(), 30000)) {
+    if (result.ok && recent(result.value?.time, this.liveNow(), 30000)) {
       this.live = { status: "ready", message: "Odczyt prawdziwego rachunku Bybit zakończony.", account: result.value };
       this.service.log("account-read", { environment: "live", status: "ready" });
     } else {

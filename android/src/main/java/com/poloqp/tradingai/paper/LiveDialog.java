@@ -34,6 +34,7 @@ import java.util.Date;
 
 final class LiveDialog {
     private record Limit(String field, String label) {}
+    private static final String CLOCK_SYNC_HELP = "Nie udało się uzgodnić czasu z Bybit. Sprawdź połączenie i automatyczną datę i godzinę telefonu.";
     private static final Limit[] LIMITS = {
         new Limit("orderLimit", "Limit pojedynczego zlecenia (USDT)"),
         new Limit("exposureLimit", "Limit ekspozycji (USDT)"),
@@ -250,6 +251,7 @@ final class LiveDialog {
                     case "no-key" -> "Brakuje klucza handlowego dla tego środowiska.";
                     case "quote-stale" -> "Nie otrzymano świeżego notowania Bybit.";
                     case "rate-limit" -> "Bybit ograniczył zapytania. Spróbuj ponownie za chwilę.";
+                    case "clock-sync" -> CLOCK_SYNC_HELP;
                     default -> "Nie udało się potwierdzić połączenia z " + venueName + ".";
                 }) + time;
             }
@@ -275,6 +277,7 @@ final class LiveDialog {
             case "BYBIT_TRADE_PERMISSION_REQUIRED", "DEMO_TRADE_PERMISSION_REQUIRED" ->
                 "Klucz nie ma uprawnień handlowych dla wybranego rynku.";
             case "BYBIT_RATE_LIMITED" -> "Bybit ograniczył zapytania. Spróbuj ponownie za chwilę.";
+            case "BYBIT_TIME_SYNC" -> CLOCK_SYNC_HELP;
             case "BYBIT_UNAVAILABLE" -> "Brak odpowiedzi Bybit. Sprawdź sieć i ponów odczyt.";
             case "BYBIT_INVALID_RESPONSE" -> "Bybit zwrócił niepełne dane wymagane do sprawdzenia.";
             default -> "Odczyt Bybit zakończył się błędem.";

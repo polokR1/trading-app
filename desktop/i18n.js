@@ -1023,6 +1023,7 @@
     "Bybit odrzucił klucz. Sprawdź środowisko, uprawnienia oraz zegar Windows.": "Bybit rejected the key. Check the environment, permissions and Windows clock.",
     "Wymagany jest klucz z uprawnieniami tylko do odczytu.": "A key with read-only permissions is required.",
     "Bybit odrzucił klucz Live. Sprawdź środowisko, uprawnienia oraz zegar Windows.": "Bybit rejected the Live key. Check the environment, permissions and Windows clock.",
+    "Nie udało się uzgodnić czasu z Bybit. Sprawdź połączenie i synchronizację zegara urządzenia.": "Could not synchronize time with Bybit. Check the connection and the device clock synchronization.",
     "Podgląd rachunku wymaga klucza Live tylko do odczytu.": "Account viewing requires a read-only Live API key.",
     "Bybit ograniczył odczyty. Spróbuj ponownie za minutę.": "Bybit rate-limited requests. Try again in a minute.",
     "Bybit zwrócił nieprawidłową odpowiedź.": "Bybit returned an invalid response.",

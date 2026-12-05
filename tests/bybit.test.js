@@ -28,12 +28,16 @@ function signedDemoFetch(responses, calls = []) {
   return async (input, init) => {
     const url = new URL(input);
     const endpoint = url.pathname + url.search;
-    calls.push(endpoint);
     const headers = new Headers(init.headers);
     assert.equal(url.origin, "https://api-demo.bybit.com");
     assert.equal(init.method, "GET");
     assert.equal(init.redirect, "error");
     assert.equal(init.body, undefined);
+    if (endpoint === "/v5/market/time") {
+      assert.equal(headers.has("x-bapi-api-key"), false);
+      return reply({}, { time: SIGNING_TIME });
+    }
+    calls.push(endpoint);
     assert.equal(headers.get("x-bapi-api-key"), CREDENTIALS.key);
     assert.equal(headers.get("x-bapi-timestamp"), String(SIGNING_TIME));
     assert.equal(headers.get("x-bapi-recv-window"), "5000");
@@ -45,7 +49,7 @@ function signedDemoFetch(responses, calls = []) {
 }
 
 function demoClient(responses, calls) {
-  return new BybitClient({ fetch: signedDemoFetch(responses, calls), now: () => SIGNING_TIME });
+  return new BybitClient({ fetch: signedDemoFetch(responses, calls), now: () => SIGNING_TIME, monotonicNow: () => SIGNING_TIME });
 }
 
 test("market quotes send unsigned BTCUSDT GETs to the fixed public host for both markets", async () => {
@@ -147,10 +151,11 @@ test("Demo identifies numeric key-environment failures without forwarding upstre
   ];
   for (const [operation, method, path] of operations) {
     const calls = [];
-    const client = new BybitClient({ now: () => SIGNING_TIME, fetch: async (input, init) => {
+    const client = new BybitClient({ now: () => SIGNING_TIME, monotonicNow: () => SIGNING_TIME, fetch: async (input, init) => {
       const url = new URL(input);
-      calls.push(url.href);
       assert.equal(url.origin, "https://api-demo.bybit.com");
+      if (url.pathname === "/v5/market/time") return reply({}, { time: SIGNING_TIME });
+      calls.push(url.href);
       assert.equal(url.pathname, path);
       assert.equal(init.method, method);
       assert.equal(new Headers(init.headers).get("x-bapi-api-key"), CREDENTIALS.key);
@@ -169,7 +174,7 @@ test("Demo identifies numeric key-environment failures without forwarding upstre
 });
 
 test("Demo keeps other authentication failures generic and requires a numeric authenticated code for environment guidance", async () => {
-  for (const code of [-2015, -1, 10002, 10004, 10005, 10007, 10010, 33004]) {
+  for (const code of [-2015, -1, 10004, 10005, 10007, 10010, 33004]) {
     const client = demoClient({ "/v5/user/query-api": reply({}, { retCode: code }) });
     await assert.rejects(client.demoAccount(CREDENTIALS), { code: "DEMO_AUTH" });
   }

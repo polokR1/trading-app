@@ -1,6 +1,6 @@
 # PoloqP Trading AI na Androidzie
 
-W wersji 0.7.1 panel Demo i Live rozróżnia zapis klucza w telefonie od wyniku sprawdzenia połączenia. Po zapisaniu klucza wybierz **Sprawdź połączenie**. Panel pokazuje etap, przyczynę, kod Bybit, gdy został zwrócony, i godzinę sprawdzenia.
+W wersji 0.7.2 panel Demo i Live uzgadnia czas podpisu z Bybit. Przy błędzie czasu sprawdź połączenie oraz automatyczną datę i godzinę w ustawieniach urządzenia. Panel rozróżnia zapis klucza od wyniku sprawdzenia połączenia. Po zapisaniu klucza wybierz **Sprawdź połączenie**. Panel pokazuje etap, przyczynę, kod Bybit, gdy został zwrócony, i godzinę sprawdzenia.
 
 Wersja 0.6.0 dodaje **Market Intelligence**: wiadomości, kalendarz makroekonomiczny, niezależny obserwator do pięciu par Spot/Futures i lokalne badanie reakcji. Można go uruchomić bez uruchamiania automatów. Po zatrzymaniu procesu wymaga ręcznego wznowienia. [Instrukcja i ograniczenia](../docs/MARKET-INTELLIGENCE.md).
 

@@ -4,6 +4,8 @@ Kod źródłowy korzysta ze wspólnej gałęzi `main`, z osobnymi klientami w `d
 
 | Platforma | Lokalizacja paczek | Nazwa pliku | Tag wydania |
 | --- | --- | --- | --- |
+| Windows 0.14.2 (paczka testowa) | `dist/windows/0.14.2/` | `PoloqP-Trading-AI-Setup-x64-0.14.2.exe` | `windows-v0.14.2` |
+| Android 0.7.2 (paczka testowa) | `dist/android/0.7.2/` | `PoloqP-Trading-AI-0.7.2.apk` | `android-v0.7.2` |
 | Windows 0.14.1 (paczka testowa) | `dist/windows/0.14.1/` | `PoloqP-Trading-AI-Setup-x64-0.14.1.exe` | `windows-v0.14.1` |
 | Windows 0.11.2 (paczka testowa) | `dist/windows/0.11.2/` | `PoloqP-Trading-AI-Setup-x64-0.11.2.exe` | — |
 | Android 0.7.0 (paczka testowa) | `dist/android/0.7.0/` | `PoloqP-Trading-AI-0.7.0.apk` | — |

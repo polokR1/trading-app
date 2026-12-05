@@ -89,6 +89,14 @@ function tradingMarketFetch(fetch, origin) {
   return async (input, options) => {
     const url = new URL(input);
     const headers = new Headers(options?.headers);
+    // Exchange time is an unsigned GET on the same venue as the signed request.
+    if (url.pathname === "/v5/market/time") {
+      if (url.origin !== origin || url.username || url.password || url.hash || url.search
+          || options?.method !== "GET" || options.body !== undefined
+          || [...headers.keys()].some(name => name !== "accept")) throw blocked();
+      return fetch(url.href, { method: "GET", headers, signal: options.signal,
+        redirect: "error", credentials: "omit", cache: "no-store" });
+    }
     if (MARKET_PATHS.has(url.pathname)) return publicFetch(input, options);
     const validGet = options?.method === "GET" && LIVE_GET_PATHS.has(url.pathname) && options.body === undefined;
     const validPost = options?.method === "POST" && url.pathname === "/v5/order/create" && !url.search
@@ -178,6 +186,11 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   const demoClient = new BybitClient({ fetch: demoMarketFetch(fetch), timeoutMs: MARKET_REQUEST_TIMEOUT_MS });
   const bybit = Object.fromEntries([
     ...[...MARKET_METHODS, "tradingInstrument", "tradingQuote"].map(name => [name, client[name].bind(client)]),
+    ["accountNow", environment => {
+      if (environment === "live" || environment === LIVE_ENVIRONMENT) return liveClient.accountNow("live");
+      if (environment === "bybit-demo" || environment === DEMO_ENVIRONMENT) return demoClient.accountNow("bybit-demo");
+      throw blocked();
+    }],
     ...PRIVATE_METHODS.map(name => [name, (environment, ...args) => {
       switch (environment) {
         case LIVE_ENVIRONMENT: return liveClient[name](environment, ...args);

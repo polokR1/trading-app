@@ -17,15 +17,23 @@ const record = patch => ({
 
 function clientWith(read, options = {}) {
   const calls = [];
+  const clockCalls = [];
   const client = new BybitClient({
-    now: () => NOW, ...options,
+    now: () => NOW, monotonicNow: () => NOW, ...options,
     fetch: async (input, init) => {
       const url = new URL(input);
-      calls.push({ url, init });
       assert.equal(url.origin, "https://api-demo.bybit.com");
       assert.equal(init.redirect, "error");
       assert.equal(init.credentials, "omit");
       const headers = new Headers(init.headers);
+      if (url.pathname === "/v5/market/time") {
+        clockCalls.push(url.href);
+        assert.equal(init.method, "GET");
+        assert.equal(init.body, undefined);
+        assert.equal(headers.has("x-bapi-api-key"), false);
+        return payload({});
+      }
+      calls.push({ url, init });
       const signed = init.method === "POST" ? init.body : url.search.slice(1);
       const signature = createHmac("sha256", credentials.secret).update(String(NOW) + credentials.key + "5000" + signed).digest("hex");
       assert.equal(headers.get("x-bapi-api-key"), credentials.key);
@@ -35,7 +43,7 @@ function clientWith(read, options = {}) {
       return read(url, init, calls.length);
     }
   });
-  return { client, calls };
+  return { client, calls, clockCalls };
 }
 
 test("Demo trading identity requires writable SpotTrade permission and returns only a normalized UID", async () => {
@@ -85,7 +93,7 @@ test("Demo cancel selects only the fixed symbol and exact persisted link ID", as
 });
 
 test("Demo mutation arguments cannot select an environment, symbol, endpoint or malformed amount", async () => {
-  const { client, calls } = clientWith(() => assert.fail("Must not send"));
+  const { client, calls, clockCalls } = clientWith(() => assert.fail("Must not send"));
   const valid = { side: "Buy", qty: "0.0001", price: "60000.0", linkId };
   for (const patch of [
     { symbol: "ETHUSDT" }, { environment: "live" }, { endpoint: "/v5/order/create" },
@@ -97,6 +105,7 @@ test("Demo mutation arguments cannot select an environment, symbol, endpoint or 
   await assert.rejects(client.demoCreateOrder(null, valid), { code: "DEMO_AUTH" });
   await assert.rejects(client.demoCancelOrder(credentials, ""), { code: "VALIDATION_ERROR" });
   assert.equal(calls.length, 0);
+  assert.equal(clockCalls.length, 0);
 });
 
 test("Demo lookup reads realtime first and only then history, verifying exact order identity and execution", async () => {
@@ -167,6 +176,7 @@ test("aborted and timed-out Demo requests do not retry or manufacture a final or
   await assert.rejects(stopped.client.demoCreateOrder(credentials,
     { side: "Buy", qty: "0.0001", price: "60000", linkId }, { signal: controller.signal }), { code: "BYBIT_UNAVAILABLE" });
   assert.equal(stopped.calls.length, 0);
+  assert.equal(stopped.clockCalls.length, 0);
   const waiting = clientWith(() => new Promise(() => {}), { timeoutMs: 10 });
   await assert.rejects(waiting.client.demoCreateOrder(credentials,
     { side: "Buy", qty: "0.0001", price: "60000", linkId }), { code: "BYBIT_UNAVAILABLE" });

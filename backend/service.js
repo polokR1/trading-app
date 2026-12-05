@@ -1,5 +1,7 @@
 "use strict";
 
+const { BYBIT_TIME_SYNC_MESSAGE } = require("./bybit-clock");
+
 const engine = require("../engine");
 const path = require("node:path");
 const { DiagnosticLog, diagnosticErrorCode } = require("./diagnostic-log");
@@ -59,6 +61,7 @@ function storageError(message) {
 function readError(cause, fallback) {
   const messages = {
     BYBIT_RATE_LIMITED: "Bybit ograniczył liczbę odczytów. Spróbuj ponownie za chwilę.",
+    BYBIT_TIME_SYNC: BYBIT_TIME_SYNC_MESSAGE,
     BYBIT_INVALID_RESPONSE: "Bybit zwrócił dane, których aplikacja nie może zweryfikować.",
     DEMO_AUTH: "Bybit nie zaakceptował poświadczenia. Sprawdź klucz Demo i czas systemowy.",
     DEMO_KEY_ENVIRONMENT: "Klucz nie pasuje do Bybit Demo. Utwórz osobny klucz w Bybit → Demo Trading → API. Klucz Live nie działa w Demo.",
@@ -842,7 +845,7 @@ class TradingService {
     this.demoOrders.tick();
     const demo = this.demoSlot.take();
     if (demo) {
-      if (demo.ok && recent(demo.value?.time, this.now(), 30000)) {
+      if (demo.ok && recent(demo.value?.time, this.getBybit().accountNow?.("bybit-demo") ?? this.now(), 30000)) {
         this.demo = { status: "ready", message: "Odczyt rachunku Bybit Demo zakończony.", account: demo.value };
         this.log("account-read", { environment: DEMO, status: "ready" });
       } else {

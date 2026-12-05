@@ -2,10 +2,12 @@
 
 ## Wersje testowe
 
-- **Windows 0.14.1:** [pobierz instalator EXE](https://github.com/polokR1/trading-app/releases/tag/windows-v0.14.1).
-- **Android 0.7.1:** [pobierz aktualizację APK](https://github.com/polokR1/trading-app/releases/tag/android-v0.7.1). Wydanie zawiera jeden APK z certyfikatem aktualizacji używanym przez wersję 0.7.0 przetestowaną na emulatorze.
+- **Windows 0.14.2:** [pobierz instalator EXE](https://github.com/polokR1/trading-app/releases/tag/windows-v0.14.2).
+- **Android 0.7.2:** [pobierz aktualizację APK](https://github.com/polokR1/trading-app/releases/tag/android-v0.7.2). Wydanie zawiera jeden APK z dotychczasowym certyfikatem aktualizacji.
 
 ## Funkcje
+
+Windows 0.14.2 i Android 0.7.2 uzgadniają timestamp podpisu API z czasem Bybit osobno dla Demo i Live. Po błędzie czasu automatyczny odczyt może zostać powtórzony raz. Wysłane zlecenia podlegają dotychczasowej weryfikacji i rozliczaniu. [Czas połączenia z Bybit](docs/WINDOWS.md#czas-połączenia-z-bybit)
 
 Windows 0.14.1 i Android 0.7.1 otwierają się na ekranie handlu i podglądu. Przyciski Start i Stop pokazują stan sesji, a **Podgląd działań** przedstawia pracę poszczególnych funkcji i zgłoszone błędy. Scalping symulacyjny jest w sekcji **Paper**. **Wytrenowane modele** pozwalają zapisać do pliku lub zaimportować model Poloq wraz z wynikami jego późniejszej próby. [Przenoszenie modeli](docs/POLOQ-STRATEGY.md#przenoszenie-wytrenowanych-modeli)
 
