@@ -449,11 +449,11 @@ class PoloqEngine {
     }
     // Historical model is learned only from verified Bybit trade archives and
     // chronologically held-out days, never from candle return proxies.
-    // Pinning and experimental source selection are Paper-only. Keep the
-    // original exchange automatic longest-model policy and entry guards.
-    const exchange = typeof owner === "string" && /^(?:live-trading|demo-trading)(?:\/|$)/.test(owner);
-    const policy = exchange ? { mode: "auto", strictLongest: true, localOnly: /^live-trading(?:\/|$)/.test(owner) }
-      : this.insights?.config(market) ?? { mode: "auto" }, trace = {};
+    const venue = typeof owner === "string" ? owner.split("/")[0] : "";
+    const exchange = ["demo-trading", "live-trading"].includes(venue);
+    const policy = exchange ? { ...(this.insights?.policy?.(venue, market) ?? {mode:"auto"}),
+      strictLongest:true, localOnly:venue === "live-trading" } : this.insights?.config(market) ?? {mode:"auto"};
+    const trace = {};
     const historical = validInput && snapshot.ready && !this.storageFailed && policy.mode !== "realtime"
       ? this.trainer?.grade(market, symbol, side, at, snapshot.imbalance, costPct, policy, trace) : null;
     const evidence = historical?.ready ? historical : policy.mode === "pinned"

@@ -2,18 +2,16 @@
 
 ## Wersje testowe
 
-- **Windows 0.14.2:** [pobierz instalator EXE](https://github.com/polokR1/trading-app/releases/tag/windows-v0.14.2).
-- **Android 0.7.2:** [pobierz aktualizację APK](https://github.com/polokR1/trading-app/releases/tag/android-v0.7.2). Wydanie zawiera jeden APK z dotychczasowym certyfikatem aktualizacji.
+- **Windows 0.15.0:** [pobierz instalator EXE](https://github.com/polokR1/trading-app/releases/tag/windows-v0.15.0).
+- **Android 0.8.0:** [pobierz aktualizację APK](https://github.com/polokR1/trading-app/releases/tag/android-v0.8.0). Wydanie zawiera jeden APK z dotychczasowym certyfikatem aktualizacji.
 
 ## Funkcje
 
-Windows 0.14.2 i Android 0.7.2 uzgadniają timestamp podpisu API z czasem Bybit osobno dla Demo i Live. Po błędzie czasu automatyczny odczyt może zostać powtórzony raz. Wysłane zlecenia podlegają dotychczasowej weryfikacji i rozliczaniu. [Czas połączenia z Bybit](docs/WINDOWS.md#czas-połączenia-z-bybit)
+Ekran handlu zawiera siedem kart. **Auto Spot**, **Auto Futures** i **Auto Scalping** prowadzą lokalną symulację. **Demo Spot** i **Demo Futures** korzystają z demonstracyjnego rachunku Bybit. **Live Spot** i **Live Futures** wymagają osobnego uruchomienia na danym urządzeniu.
 
-Windows 0.14.1 i Android 0.7.1 otwierają się na ekranie handlu i podglądu. Przyciski Start i Stop pokazują stan sesji, a **Podgląd działań** przedstawia pracę poszczególnych funkcji i zgłoszone błędy. Scalping symulacyjny jest w sekcji **Paper**. **Wytrenowane modele** pozwalają zapisać do pliku lub zaimportować model Poloq wraz z wynikami jego późniejszej próby. [Przenoszenie modeli](docs/POLOQ-STRATEGY.md#przenoszenie-wytrenowanych-modeli)
+Na górze karty znajdziesz wynik zamknięć od lokalnej północy, koszty, otwarte pozycje i ich wycenę. Poniżej wybierasz strategie, źródło oceny Poloq i ustawienia rynku. Start Live oznacza zgodę na zlecenia za rzeczywiste środki. Dla dźwigni 2–10× automat sprawdza próg ryzyka na Bybit i stan wolnego kontraktu przed zmianą dźwigni. Poziom 1× wymaga takiego ustawienia na rachunku.
 
-Windows 0.13.1 i Android 0.6.1 pokazują potwierdzoną część zlecenia. Po przerwie silnik sprawdza jego parametry i wykonania przed rozliczeniem. Odświeżanie panelu pozwala już wykonywać aktywną ochronę pozycji w tym samym cyklu. [Struktura i rozliczanie zleceń](docs/BYBIT-AUTOMATION.md#rozliczanie-zlecenia)
-
-Windows 0.11.2 i Android 0.4.1 poprawiają obsługę jednoliterowych par USDT, m.in. OUSDT, w pamięci strategii, skanerach i treningu Poloq. Zlecenia Live Poloq wymagają ręcznego potwierdzenia na urządzeniu, z którego uruchamiasz sesję. [Poloq strategy i trening](docs/POLOQ-STRATEGY.md) · [Wersje i paczki](docs/RELEASES.md)
+Nowe profile Paper mają domyślnie 1440 minut na Spot i 240 minut na Futures. Wcześniej zapisane ustawienia i otwarte pozycje zachowują swój limit. Auto Scalping zapisuje depozyt, pozycje i rozliczenia w osobnym portfelu. Prognoza modelu i maksymalny czas utrzymywania pozycji to dwa oddzielne parametry. [Trening i modele](docs/POLOQ-STRATEGY.md)
 
 W **Automacie Bybit** wybierz Demo lub Live i kliknij **Odśwież saldo**. Zobaczysz saldo portfela w USDT, łączną wartość rachunku w USD i czas odczytu. Podgląd korzysta z klucza zapisanego w ustawieniach połączenia dla wybranego środowiska.
 
@@ -27,7 +25,7 @@ Każdy automat ma własny panel ustawień z objaśnieniami pól. Spot Paper, Fut
 
 Wybierz **Auto Paper**, ustaw ryzyko i kliknij **Uruchom automat**. Aplikacja skanuje aktywne pary Spot rozliczane w USDT z Bybit Global. Na najpłynniejszych parach ocenia przewagę po kosztach przy użyciu lokalnego modelu uczonego na świecach. Symulacja używa prawdziwych publicznych notowań i osobnego salda wirtualnego. [Zasady Auto Paper](docs/AUTO-PAPER.md)
 
-Zakładka **Auto Futures Paper** ocenia pozycje long i short na kontraktach bezterminowych na kryptowaluty i rozlicza je w odrębnym portfelu USDT z izolowanym depozytem 1×. Skany, błędy i lokalne transakcje można odczytać z plików przez **Co robi aplikacja → Otwórz dziennik**. [Zasady Futures Paper](docs/AUTO-FUTURES-PAPER.md) · [Dziennik aplikacji](docs/DIAGNOSTICS.md)
+Zakładka **Auto Futures Paper** ocenia pozycje long i short na kontraktach bezterminowych na kryptowaluty i rozlicza je w odrębnym portfelu USDT z izolowanym depozytem i dźwignią 1–10×. Skany, błędy i lokalne transakcje można odczytać z plików przez **Co robi aplikacja → Otwórz dziennik**. [Zasady Futures Paper](docs/AUTO-FUTURES-PAPER.md) · [Dziennik aplikacji](docs/DIAGNOSTICS.md)
 
 Przycisk **Ustawienia** otwiera konfigurację języka i połączeń podglądu rachunku. **Pomoc** zawiera instrukcje dla trybów handlu. Po kliknięciu akcji program wyświetla postęp i wynik. Sekcja **Co robi aplikacja** przechowuje ostatnie komunikaty bieżącej sesji. Wykres korzysta z publicznych zamkniętych świec Bybit.
 

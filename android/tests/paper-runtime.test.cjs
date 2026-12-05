@@ -346,7 +346,8 @@ test("Android Live requires a manual confirmation and volatile credentials for e
     stopLossPct: 2, trailActivationPct: 4, trailDistancePct: 1 };
   const validate = { code: "VALIDATION_ERROR" };
   assert.equal(paper.liveActive(), false);
-  assert.equal(paper.liveConfigure("spot", config).poloqSelected, true);
+  assert.equal(paper.liveConfigure("spot", config).poloqSelected, false);
+  paper.exchangeSettings("live-trading", "spot", "strategy", ["poloq"]);
   assert.equal(paper.liveSnapshot("futures").poloqSelected, false);
   assert.deepEqual(paper.strategy("spot").selection, ["model"]);
   assert.throws(() => paper.liveStart("spot", true, true), validate);
@@ -626,11 +627,11 @@ test("the Android bridge persists independent Paper settings and risk without st
     paper = createPaperRuntime(root, { fetch: offline, backend });
     const initial = paper.snapshot();
     assert.deepEqual(initial.spot.settings, {
-      minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, maxHoldMinutes: 60,
+      minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, maxHoldMinutes: 1440,
       dailyProfitTargetPct: 0, dailyGoalAction: "pause"
     });
     assert.deepEqual(initial.futures.settings, {
-      minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, maxHoldMinutes: 60
+      minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, maxHoldMinutes: 240
     });
     const spot = {
       minTurnover: 2_500_000, maxSpreadPct: 0.15, analysisSize: 12, maxHoldMinutes: 75,

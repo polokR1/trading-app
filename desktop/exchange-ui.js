@@ -7,7 +7,7 @@
   const t = text => i18n?.text(text) ?? text;
   const demo = "demo-trading";
   const live = "live-trading";
-  const defaultHoldMinutes = 60;
+
   const environments = {
     [demo]: "Bybit Demo · środki demonstracyjne",
     [live]: "Bybit Live · prawdziwe pieniądze"
@@ -17,7 +17,7 @@
     orderLimit: "exchange-order-limit", exposureLimit: "exchange-exposure-limit", dailyLossLimit: "exchange-daily-loss-limit",
     slippageBps: "exchange-slippage", stopLossPct: "exchange-stop-loss",
     trailActivationPct: "exchange-trail-activation", trailDistancePct: "exchange-trail-distance",
-    maxHoldMinutes: "exchange-max-hold"
+    leverage: "exchange-leverage", maxHoldMinutes: "exchange-max-hold"
   };
   const fieldEntries = Object.entries(fields);
   const statuses = {
@@ -159,6 +159,7 @@
     if (typeof failure?.readStage !== "string" || !Object.hasOwn(readStages, failure.readStage)
         || typeof failure.code !== "string" || !/^[A-Z][A-Z0-9_]{0,47}$/.test(failure.code)) return "";
     const detail = [t("Ostatni błąd odczytu"), t(readStages[failure.readStage]), failure.code];
+    if (failure.clockDetail) detail.push(({unavailable:"Brak odpowiedzi serwera czasu", "invalid-time":"Nieprawidłowy czas serwera", "round-trip":"Zbyt długi czas odpowiedzi", "clock-jump":"Zegar zmienił się podczas pomiaru", offset:"Za duża różnica czasu"})[failure.clockDetail]);
     if (Number.isSafeInteger(failure.exchangeCode) && failure.exchangeCode !== 0) {
       detail.push(t("Kod Bybit") + " " + failure.exchangeCode);
     }
@@ -174,10 +175,14 @@
   }
 
   function configValue(config, field) {
-    return config?.[field] ?? (field === "maxHoldMinutes" ? defaultHoldMinutes : "");
+    if (field === "leverage") return config?.leverage ?? 1;
+    return config?.[field] ?? (field === "maxHoldMinutes" ? ($("exchange-market").value === "spot" ? 1440 : 240) : "");
   }
 
   function loadFields(mode) {
+    $("exchange-leverage-field").hidden = mode.market !== "futures";
+    $("exchange-leverage").disabled = mode.market !== "futures";
+    $("exchange-max-hold").max = $("exchange-market").value === "spot" ? "1440" : "240";
     for (const [field, id] of fieldEntries) $(id).value = mode.draft?.[field] ?? configValue(mode.snapshot?.config, field);
     $("exchange-exposure-limit").setCustomValidity("");
   }
@@ -213,6 +218,7 @@
 
   function limitFields() {
     const config = Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).valueAsNumber]));
+    if (current.market !== "futures" || config.leverage === 1) delete config.leverage;
     $("exchange-exposure-limit").setCustomValidity(config.orderLimit > config.exposureLimit
       ? t("Limit ekspozycji musi być równy limitowi zlecenia lub większy.") : "");
     return $("exchange-config-form").reportValidity() ? config : null;
@@ -512,7 +518,7 @@
     const running = canMonitor && (mode.snapshot?.running || mode.snapshot?.protecting);
     const trailing = position?.trailActive;
     showMessage("exchange-position-hold-state", trailing === true && Number.isFinite(position?.holdDeadline)
-      ? " · " + t("Stop kroczący zastąpił limit czasu") : "");
+      ? " · " + t("Limit czasu pozostaje aktywny") : "");
     let trailingLabel = "—";
     if (typeof trailing === "boolean") {
       if (!canMonitor) trailingLabel = "Stan nadzoru niepotwierdzony";
@@ -578,7 +584,7 @@
       : "Brak skanu dla wybranego rynku.")));
     write("exchange-market-note", t(mode.market === "spot"
       ? "Spot kupuje i sprzedaje posiadane kryptowaluty bez pożyczania środków."
-      : "Futures USDT obsługuje long i short w trybach One-Way i Hedge, z depozytem izolowanym i dźwignią 1×. Automat zarządza jedną własną pozycją na parę."));
+      : "Futures USDT obsługuje long i short w trybach One-Way i Hedge, z depozytem izolowanym i dźwignią wybraną dla tego rynku. Automat zarządza jedną własną pozycją na parę."));
     renderOrders(mode.snapshot);
   }
 
@@ -606,7 +612,7 @@
       write("exchange-confirm-order", number(config.orderLimit, "USDT"));
       write("exchange-confirm-exposure", number(config.exposureLimit, "USDT"));
       write("exchange-confirm-daily-loss", number(config.dailyLossLimit, "USDT"));
-      write("exchange-confirm-hold", number(configValue(config, "maxHoldMinutes")));
+      write("exchange-confirm-hold", number(configValue(config, "maxHoldMinutes")) + (current.market === "futures" ? " · " + (config.leverage ?? 1) + "×" : ""));
     }
     showMessage("exchange-confirm-position", position ? [position.symbol, side(position.side, mode.market), number(position.qty)].join(" · ") : "");
     const newPositionPolicy = starting && policyText(config);

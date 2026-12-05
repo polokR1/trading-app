@@ -258,7 +258,7 @@
   }
   function setScalpFields(settings) {
     if (!settings) return;
-    for (const [id, field] of [["research-scalp-market", "market"], ["research-scalp-horizon", "horizonMinutes"],
+    for (const [id, field] of [["research-scalp-market", "market"], ["research-scalp-limit", "maxHoldMinutes"], ["research-scalp-leverage", "leverage"],
       ["research-scalp-notional", "notionalUsdt"], ["research-scalp-fee", "feeBps"], ["research-scalp-slippage", "slippageBps"]]) {
       if (settings[field] != null) $(id).value = String(settings[field]);
     }
@@ -299,6 +299,7 @@
     const supported = ["scalpDemoStart", "exchangeSnapshot", "exchangeConnection", "exchangeRefresh", "exchangeStop", "exchangeClose"]
       .every(method => typeof bridge?.[method] === "function");
     const market = () => $("scalp-demo-market").value;
+    const horizonOptions = () => Array.from($("scalp-demo-horizon").options, option => Number(option.value));
     const horizon = () => Number($("scalp-demo-horizon").value);
     const dialog = $("scalp-demo-confirmation");
     let active = false, busy = false, reading = false, generation = 0;
@@ -313,7 +314,7 @@
     function startAllowed() {
       return active && supported && !busy && !readError && configured === true && snapshot?.config
         && !snapshot.running && !snapshot.protecting && !snapshot.closing && !snapshot.pending && !snapshot.position
-        && !snapshot.fundingPending && !snapshot.dayLocked && [1, 3, 5].includes(horizon());
+        && !snapshot.fundingPending && !snapshot.dayLocked && horizonOptions().includes(horizon());
     }
 
     function closeAllowed() {
@@ -330,7 +331,7 @@
       const running = Boolean(snapshot?.running), protecting = Boolean(snapshot?.protecting || snapshot?.closing);
       $("scalp-demo-market").disabled = busy;
       $("scalp-demo-horizon").disabled = !can || running || protecting;
-      if (snapshot?.scalpDemo && (running || protecting) && [1, 3, 5].includes(snapshot.scalpMinutes)) {
+      if (snapshot?.scalpDemo && (running || protecting) && horizonOptions().includes(snapshot.scalpMinutes)) {
         $("scalp-demo-horizon").value = String(snapshot.scalpMinutes);
       }
       $("scalp-demo-key-save").disabled = !can || running || protecting;
@@ -597,7 +598,7 @@
   $("research-scalp-form").addEventListener("submit", event => {
     event.preventDefault();
     if (!event.target.reportValidity()) return;
-    const patch = { enabled: true, market: $("research-scalp-market").value, horizonMinutes: Number($("research-scalp-horizon").value),
+    const patch = { enabled: true, market: $("research-scalp-market").value, maxHoldMinutes: $("research-scalp-limit").valueAsNumber, leverage: $("research-scalp-market").value === "spot" ? 1 : $("research-scalp-leverage").valueAsNumber,
       notionalUsdt: $("research-scalp-notional").valueAsNumber, feeBps: $("research-scalp-fee").valueAsNumber, slippageBps: $("research-scalp-slippage").valueAsNumber };
     void action("scalpConfigure", patch, "research-scalp-feedback", () => { loadedScalp = false; });
   });

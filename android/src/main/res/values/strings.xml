@@ -47,7 +47,7 @@
     <string name="settings_scan">Liczba par do analizy</string>
     <string name="settings_scan_range">1–24, liczba całkowita</string>
     <string name="settings_hold">Limit czasu nowych pozycji (min)</string>
-    <string name="settings_hold_range">60–240, co 15 min</string>
+    <string name="settings_hold_range">Spot: 60–1440 min. Futures: 60–240 min. Krok: 15 min.</string>
     <string name="settings_daily" formatted="false">Cel zysku w ciągu 24 h (%)</string>
     <string name="settings_daily_range">0 wyłącza cel · 0,1–100</string>
     <string name="settings_daily_action">Po osiągnięciu celu</string>

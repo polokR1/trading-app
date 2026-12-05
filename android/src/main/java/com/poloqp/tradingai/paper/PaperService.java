@@ -205,7 +205,7 @@ public final class PaperService extends Service {
     private record TrainingOutcome(String state, String message, String queue) {
         private TrainingOutcome(String state, String message) { this(state, message, null); }
     }
-    enum LiveAction { SNAPSHOT, CONFIGURE, SAVE_KEY, REMOVE_KEY, START, STOP, REFRESH, CLOSE }
+    enum LiveAction { SNAPSHOT, CONFIGURE, STRATEGY, SCANNER, POLICY, SAVE_KEY, REMOVE_KEY, START, STOP, REFRESH, CLOSE }
     private record ExchangeTarget(LiveCredentialStore.Venue venue, int market) {
         boolean demo() { return venue == LiveCredentialStore.Venue.DEMO; }
     }
@@ -346,10 +346,14 @@ public final class PaperService extends Service {
         if (action != LiveAction.START && action != LiveAction.STOP && action != LiveAction.REFRESH && action != LiveAction.CLOSE) {
             throw new IllegalArgumentException("Unexpected foreground command");
         }
+        exchangeCommand(context, venue, action, market, horizonMinutes, "");
+    }
+
+    static void exchangeCommand(Context context, LiveCredentialStore.Venue venue, LiveAction action, int market, int horizonMinutes, String review) {
         marketName(market);
         context.startForegroundService(new Intent(context, PaperService.class)
             .setAction(venue == LiveCredentialStore.Venue.DEMO ? SCALP_DEMO : LIVE)
-            .putExtra(LIVE_ACTION, action.name()).putExtra(MARKET, market).putExtra(DEMO_HORIZON, horizonMinutes));
+            .putExtra(LIVE_ACTION, action.name()).putExtra(MARKET, market).putExtra(DEMO_HORIZON, horizonMinutes).putExtra("review", review));
     }
 
     private static String marketName(int market) {
@@ -676,12 +680,22 @@ public final class PaperService extends Service {
                 reply = new JSONObject(runtime.getExecutor("""
                     (() => {
                         try {
+                            const venue = exchangeDemo ? "demo-trading" : "live-trading";
+                            const read = () => exchangeDemo ? paperRuntime.demoScalpSnapshot(liveMarket) : paperRuntime.liveSnapshot(liveMarket);
+                            if (liveAction === 'START') {
+                                const current = read();
+                                if (JSON.stringify(JSON.parse(liveConfig || "null")) !== JSON.stringify([current.config, current.selection, current.policy, current.scanner]))
+                                    throw Object.assign(new Error("Ustawienia zmieniły się. Potwierdź ponownie."), {code:"VALIDATION_ERROR"});
+                            }
+                            if (liveAction === 'STRATEGY' || liveAction === 'SCANNER' || liveAction === 'POLICY') {
+                                paperRuntime.exchangeSettings(venue, liveMarket, liveAction.toLowerCase(), JSON.parse(liveConfig).value);
+                            }
                             if (exchangeDemo) {
                                 if (liveKey && liveSecret) paperRuntime.setDemoCredentials(liveKey, liveSecret, liveAction !== 'SAVE_KEY');
                                 switch (liveAction) {
                                     case 'CONFIGURE': paperRuntime.demoScalpConfigure(liveMarket, JSON.parse(liveConfig)); break;
                                     case 'REMOVE_KEY': paperRuntime.clearDemoCredentials(); break;
-                                    case 'START': paperRuntime.demoScalpStart(liveMarket, demoHorizon, true); break;
+                                    case 'START': if (demoHorizon === 0) paperRuntime.demoStart(liveMarket, true); else paperRuntime.demoScalpStart(liveMarket, demoHorizon, true); break;
                                     case 'STOP': paperRuntime.demoScalpStop(liveMarket); break;
                                     case 'REFRESH': paperRuntime.demoScalpRefresh(liveMarket); break;
                                     case 'CLOSE': paperRuntime.demoScalpClose(liveMarket, true); break;
@@ -692,7 +706,7 @@ public final class PaperService extends Service {
                             switch (liveAction) {
                                 case 'CONFIGURE': paperRuntime.liveConfigure(liveMarket, JSON.parse(liveConfig)); break;
                                 case 'REMOVE_KEY': paperRuntime.clearLiveCredentials(); break;
-                                case 'START': paperRuntime.liveStart(liveMarket, true, true); break;
+                                case 'START': paperRuntime.liveStart(liveMarket, true, read().selection.includes("poloq")); break;
                                 case 'STOP': paperRuntime.liveStop(liveMarket); break;
                                 case 'REFRESH': paperRuntime.liveRefresh(liveMarket); break;
                                 case 'CLOSE': paperRuntime.liveClose(liveMarket, true); break;
@@ -797,7 +811,7 @@ public final class PaperService extends Service {
                 && ("START".equals(operation) || "STOP".equals(operation) || "REFRESH".equals(operation) || "CLOSE".equals(operation))) {
                 var venue = SCALP_DEMO.equals(action) ? LiveCredentialStore.Venue.DEMO : LiveCredentialStore.Venue.LIVE;
                 int horizon = intent.getIntExtra(DEMO_HORIZON, 0);
-                var request = new ExchangeRequest(venue, LiveAction.valueOf(operation), market, "", null, horizon, null);
+                var request = new ExchangeRequest(venue, LiveAction.valueOf(operation), market, intent.getStringExtra("review"), null, horizon, null);
                 Session active = session;
                 if (active == null || !enqueueExchange(active, request)) start(new MarketRequest(0, null), null, request);
             } else if (session == null) stopSelf();

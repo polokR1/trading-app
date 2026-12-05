@@ -36,7 +36,7 @@ const STATUS_TEXT = Object.freeze({
   "no-signal": "Brak sygnału, który przeszedł ocenę modelu.",
   "entry-used": "Automat podjął już próbę wejścia na tej parze w bieżącej świecy.",
   "account-busy": "Na tej parze są środki, pozycja lub zlecenia spoza automatu.",
-  "futures-mode": "Sprawdź w Bybit izolowany depozyt, dźwignię 1× i wyłączone automatyczne dodawanie depozytu dla wybranej pozycji.",
+  "futures-mode": "Sprawdź w Bybit izolowany depozyt, dźwignię wybraną w ustawieniach i wyłączone automatyczne dodawanie depozytu dla wybranej pozycji.",
   "futures-hedge-mode": "Nie można jednoznacznie potwierdzić obu stron Hedge. Wymagany jest pełny odczyt Hedge lub tryb One-Way.",
   "funding-close": "Zbliża się rozliczenie funding. Wejście na tej parze czeka.",
   "funding-pending": "Oczekiwanie na potwierdzenie rozliczenia funding przez Bybit.",
@@ -100,12 +100,12 @@ function futuresSlots(account) {
   return account.position?.positionIdx === 0 ? [account.position] : null;
 }
 
-function marketModeOK(account, side) {
+function marketModeOK(account, side, leverage = 1) {
   const slots = futuresSlots(account);
   if (account.marginMode !== "ISOLATED_MARGIN" || !slots) return false;
   const selected = side && account.positionMode === "hedge"
     ? slots.filter(p => p.positionIdx === (side === "long" ? 1 : 2)) : slots;
-  return selected.every(p => p.leverage === 1 && p.autoAddMargin === false);
+  return selected.every(p => (leverage === null || p.leverage === leverage) && p.autoAddMargin === false);
 }
 
 function marketBalance(account) {
@@ -151,7 +151,7 @@ class ExchangeBook {
     this.scalpMinutes = null;
     this.scanner = scanner ?? new ExchangeScanner({ environment, market, bybit, now, scanSettings: () => scanSettings?.(environment, market),
       strategySelection: this.strategySelection, poloqFlow, allowLivePoloq: () => this.allowsLivePoloq() });
-    this.scalpScanner = environment === "demo-trading" ? new ScalpDemoScanner({ market, bybit, now, poloqFlow }) : null;
+    this.scalpScanner = environment === "demo-trading" ? new ScalpDemoScanner({ market, bybit, now, poloqFlow, scanSettings: () => scanSettings?.(environment, market) }) : null;
     this.running = this.protecting = this.closed = this.closeRequested = this.readRequested = this.submitting = false;
     this.auth = this.account = this.job = this.controller = this.lastScan = this.lastReadFailure = this.mark = this.runUid = this.fatal = null;
     this.nextAt = this.nextScanAt = 0;
@@ -230,7 +230,7 @@ class ExchangeBook {
   }
 
   configure(config) {
-    if (!validConfig(config)) throw commandError("Sprawdź wartości limitów i minimalny krok ustawień.");
+    if (!validConfig(config, this.market)) throw commandError("Sprawdź wartości limitów i minimalny krok ustawień.");
     if (this.running || this.closeRequested || this.protecting) throw commandError("Zakończ ochronę otwartej pozycji przed zmianą limitów.");
     const nextConfig = { ...config };
     if (nextConfig.maxHoldMinutes === DEFAULT_HOLD_MINUTES) delete nextConfig.maxHoldMinutes;
@@ -243,7 +243,7 @@ class ExchangeBook {
     if (confirmed !== true || !this.state.config) throw commandError("Zapisz limity i potwierdź uruchomienie automatu.");
     if (this.closeRequested) throw commandError("Zaczekaj na zakończenie zamykania pozycji.");
     if (scalpMinutes !== null && (this.environment !== "demo-trading" || !validScalpMinutes(scalpMinutes))) {
-      throw commandError("Scalping wymaga konta Bybit Demo i horyzontu 1, 3 lub 5 minut.");
+      throw commandError("Scalping wymaga konta Bybit Demo i wyboru czasu pozycji od 1 do 240 minut z listy.");
     }
     const trackedHorizon = this.state.position?.scalpMinutes ?? this.state.pending?.scalpMinutes ?? null;
     if (this.running && this.scalpMinutes !== scalpMinutes || this.protecting && trackedHorizon !== scalpMinutes
@@ -354,7 +354,7 @@ class ExchangeBook {
     this.transition(blocked.has(reason) ? "error" : "waiting", reason);
     const failure = this.lastReadFailure;
     this.emit("operation-error", { operation: "tick", errorCode: failure?.code ?? code,
-      readStage: failure?.readStage, exchangeCode: failure?.exchangeCode });
+      readStage: failure?.readStage, ...(failure?.clockDetail ? { clockDetail: failure.clockDetail } : {}), exchangeCode: failure?.exchangeCode });
   }
 
   async authorize(client, signal, refresh) {
@@ -403,7 +403,7 @@ class ExchangeBook {
     if (!liveQuote(quote, symbol, this.now())) throw Object.assign(issue("BYBIT_INVALID_RESPONSE"), { readStage: "quote" });
     this.lastReadFailure = null;
     if (this.market === "futures") {
-      const reason = account.positionMode === "hedge" && !hedgeSlots(account) ? "futures-hedge-mode" : !marketModeOK(account) ? "futures-mode" : null;
+      const reason = account.positionMode === "hedge" && !hedgeSlots(account) ? "futures-hedge-mode" : !marketModeOK(account, null, this.state.config?.leverage ?? 1) ? "futures-mode" : null;
       if (reason) {
         this.emit("state-transition", { status: "waiting", reasonCode: reason, symbol });
         return this.transition("waiting", reason);
@@ -476,7 +476,7 @@ class ExchangeBook {
     const prior = this.state.attempts;
     if (prior?.bar > bar || (prior?.bar === bar && prior.symbols.includes(candidate.symbol))) return "entry-used";
     const { symbol, side } = candidate;
-    const [rules, account] = await Promise.all([
+    let [rules, account] = await Promise.all([
       client.tradingInstrument(this.market, symbol, { signal }),
       client.tradingAccount(this.environment, this.market, auth.credentials, symbol, { signal })
     ]);
@@ -486,7 +486,27 @@ class ExchangeBook {
     if (account.hasOpenOrders !== false || (this.market === "spot"
       ? !onlyTrackedSpotResidual(account, this.state.orders, auth.uid, symbol)
       : !futuresSlots(account)?.every(p => p.qty === 0))) return "account-busy";
-    if (this.market === "futures" && !marketModeOK(account, side)) return "futures-mode";
+    if (this.market === "futures") {
+      const leverage = this.state.config.leverage ?? 1;
+      if (!marketModeOK(account, null, null)) return "futures-mode";
+      if (leverage > 1) {
+        const risk = await client.linearRiskSpec(symbol, this.state.config.orderLimit, { signal });
+        signal.throwIfAborted();
+        if (!this.running || !freshMarketTime(time, this.now()) || !freshMarketTime(risk.time, this.now()) || risk.symbol !== symbol ||
+            leverage < risk.minLeverage || leverage > risk.maxLeverage ||
+            Math.abs((leverage - risk.minLeverage) / risk.leverageStep - Math.round((leverage - risk.minLeverage) / risk.leverageStep)) > 1e-8 ||
+            100 / leverage - risk.maintenanceMarginPct <= this.state.config.stopLossPct + 2 * this.state.config.slippageBps / 100 + 0.4) return "futures-mode";
+        if (!marketModeOK(account, null, leverage)) {
+          if (account.hasOpenOrders !== false || !futuresSlots(account)?.every(p => p.qty === 0)) return "account-busy";
+          await client.tradingLeverage(this.environment, auth.credentials, symbol, leverage, { signal });
+          signal.throwIfAborted();
+          account = await client.tradingAccount(this.environment, this.market, auth.credentials, symbol, { signal });
+          signal.throwIfAborted();
+          if (account.hasOpenOrders !== false || !futuresSlots(account)?.every(p => p.qty === 0)) return "account-busy";
+        }
+      }
+      if (!marketModeOK(account, side, leverage)) return "futures-mode";
+    }
     const quote = await client.tradingQuote(this.market, symbol, { signal });
     signal.throwIfAborted();
     if (!liveQuote(quote, symbol, this.now()) || !this.running || Math.floor(quote.time / BAR_MS) * BAR_MS !== bar) return "quote-stale";
@@ -553,7 +573,7 @@ class ExchangeBook {
       else if (fundingDue !== null && this.now() >= fundingDue - FUNDING_BUFFER) reason = "funding";
       else if (position.scalpMinutes && (side === "long" ? quote.bid / position.entryPrice - 1
         : 1 - quote.ask / position.entryPrice) * 100 >= SCALP_TARGET_PCT) reason = "scalp-target";
-      else if ((position.scalpMinutes || !protection.trailActive) && this.now() >= exitAt(position)) reason = "time-limit";
+      else if (this.now() >= exitAt(position)) reason = "time-limit";
       if (reason) {
         position = { ...position, exitReason: reason };
         this.commit({ ...this.state, position }, "exchange-protective-exit");

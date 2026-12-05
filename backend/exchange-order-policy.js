@@ -35,12 +35,16 @@ const liveQuote = (quote, symbol, now) => quote?.symbol === symbol && freshMarke
   && positive(quote.bid) && positive(quote.ask) && quote.bid <= quote.ask && positive(quote.mark);
 const decimal = value => typeof value === "string" && DECIMAL.test(value);
 
-function validConfig(config) {
+function validConfig(config, market) {
   const ranges = { orderLimit: [0.01, 1e6], exposureLimit: [0.01, 1e6], dailyLossLimit: [0.01, 1e6],
     slippageBps: [0, 100], stopLossPct: [0.1, 20], trailActivationPct: [0.1, 50], trailDistancePct: [0.1, 20] };
   const keys = Object.keys(ranges);
   if (config && Object.hasOwn(config, "maxHoldMinutes")) keys.push("maxHoldMinutes");
-  return fields(config, keys) && validSavedHold(config) && Object.entries(ranges).every(([key, [min, max]]) => {
+  if (config && Object.hasOwn(config, "leverage")) {
+    if (market !== "futures" || !Number.isInteger(config.leverage) || config.leverage < 1 || config.leverage > 10) return false;
+    keys.push("leverage");
+  }
+  return fields(config, keys) && validSavedHold(config, market) && Object.entries(ranges).every(([key, [min, max]]) => {
     const step = key === "slippageBps" ? 1 : 100;
     const value = config[key];
     return number(value) && value >= min && value <= max && value === Math.round(value * step) / step;
@@ -123,12 +127,12 @@ function entryCapacity(market, config, freeQuote, realized, direction) {
   const costs = COST_BUFFER[market];
   const worstMove = sizingLossFraction(market, config);
   const headroom = direction === "long" ? 1 + (config.trailActivationPct + 2 * config.trailDistancePct) / 100 : 1;
-  return Math.min(config.orderLimit, config.exposureLimit / headroom, freeQuote / (1 + costs),
+  return Math.min(config.orderLimit, config.exposureLimit / headroom, freeQuote / (1 / (config.leverage ?? 1) + costs),
     (config.dailyLossLimit + Math.min(0, realized)) / worstMove);
 }
 
 function riskAdvice(market, config) {
-  if (!EXCHANGE_MARKETS.includes(market) || !validConfig(config)) return null;
+  if (!EXCHANGE_MARKETS.includes(market) || !validConfig(config, market)) return null;
   const scenarios = [...new Set([1.5, 2, 2.5, config.stopLossPct])].sort((a, b) => a - b).map(stopLossPct => {
     const scenario = { ...config, stopLossPct };
     // The long-side exposure reserve is also the stricter sizing limit for a Futures profile.

@@ -21,6 +21,7 @@ const { PoloqEngine, PoloqFlow } = require("./poloq-flow");
 const { PoloqTrainer } = require("./poloq-trainer");
 const { PoloqInsights } = require("./poloq-insights");
 const { activitySnapshot } = require("./activity");
+const { validScalpMinutes } = require("./scalp-signal");
 const { riskQuote, ScalpResearch } = require("./research-tools");
 const { MarketIntelligence } = require("./market-intelligence");
 const { studyIntelligence } = require("./market-intelligence-study");
@@ -593,9 +594,11 @@ class TradingService {
         throw error("VALIDATION_ERROR", "Nie można zmienić ustawień obserwacji Poloq.");
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
       const market = command.options?.market;
-      if (!schema.MARKETS.includes(market) || [market === "spot" ? "paper-auto" : "paper-futures", "demo-trading", "live-trading"].some(env => this.isModelActive(env, market))
-          || (this.scalp?.active && this.scalp.state.settings.market === market))
-        throw error("VALIDATION_ERROR", "Zatrzymaj automaty na tym rynku przed zmianą wyboru modelu i monitorowanych par.");
+      const venue = command.options?.environment;
+      const owners = venue == null ? [market === "spot" ? "paper-auto" : "paper-futures", "demo-trading", "live-trading"] : [venue];
+      if (!schema.MARKETS.includes(market) || owners.some(env => this.isModelActive(env, market)) ||
+          (!venue && this.scalp?.active && this.scalp.state.settings.market === market))
+        throw error("VALIDATION_ERROR", "Zatrzymaj automat przed zmianą modelu lub par.");
       this.poloqInsights.configure(command.options);
       return this.researchSnapshot();
     }
@@ -617,7 +620,7 @@ class TradingService {
     if (command?.type === "scalpDemoStart") {
       const { market, horizonMinutes, confirmed } = command;
       if (Reflect.ownKeys(command).length !== 4 || !["spot", "futures"].includes(market)
-          || ![1, 3, 5].includes(horizonMinutes) || confirmed !== true) {
+          || !validScalpMinutes(horizonMinutes) || confirmed !== true) {
         throw error("VALIDATION_ERROR", "Wybierz rynek oraz horyzont i potwierdź Scalping Bybit Demo.");
       }
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");

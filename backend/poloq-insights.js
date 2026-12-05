@@ -80,11 +80,34 @@ class PoloqInsights {
             || !Number.isSafeInteger(d.time) || !["long", "short"].includes(d.side) || typeof d.reason !== "string" || typeof d.eligible !== "boolean")
           || this.state.rejectedOutcomes.some(o => !plain(o) || !validSymbol(o.symbol) || !MARKETS.includes(o.market)
             || !Number.isSafeInteger(o.time) || !Array.isArray(o.returns))) throw failure("Uszkodzona baza obserwacji Poloq.");
+      if (this.state.exchangeModels !== undefined && (!plain(this.state.exchangeModels) ||
+          Object.entries(this.state.exchangeModels).some(([key, policy]) =>
+            !/^(?:demo|live)-trading\/(?:spot|futures)$/.test(key) || !validMonitor({...policy, fixed:[]})))) {
+        throw failure("Nieprawidłowe ustawienie modelu Bybit.");
+      }
       this.revision = loaded?.revision ?? this.store.save(this.state, 0, { type: "initialize" });
     } catch (cause) { this.store.close(); throw cause; }
   }
 
+  policy(environment, market) {
+    if (environment === "demo-trading" || environment === "live-trading")
+      return this.state.exchangeModels?.[environment + "/" + market] ?? {mode:"auto", modelId:null};
+    const {mode, modelId} = this.config(market);
+    return {mode, modelId};
+  }
+
   configure(patch) {
+    if (plain(patch) && Object.hasOwn(patch, "environment")) {
+      const {environment, market, mode, modelId: id} = patch;
+      if (Object.keys(patch).length !== 4 || !["demo-trading","live-trading"].includes(environment) ||
+          !MARKETS.includes(market) || !validMonitor({fixed:[], mode, modelId:id})) throw failure("Nieprawidłowy profil modelu Bybit.");
+      if (mode === "pinned" && !this.trainer?.state.models.some(m => m.market === market && m.horizonMinutes >= 15 &&
+          modelId(m) === id && (environment !== "live-trading" || m.origin !== "imported"))) throw failure("Model niedostępny dla tego rynku. Live wymaga lokalnego treningu.");
+      const next = {...this.state, exchangeModels: {...this.state.exchangeModels, [environment + "/" + market]: {mode, modelId:id}}};
+      this.revision = this.store.save(next, this.revision, {type:"configure-model", market});
+      this.state = next;
+      return this.policy(environment, market);
+    }
     if (!plain(patch) || !MARKETS.includes(patch.market) || Object.keys(patch).length < 2
       || Object.keys(patch).some(k => !["market", "fixed", "mode", "modelId"].includes(k))) throw failure("Nieprawidłowe ustawienie monitorowania.");
     const old = this.state.monitors[patch.market], next = { ...old };

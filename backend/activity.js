@@ -10,13 +10,35 @@ function row(id, group, label, active, state, message, updatedAt, error) {
     ...(error ? { error } : {}) };
 }
 
-function paperRow(book, market, label) {
+// A device-local calendar day can have 23 or 25 hours across DST.
+function cardResults(now, trades, positions, net, open, fee, funding, timestamp, isClose = () => true) {
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  const today = trades.filter(t => timestamp(t) >= midnight.getTime() && timestamp(t) <= now);
+  const sum = (items, read) => items.reduce((total, item) => total + (read(item) ?? 0), 0);
+  return { dayStart: midnight.getTime(), closed: today.filter(isClose).length, net: sum(today, net),
+    fees: sum(today, fee), funding: sum(today, funding), positions: positions.length,
+    unrealized: positions.every(p => Number.isFinite(open(p))) ? sum(positions, open) : null };
+}
+
+function paperRow(book, market, label, service) {
   const view = book.snapshot();
   const message = view.message + (view.running ? " Ostatni skan objął " + (view.market?.scanned ?? 0)
     + " par. Otwarte pozycje: " + view.positions.length + "." : "");
   const error = book.quoteProblem || book.scanProblem || book.fundingProblem || (failed(view.status) ? view.message : null);
   return { ...row("paper-" + market, "paper", label + " Paper", view.running, view.status, message,
-    latest(view.market?.time, book.analysis?.time), error), canStop: view.running };
+    latest(view.market?.time, book.analysis?.time), error), canStop: view.running,
+    selection: service.strategyMemory.selected(view.environment, market),
+    results: cardResults(service.now(), view.trades, view.positions, t => t.pnl, p => p.net,
+      t => t.fees, t => t.funding, t => t.closedAt),
+    lastStrategy: service.strategyMemory.state.records.findLast(r => r.key === view.environment + "/" + market)?.strategy ?? null };
+}
+
+function venueResults(book, view, now) {
+  const uid = book.auth?.uid ?? book.state.position?.uid ?? book.state.pending?.uid ?? book.state.orders[0]?.uid;
+  return cardResults(now, book.state.orders.filter(order => order.uid === uid), view.position ? [view.position] : [],
+    t => t.netPnl, p => p.unrealizedPnl, t => t.feeUsdt, t => t.funding, t => t.settledAt,
+    t => t.kind === "close" && Number.isFinite(t.netPnl));
 }
 
 function venueRows(service) {
@@ -32,7 +54,9 @@ function venueRows(service) {
     const label = venue + " " + name + (view.scalpDemo ? " · Scalping" : "");
     return { ...row(group + "-" + market, group, label, active, view.status, view.message + stats + reason,
       latest(view.lastScan?.time, view.account?.checkedAt, view.pending?.time, view.position?.openedAt), error),
-      canStop: view.running, scalping: view.scalpDemo };
+      canStop: view.running, scalping: view.scalpDemo,
+      selection: view.scalpDemo ? ["scalp-demo"] : service.strategyMemory.selected(environment, market),
+      results: venueResults(book, view, service.now()) };
   }));
 }
 
@@ -73,13 +97,16 @@ function activitySnapshot(service, { manualDemo = true } = {}) {
   const study = service.spotStudy;
   const demo = service.demoOrders;
   const rows = [
-    paperRow(service.autoPaper, "spot", "Spot"),
-    paperRow(service.futuresPaper, "futures", "Futures"),
+    paperRow(service.autoPaper, "spot", "Spot", service),
+    paperRow(service.futuresPaper, "futures", "Futures", service),
     { ...row("paper-scalp", "paper", "Scalping Paper", scalp?.active, scalp?.active ? "running" : scalp ? "stopped" : "unavailable",
       scalp?.active ? (scalp.observationOnly ? "Obserwacja przepływu bez symulacji wejść."
         : "Symulacja " + (scalp.state.settings.market === "spot" ? "Spot" : "Futures") + " · "
-          + scalp.state.settings.horizonMinutes + " min. Otwarte pozycje: " + scalp.positions.length + ".")
+          + scalp.state.settings.maxHoldMinutes + " min. Otwarte pozycje: " + scalp.positions.length + ".")
         : "Scalping Paper jest wstrzymany.", latest(scalp?.lastTick, scalp?.state.history[0]?.closedAt)),
+      selection: ["scalp"], results: scalp ? cardResults(service.now(), scalp.state.history, scalp.positions,
+        t => t.pnlUsdt, p => p.netPct == null ? null : p.netPct * p.notionalUsdt / 100,
+        t => t.feesUsdt, t => t.fundingUsdt, t => t.closedAt) : null,
       canStop: Boolean(scalp?.active && !scalp.observationOnly) },
     row("paper-spot-comparison", "paper", "Porównanie Spot Paper", study.running, study.fault ? "error" : study.running
       ? study.market ? "running" : "waiting" : "stopped", study.running
@@ -94,7 +121,16 @@ function activitySnapshot(service, { manualDemo = true } = {}) {
     rows.push(row("demo-manual", "demo", "Ręczne zlecenia Spot Demo", demo.operation.busy || demo.hasActiveOrders(),
       status, demo.message, demo.lastSyncAt, status === "error" ? demo.connection.message : null));
   }
+  for (const row of rows) {
+    if (!row.results || row.id === "paper-scalp") continue;
+    const [venue, market] = row.id.split("-");
+    const environment = venue === "paper" ? (market === "spot" ? "paper-auto" : "paper-futures") : venue + "-trading";
+    row.policy = service.poloqInsights?.policy(environment, market) ?? null;
+    const decision = service.poloqInsights?.state.decisions.findLast(d => d.environment === environment && d.market === market);
+    row.decision = decision ? { symbol: decision.symbol, strategy: decision.strategy, modelId: decision.modelId,
+      source: decision.source, time: decision.time, reason: decision.orderReason ?? decision.reason } : null;
+  }
   return { at: service.now(), rows };
 }
 
-module.exports = { activitySnapshot };
+module.exports = { activitySnapshot, venueResults };

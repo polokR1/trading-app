@@ -26,7 +26,7 @@ const LIVE_GET_PATHS = new Set([
 ]);
 const LIVE_AUTH_HEADERS = ["x-bapi-api-key", "x-bapi-timestamp", "x-bapi-recv-window", "x-bapi-sign"];
 const PRIVATE_METHODS = ["tradingIdentity", "tradingAccount",
-  "tradingSubmit", "tradingFind", "tradingFunding"];
+  "tradingLeverage", "tradingSubmit", "tradingFind", "tradingFunding"];
 const LIVE_ENVIRONMENT = "live-trading";
 const DEMO_ENVIRONMENT = "demo-trading";
 const VALID_CREDENTIAL = /^[\x21-\x7e]{1,128}$/;
@@ -99,8 +99,16 @@ function tradingMarketFetch(fetch, origin) {
     }
     if (MARKET_PATHS.has(url.pathname)) return publicFetch(input, options);
     const validGet = options?.method === "GET" && LIVE_GET_PATHS.has(url.pathname) && options.body === undefined;
-    const validPost = options?.method === "POST" && url.pathname === "/v5/order/create" && !url.search
+    const validPost = options?.method === "POST" && ["/v5/order/create", "/v5/position/set-leverage"].includes(url.pathname) && !url.search
       && typeof options.body === "string" && headers.get("content-type") === "application/json";
+    if (validPost && url.pathname === "/v5/position/set-leverage") {
+      let data;
+      try { data = JSON.parse(options.body); } catch { throw blocked(); }
+      if (!data || Object.keys(data).sort().join(",") !== "buyLeverage,category,sellLeverage,symbol"
+          || data.category !== "linear" || typeof data.symbol !== "string" || !TRAINING_SYMBOL.test(data.symbol)
+          || typeof data.buyLeverage !== "string" || !/^(?:[2-9]|10)$/.test(data.buyLeverage)
+          || data.sellLeverage !== data.buyLeverage) throw blocked();
+    }
     if (url.origin !== origin || url.username || url.password || url.hash
         || (!validGet && !validPost)
         || LIVE_AUTH_HEADERS.some(name => !headers.get(name))
@@ -178,6 +186,7 @@ function marketStatus(snapshot, settings) {
 function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__dirname, "backend"),
   trainingWorkerImpl } = {}) {
   const { BybitClient } = require(join(backend, "bybit.js"));
+  const { venueResults } = require(join(backend, "activity.js"));
   const { DiagnosticLog } = require(join(backend, "diagnostic-log.js"));
   const { TradingService } = require(join(backend, "service.js"));
   const { isIntelligenceUrl } = require(join(backend, "market-intelligence.js"));
@@ -249,10 +258,14 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     const { environment, prefix } = paperMarket(market);
     return service.dispatch({ environment, type: prefix + type, ...fields });
   };
+  const { riskAdvice } = require(join(backend, "exchange-order-policy"));
   const liveCommand = (market, type, fields) => {
     paperMarket(market);
     const snapshot = service.dispatch({ environment: LIVE_ENVIRONMENT, market, type: "exchange" + type, ...fields });
-    return { ...snapshot, credentialsConfigured: liveCredentials !== null };
+    return { ...snapshot, risk: riskAdvice(market, snapshot.config), results: venueResults(service.exchangeTrading.books.get(LIVE_ENVIRONMENT + market), snapshot, service.now()), selection: service.strategyMemory.selected(LIVE_ENVIRONMENT, market),
+      policy: service.poloqInsights?.policy(LIVE_ENVIRONMENT, market) ?? null,
+      models: service.poloqTrainer?.state.models.filter(m => m.market === market && m.horizonMinutes >= 15 && m.origin !== "imported").map(m => require(join(backend,"poloq-trainer")).describeModel(m, service.now())) ?? [],
+      scanner: service.modelSettings.settingsFor(LIVE_ENVIRONMENT, market), credentialsConfigured: liveCredentials !== null };
   };
   const liveBooks = Object.keys(PAPER_MARKETS).map(market => service.exchangeTrading.books.get(LIVE_ENVIRONMENT + market));
   const demoBooks = Object.keys(PAPER_MARKETS).map(market => service.exchangeTrading.books.get(DEMO_ENVIRONMENT + market));
@@ -274,7 +287,10 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
   const demoCommand = (market, type, fields) => {
     paperMarket(market);
     const snapshot = service.dispatch({ environment: DEMO_ENVIRONMENT, market, type: "exchange" + type, ...fields });
-    return { ...snapshot, credentialsConfigured: demoCredentials !== null };
+    return { ...snapshot, risk: riskAdvice(market, snapshot.config), results: venueResults(service.exchangeTrading.books.get(DEMO_ENVIRONMENT + market), snapshot, service.now()), selection: service.strategyMemory.selected(DEMO_ENVIRONMENT, market),
+      policy: service.poloqInsights?.policy(DEMO_ENVIRONMENT, market) ?? null,
+      models: service.poloqTrainer?.state.models.filter(m => m.market === market && m.horizonMinutes >= 15).map(m => require(join(backend,"poloq-trainer")).describeModel(m, service.now())) ?? [],
+      scanner: service.modelSettings.settingsFor(DEMO_ENVIRONMENT, market), credentialsConfigured: demoCredentials !== null };
   };
   const changeDemoCredentials = (credentials, restore = false) => {
     if (demoBooks.some(book => liveActivity(book) || (!restore && (liveSettlement(book) || book.state.position)))) {
@@ -414,16 +430,26 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     },
     liveSnapshot(market) { return liveCommand(market, "Snapshot"); },
     liveConfigure(market, config) {
-      const saved = liveCommand(market, "Configure", { config });
-      if (!saved.poloqSelected) {
-        service.dispatch({ type: "saveStrategySelection", environment: LIVE_ENVIRONMENT, market, selection: ["poloq"] });
-      }
-      return liveCommand(market, "Snapshot");
+      return liveCommand(market, "Configure", { config });
+    },
+    exchangeSettings(venue, market, type, value) {
+      paperMarket(market);
+      if (![LIVE_ENVIRONMENT, DEMO_ENVIRONMENT].includes(venue)) throw blocked();
+      if (type === "strategy") return service.dispatch({ type: "saveStrategySelection", environment: venue, market, selection: value });
+      if (type === "policy") return service.dispatch({type:"researchConfigure", options:{environment:venue, market, mode:value.mode, modelId:value.modelId}});
+      if (type === "scanner") return service.dispatch({ type: "saveModelSettings", environment: venue, market, settings: value });
+      throw blocked();
     },
     liveStart(market, confirmed, poloqConfirmed) {
       requireLiveCredentials();
-      if (confirmed !== true || poloqConfirmed !== true) throw invalid("Potwierdź uruchomienie Poloq strategy na żywo.");
+      const poloq = service.strategyMemory.selected(LIVE_ENVIRONMENT, market).includes("poloq");
+      if (confirmed !== true || poloqConfirmed !== poloq) throw invalid("Potwierdź wybraną strategię i limity sesji Live.");
       return liveCommand(market, "Start", { confirmed, poloqConfirmed });
+    },
+    demoStart(market, confirmed) {
+      requireDemoCredentials();
+      if (confirmed !== true) throw invalid("Potwierdź start sesji Demo.");
+      return demoCommand(market, "Start", { confirmed });
     },
     liveStop(market) { return liveCommand(market, "Stop"); },
     liveRefresh(market) {

@@ -44,8 +44,8 @@ final class ResearchCenter {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final TextView error, monitorStatus, modelStatus, decisionStatus, scalpStatus, riskStatus;
     private final Spinner monitorMarket, modelMarket, modelMode, pinnedModel, decisionMarket, decisionFilter, decisionPeriod, decisionEnvironment;
-    private final Spinner scalpMarket, scalpHorizon, riskSide;
-    private final EditText fixedPairs, scalpNotional, scalpFee, scalpSlippage;
+    private final Spinner scalpMarket, riskSide;
+    private final EditText fixedPairs, scalpLimit, scalpLeverage, scalpNotional, scalpFee, scalpSlippage;
     private final EditText riskNotional, riskLeverage, riskEntry, riskStop, riskTake, riskFee, riskSlippage, riskMaintenance, riskFunding, riskSymbol;
     private final Button scalpStart, scalpStop, monitorSave, monitorStart, monitorStop, modelSave, riskCalculate, riskLookup;
     private final TextView riskSpecStatus;
@@ -133,7 +133,8 @@ final class ResearchCenter {
         label(scalp, "Symulacja obserwuje faktyczny przepływ publicznych transakcji i publiczny arkusz zleceń. Nie używa "
             + "historycznego modelu scalpingu; nie wysyła zleceń do Bybit. Wyniki uwzględniają szacowane koszty.");
         scalpMarket = select(scalp, "Rynek", MARKETS);
-        scalpHorizon = select(scalp, "Horyzont (min)", new String[]{"1", "3", "5"});
+        scalpLimit = input(scalp, "Limit pozycji (1–240 min)", "240", NUMBER);
+        scalpLeverage = input(scalp, "Dźwignia Futures (1–10×). Depozyt = nominał / dźwignia.", "1", NUMBER);
         scalpNotional = input(scalp, "Wirtualna wartość pozycji (USDT)", "100", NUMBER);
         scalpFee = input(scalp, "Szacowana prowizja jednej strony (b.p.)", "5.5", NUMBER);
         scalpSlippage = input(scalp, "Szacowany poślizg jednej strony (b.p.)", "2", NUMBER);
@@ -491,14 +492,15 @@ final class ResearchCenter {
         if (!scalpLoaded && settings != null) {
             scalpLoaded = true;
             scalpMarket.setSelection("futures".equals(settings.optString("market")) ? 1 : 0);
-            scalpHorizon.setSelection(switch (settings.optInt("horizonMinutes")) { case 3 -> 1; case 5 -> 2; default -> 0; });
+            scalpLimit.setText(settings.optString("maxHoldMinutes","240"));
+            scalpLeverage.setText(settings.optString("leverage","1"));
             scalpNotional.setText(settings.optString("notionalUsdt", "100"));
             scalpFee.setText(settings.optString("feeBps", "5.5"));
             scalpSlippage.setText(settings.optString("slippageBps", "2"));
         }
         boolean busy = SystemClock.elapsedRealtime() < scalpBusyUntil;
         scalpStart.setEnabled(!running && !busy); scalpStop.setEnabled(running && !busy);
-        for (View field : new View[]{scalpMarket, scalpHorizon, scalpNotional, scalpFee, scalpSlippage}) field.setEnabled(!running && !busy);
+        for (View field : new View[]{scalpMarket, scalpLimit, scalpLeverage, scalpNotional, scalpFee, scalpSlippage}) field.setEnabled(!running && !busy);
         StringBuilder text = new StringBuilder(running ? "Symulacja działa" : "Wstrzymano symulację")
             .append("\n").append(scalp.optString("message"));
         String operationError = snapshot.optString("scalpOperationError");
@@ -543,7 +545,7 @@ final class ResearchCenter {
         try {
             JSONObject patch = new JSONObject().put("enabled", enabled);
             if (enabled) patch.put("market", market(scalpMarket))
-                .put("horizonMinutes", Integer.parseInt(scalpHorizon.getSelectedItem().toString()))
+                .put("maxHoldMinutes", number(scalpLimit)).put("leverage", scalpMarket.getSelectedItemPosition() == 0 ? 1 : number(scalpLeverage))
                 .put("notionalUsdt", number(scalpNotional)).put("feeBps", number(scalpFee)).put("slippageBps", number(scalpSlippage));
             PaperService.configureScalp(activity, patch);
             scalpBusyUntil = SystemClock.elapsedRealtime() + 3500;

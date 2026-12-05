@@ -10,7 +10,8 @@
   const intelligenceTab = $("market-intelligence-tab");
   const workspace = $("workspace-dialog");
   const scalp = $("scalp-workspace");
-  const stopDialog = $("home-stop-dialog");
+  const cards = [...document.querySelectorAll("[data-profile]")];
+  let profile = null;
   const bridge = window.poloqp;
   const mainTabs = [...main.querySelectorAll(".mode-tabs button")];
   const groups = [];
@@ -42,13 +43,8 @@
   let environment = "paper-auto", researchOpen = false, intelligenceOpen = false, ready = false, busy = false;
   let signature = "";
   let shortcut = null, shortcutMarket = "spot", shortcutVenue = "paper", routingShortcut = false;
-  let homeRows = null, homeRead = null, lastHomeRead = 0, homeBusy = false, choosingStop = null;
-  const tradeActions = Object.freeze({
-    spot: { start: "Uruchom handel Spot", stop: "Zatrzymaj handel Spot", modes: "Paper · Bybit Demo · Live" },
-    futures: { start: "Uruchom handel Futures", stop: "Zatrzymaj handel Futures", modes: "Paper · Bybit Demo · Live" },
-    scalp: { start: "Uruchom scalping", stop: "Zatrzymaj scalping", modes: "Paper · Bybit Demo" }
-  });
-  const translate = value => window.poloqpI18n?.text(value) ?? value;
+  let homeRows = null, homeRead = null, lastHomeRead = 0;
+
 
   function group(owner, tabs, target) {
     const elements = typeof target === "string" ? [...document.querySelectorAll(target)] : [...target];
@@ -128,7 +124,7 @@
     }
     for (const { owner: groupOwner, tabs, element } of groups) {
       const applies = groupOwner === owner || groupOwner === "all" || (groupOwner === "standard" && standard.includes(owner));
-      element.classList.toggle("subtab-filtered", !applies || !tabs.includes(active));
+      element.classList.toggle("subtab-filtered", !applies || !(tabs.includes(active) || (profile && active === "overview" && ["strategies", "settings"].some(tab => tabs.includes(tab)))));
     }
     // Pending orders and Live session status remain visible above all exchange subtabs.
     main.classList.toggle("research-open", researchOpen || intelligenceOpen);
@@ -156,33 +152,36 @@
     }
     if (!ready) homeRows = null;
     renderHome();
-    if (!workspace.open) void refreshHome();
-  }
-
-  function targets(kind, rows = homeRows ?? []) {
-    return rows.filter(row => row.canStop === true && (kind === "scalp"
-      ? row.id === "paper-scalp" || (["demo-spot", "demo-futures"].includes(row.id) && row.scalping)
-      : !row.scalping && ["paper-", "demo-", "live-"].some(prefix => row.id === prefix + kind)));
+    if (!workspace.open || profile) void refreshHome();
   }
 
   function renderHome() {
-    for (const [kind, labels] of Object.entries(tradeActions)) {
-      const current = targets(kind), button = $(kind === "scalp" ? "home-scalping" : "home-" + kind);
-      const active = current.length > 0;
-      button.dataset.action = active ? "stop" : "start";
-      button.disabled = !ready || !homeRows || busy || homeBusy;
-      button.querySelector("strong").textContent = translate(active ? labels.stop : labels.start);
-      button.querySelector("span").textContent = current.length
-        ? current.map(row => translate(row.label)).join(" · ")
-        : translate(ready && !homeRows ? "Oczekiwanie na stan funkcji aplikacji…" : labels.modes);
+    const amount = n => Number.isFinite(n) ? n.toLocaleString(undefined, {maximumFractionDigits: 2}) + " USDT" : "—";
+    for (const card of cards) {
+      const row = homeRows?.find(r => r.id === card.dataset.profile);
+      card.disabled = !ready || busy;
+      const value = row?.results;
+      card.querySelector(".profile-total").textContent = value
+        ? (row.canStop ? "Działa" : "Wstrzymany") + " · dzisiaj " + amount(value.net) : "Oczekiwanie na dane";
+      if (card.dataset.profile !== profile) continue;
+      $("profile-totals").textContent = value ? "Zamknięte: " + value.closed + " · Netto: " + amount(value.net)
+        + " · Prowizje: " + amount(value.fees) + " · Funding: " + amount(value.funding)
+        + " · Otwarte: " + value.positions + " · Niezrealizowane: " + amount(value.unrealized) : "Oczekiwanie na wynik";
+      $("profile-status").textContent = row?.error || row?.message || "";
+      $("profile-model").textContent = "Strategie: " + (row?.selection?.join(", ") || "—")
+        + (row?.decision ? " · Ostatnia ocena " + row.decision.symbol + ": " + (row.decision.strategy || "—") + (row.decision.modelId ? " · " + row.decision.modelId : "") + " · " + row.decision.reason : "")
+        + (row?.lastStrategy ? " · Ostatnia zamknięta transakcja: " + row.lastStrategy : "");
     }
-  }
-
-  function homeNotice(message = "", failed = false) {
-    const feedback = $("home-trading-feedback");
-    feedback.hidden = !message;
-    feedback.textContent = translate(message);
-    feedback.classList.toggle("negative", failed);
+    $("scalp-demo-market").disabled = !!profile?.startsWith("demo-");
+    $("profile-results").hidden = !profile;
+    workspace.classList.toggle("trade-profile", Boolean(profile));
+    $("profile-demo-scalp").hidden = !profile?.startsWith("demo-");
+    const row = homeRows?.find(r => r.id === profile);
+    for (const [start, stop] of [["auto-start","auto-stop"],["futures-start","futures-stop"],
+        ["research-scalp-start","research-scalp-stop"],["exchange-start","exchange-stop"]]) {
+      $(start).classList.toggle("trade-action-hidden", Boolean(profile && row?.canStop));
+      $(stop).classList.toggle("trade-action-hidden", Boolean(profile && row && !row.canStop));
+    }
   }
 
   function refreshHome(force = false) {
@@ -194,66 +193,6 @@
       return homeRows;
     }, () => { homeRows = null; return null; }).finally(() => { homeRead = null; renderHome(); });
     return homeRead;
-  }
-
-  function chooseStop(kind, current) {
-    choosingStop = kind;
-    const options = $("home-stop-choices");
-    options.replaceChildren();
-    for (const target of current) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.stopId = target.id;
-      button.textContent = translate(target.label);
-      button.addEventListener("click", () => { if (choosingStop === kind) void useTradeAction(kind, target.id); });
-      options.append(button);
-    }
-    if (!stopDialog.open) stopDialog.showModal();
-  }
-
-  function stopTrading(target) {
-    switch (target.id) {
-      case "paper-spot": return bridge.autoStop();
-      case "paper-futures": return bridge.futuresAutoStop();
-      case "paper-scalp": return bridge.scalpConfigure({ enabled: false });
-      default: {
-        const [venue, market] = target.id.split("-");
-        return bridge.exchangeStop(venue + "-trading", market);
-      }
-    }
-  }
-
-  async function useTradeAction(kind, chosenId = null) {
-    if (homeBusy || busy || !ready || !homeRows) return;
-    const expected = targets(kind).map(item => item.id);
-    if (chosenId && stopDialog.open) stopDialog.close();
-    homeBusy = true; renderHome();
-    homeNotice("Sprawdzanie stanu automatu…");
-    try {
-      const rows = await refreshHome(true);
-      if (!rows) throw new Error("Nie można odczytać bieżącego stanu automatu.");
-      const current = targets(kind, rows);
-      if (!chosenId && expected.length === 0) {
-        if (current.length) homeNotice("Stan automatu się zmienił. Sprawdź aktualny przycisk.");
-        else { homeNotice(); openShortcut(kind, tradeActions[kind].start); }
-        return;
-      }
-      if (!chosenId && current.length > 1) {
-        homeNotice();
-        chooseStop(kind, current);
-        return;
-      }
-      const target = current.find(row => row.id === (chosenId ?? expected[0]));
-      if (stopDialog.open) stopDialog.close();
-      if (!target) { homeNotice("Stan automatu się zmienił. Sprawdź aktualny przycisk."); return; }
-      homeNotice("Wstrzymywanie automatu…");
-      const result = await stopTrading(target);
-      if (result?.ok !== true) throw new Error(result?.error?.message || "Nie udało się wstrzymać automatu.");
-      if (target.group === "demo" || target.group === "live") homeNotice("Wstrzymano nowe wejścia. Ochrona otwartej pozycji może nadal działać.");
-      else homeNotice("Wstrzymano automat.");
-      await refreshHome(true);
-    } catch (error) { homeNotice(error.message || "Nie udało się zmienić stanu automatu.", true); }
-    finally { homeBusy = false; renderHome(); }
   }
 
   function go(owner, tab) {
@@ -294,6 +233,7 @@
   }
 
   function openShortcut(kind, title) {
+    profile = null;
     shortcut = kind;
     const marketShortcut = ["models", "spot", "futures"].includes(kind);
     $("workspace-launch-options").hidden = !marketShortcut;
@@ -315,11 +255,56 @@
     ["home-activity", "activity", "Podgląd działań"],
     ["home-details", "details", "Szczegóły i ustawienia"]
   ]) $(id).addEventListener("click", () => openShortcut(kind, title));
-  for (const [kind, id] of [["spot", "home-spot"], ["futures", "home-futures"], ["scalp", "home-scalping"]]) {
-    $(id).addEventListener("click", () => void useTradeAction(kind));
+  async function loadPolicy(id) {
+    $("profile-policy").hidden = id === "paper-scalp";
+    const select = $("profile-model-select");
+    select.replaceChildren();
+    $("profile-save-policy").disabled = true;
+    $("profile-policy-feedback").textContent = "";
+    if (id === "paper-scalp") return;
+    const [venue, market] = id.split("-");
+    const [library, rows] = await Promise.all([bridge.researchSnapshot(), bridge.activitySnapshot()]);
+    if (id !== profile) return;
+    const row = rows.snapshot?.rows?.find(r => r.id === id);
+    if (!library.ok || !row?.policy) { $("profile-policy-feedback").textContent = "Nie można odczytać biblioteki."; return; }
+    select.add(new Option("Automatyczny wybór", "auto"));
+    select.add(new Option("Bieżący przepływ", "realtime"));
+    for (const m of library.snapshot.models.filter(m => m.market === market && m.horizonMinutes >= 15 && (venue !== "live" || m.origin === "local"))) {
+      select.add(new Option(m.symbol + " · " + m.days + " dni do " + m.endDate + " · " + m.horizonMinutes + " min · grupy po walidacji " + m.validatedGroups, m.id));
+    }
+    select.value = row.policy.modelId || row.policy.mode;
+    $("profile-save-policy").disabled = row.canStop;
   }
-  $("home-stop-back").addEventListener("click", () => stopDialog.close());
-  stopDialog.addEventListener("close", () => { choosingStop = null; });
+  $("profile-save-policy").addEventListener("click", async () => {
+    const id = profile;
+    if (!id) return;
+    const [venue, market] = id.split("-");
+    const value = $("profile-model-select").value;
+    if (!value) return;
+    const mode = ["realtime","auto"].includes(value) ? value : "pinned";
+    const result = await bridge.researchConfigure({market, mode, modelId: mode === "pinned" ? value : null,
+      ...(venue === "paper" ? {} : {environment:venue + "-trading"})});
+    if (id === profile) $("profile-policy-feedback").textContent = result.ok ? "Zapisano wybór modelu." : result.error?.message || "Błąd zapisu.";
+  });
+  $("profile-demo-scalp").addEventListener("click", () => {
+    if (!profile?.startsWith("demo-")) return;
+    $("scalp-demo-market").value = profile.slice(5);
+    $("scalp-demo-market").dispatchEvent(new Event("change"));
+    openSection("bybit-demo", "scalp");
+  });
+  for (const card of cards) card.addEventListener("click", () => {
+    const [venue, market] = card.dataset.profile.split("-");
+    profile = card.dataset.profile;
+    shortcut = market;
+    shortcutMarket = market;
+    $("workspace-launch-options").hidden = true;
+    openWorkspace(card.querySelector("strong").textContent);
+    void loadPolicy(profile).catch(() => { $("profile-policy-feedback").textContent = "Brak połączenia z biblioteką."; });
+    if (market === "scalp") openSection("paper-auto", "scalp");
+    else selectVenue(venue);
+    $("profile-demo-scalp").hidden = venue !== "demo";
+    render();
+  });
   for (const venue of ["paper", "demo", "live"]) $("workspace-" + venue).addEventListener("click", () => selectVenue(venue));
   $("workspace-model-market").addEventListener("change", event => { shortcutMarket = event.target.value; selectVenue(shortcutVenue); });
   $("workspace-close").addEventListener("click", () => workspace.close());
@@ -327,6 +312,7 @@
   for (const button of mainTabs) button.addEventListener("click", () => {
     if (routingShortcut) return;
     shortcut = null;
+    profile = null;
     $("workspace-launch-options").hidden = true;
     $("workspace-heading").textContent = "Szczegóły i ustawienia";
     window.poloqpI18n?.apply(workspace);
@@ -348,7 +334,7 @@
     const target = futures ? "paper-futures" : "paper-auto";
     const prefix = futures ? "paper-futures-model" : "paper-spot-model";
     const horizon = $(prefix + "-train-horizon");
-    horizon.value = $("research-scalp-horizon").value;
+    horizon.value = "3";
     horizon.dispatchEvent(new Event("change"));
     go(target, "training");
     $(target + "-tab").click();

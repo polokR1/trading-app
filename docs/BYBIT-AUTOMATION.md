@@ -9,7 +9,7 @@ Wybierz środowisko **Demo** lub **Live** i kliknij **Odśwież saldo** nad usta
 ## Próba w Demo
 
 1. W Bybit Global przełącz się na **Demo Trading** i w ustawieniach API utwórz klucz HMAC do handlu. Uprawnienia to **Spot Trade** dla Spot i **Contract Trade** z dostępem **Order** oraz **Position** dla Futures. Jeden klucz handlowy danego środowiska może mieć oba zestawy uprawnień.
-2. W PoloqP wybierz **Uruchom handel Spot** lub **Uruchom handel Futures**, następnie **Bybit Demo**. W ustawieniach połączenia dodaj klucz i zapisz wartości limitów. Futures obsługuje One-Way oraz Hedge. Wybrana strona wymaga izolowanego depozytu, dźwigni 1× i wyłączonego automatycznego dodawania depozytu.
+2. W PoloqP wybierz **Demo Spot** lub **Demo Futures**. W ustawieniach połączenia dodaj klucz i zapisz wartości limitów. Futures obsługuje One-Way oraz Hedge. Wybrana strona wymaga izolowanego depozytu, dźwigni zgodnej z potwierdzonymi ustawieniami (1–10×) i wyłączonego automatycznego dodawania depozytu.
 3. Kliknij **Odśwież stan giełdy** i sprawdź wynik odczytu. Następnie kliknij **Uruchom automat**. Skan wyświetla czas, liczbę sprawdzonych par, najlepszego kandydata oraz powód pominięcia. Przejrzyj w historii giełdy cały cykl od wejścia do wyjścia przed osobnym startem w Live.
 
 W trybie **Hedge** automat przed wejściem sprawdza obie strony pozycji na danej parze. Obie muszą być puste, bez aktywnych zleceń. Następnie automat zapisuje indeks wybranej strony i zamyka własną pozycję z tym samym indeksem i flagą `reduceOnly`. [Tryby pozycji Bybit](https://bybit-exchange.github.io/docs/v5/position/position-mode)

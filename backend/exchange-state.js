@@ -37,7 +37,7 @@ function validPending(order, market, statuses = OUTSTANDING) {
       && (order.filledQty <= Number(order.qty) || approxEqual(order.filledQty, Number(order.qty)))))
     && (order.status !== "awaiting-fills" || (TERMINAL.has(order.terminalStatus) && order.filledQty !== undefined))
     && nonnegative(order.balanceBefore)
-    && (order.kind === "open" ? validConfig(order.config) : order.config === null)
+    && (order.kind === "open" ? validConfig(order.config, market) : order.config === null)
     && (!Object.hasOwn(order, "scalpMinutes") || validScalpMinutes(order.scalpMinutes))
     && timestamp(order.time) && (market === "futures" ? timestamp(order.fundingDue) : order.fundingDue === null) && statuses.has(order.status);
 }
@@ -46,7 +46,7 @@ function validPosition(position, market) {
   return isPlain(position) && matches(position.uid, UID) && matches(position.symbol, SYMBOL) && position.symbol === position.base + "USDT"
     && DIRECTION.includes(position.side) && (market === "futures" || position.side === "long")
     && validPositionIndex(position, market, position.side)
-    && positive(position.qty) && positive(position.entryPrice) && positive(position.basis) && validSavedHold(position)
+    && positive(position.qty) && positive(position.entryPrice) && positive(position.basis) && validSavedHold(position, market)
     && (!Object.hasOwn(position, "scalpMinutes") || validScalpMinutes(position.scalpMinutes))
     && decimal(position.priceStep) && positive(Number(position.priceStep))
     && number(position.entryFee) && nonnegative(position.balanceBefore) && timestamp(position.openedAt)
@@ -71,7 +71,7 @@ function validFundingReview(review, market) {
 
 function validateState(state, environment, market) {
   const keys = Object.keys(initialState(environment));
-  if (!fields(state, keys) || state.environment !== environment || (state.config !== null && !validConfig(state.config))
+  if (!fields(state, keys) || state.environment !== environment || (state.config !== null && !validConfig(state.config, market))
       || (state.position !== null && !validPosition(state.position, market))
       || (state.pending !== null && !validPending(state.pending, market))
       || !Array.isArray(state.orders) || state.orders.length > MAX_ORDERS || !state.orders.every(order => validHistory(order, market))
