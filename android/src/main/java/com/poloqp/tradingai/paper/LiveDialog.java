@@ -219,7 +219,9 @@ final class LiveDialog {
         JSONObject stats = snapshot.optJSONObject("results");
         String result = "Dzisiaj netto " + money(stats,"net") + " USDT · zamknięte " + (stats == null ? "—" : stats.optInt("closed"))
             + "\nProwizje " + money(stats,"fees") + " · funding " + money(stats,"funding") + " USDT · niezrealizowane " + money(stats,"unrealized") + " USDT";
-        String text = result + "\nStrategie: " + (snapshot.optBoolean("scalpDemo") ? "Scalping Demo" : HomeTradingControls.strategies(snapshot.optJSONArray("selection"))) + policyDescription() + "\n" + (running() ? venueName + " włączony" : protecting ? "Wejścia wstrzymane · ochrona pozycji działa" : venueName + " wstrzymany")
+        String statusText = closing ? "Zamykanie pozycji" : protecting ? HomeTradingControls.POSITION_PROTECTION
+            : running() ? venueName + " włączony" : venueName + " wstrzymany";
+        String text = result + "\nStrategie: " + (snapshot.optBoolean("scalpDemo") ? "Scalping Demo" : HomeTradingControls.strategies(snapshot.optJSONArray("selection"))) + policyDescription() + "\n" + statusText
             + (credentials ? " · klucz zapisany" : " · dodaj klucz handlowy " + venueName)
             + (snapshot.optJSONObject("config") == null ? "\nZapisz limity dla tego rynku." : "")
             + "\n" + (credentials ? describeConnection(connection) + "\n" : "") + snapshot.optString("message");

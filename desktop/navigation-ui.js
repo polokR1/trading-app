@@ -161,8 +161,12 @@
       const row = homeRows?.find(r => r.id === card.dataset.profile);
       card.disabled = !ready || busy;
       const value = row?.results;
+      const status = row?.closing ? "Zamykanie pozycji"
+        : row?.protecting ? "Nowe wejścia wstrzymane · ochrona pozycji włączona"
+        : row?.canStop ? "Działa" : "Wstrzymany";
+      const text = label => window.poloqpI18n?.text(label) ?? label;
       card.querySelector(".profile-total").textContent = value
-        ? (row.canStop ? "Działa" : "Wstrzymany") + " · dzisiaj " + amount(value.net) : "Oczekiwanie na dane";
+        ? text(status) + " · " + text("dzisiaj") + " " + amount(value.net) : text("Oczekiwanie na dane");
       if (card.dataset.profile !== profile) continue;
       $("profile-totals").textContent = value ? "Zamknięte: " + value.closed + " · Netto: " + amount(value.net)
         + " · Prowizje: " + amount(value.fees) + " · Funding: " + amount(value.funding)

@@ -1,6 +1,6 @@
 # PoloqP Trading AI na Androidzie
 
-Wersja 0.8.0 ma siedem kart handlu. Na karcie Demo wybierasz zwykłe strategie lub scalping. W Live wybierasz model i limity, a każdą sesję uruchamiasz oraz potwierdzasz na telefonie. Aktualizacja korzysta z jednego APK z dotychczasowym identyfikatorem i podpisem.
+Wersja 0.8.1 ma siedem kart handlu. Ekran główny pokazuje stan ochrony pozycji po wstrzymaniu nowych wejść. Na karcie Demo wybierasz zwykłe strategie lub scalping. W Live wybierasz model i limity, a każdą sesję uruchamiasz oraz potwierdzasz na telefonie. Aktualizacja korzysta z jednego APK z dotychczasowym identyfikatorem i podpisem.
 
 
 W wersji 0.7.2 panel Demo i Live uzgadnia czas podpisu z Bybit. Przy błędzie czasu sprawdź połączenie oraz automatyczną datę i godzinę w ustawieniach urządzenia. Panel rozróżnia zapis klucza od wyniku sprawdzenia połączenia. Po zapisaniu klucza wybierz **Sprawdź połączenie**. Panel pokazuje etap, przyczynę, kod Bybit, gdy został zwrócony, i godzinę sprawdzenia.

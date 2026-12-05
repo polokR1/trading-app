@@ -54,7 +54,7 @@ function venueRows(service) {
     const label = venue + " " + name + (view.scalpDemo ? " · Scalping" : "");
     return { ...row(group + "-" + market, group, label, active, view.status, view.message + stats + reason,
       latest(view.lastScan?.time, view.account?.checkedAt, view.pending?.time, view.position?.openedAt), error),
-      canStop: view.running, scalping: view.scalpDemo,
+      canStop: view.running, protecting: view.protecting, closing: view.closing, scalping: view.scalpDemo,
       selection: view.scalpDemo ? ["scalp-demo"] : service.strategyMemory.selected(environment, market),
       results: venueResults(book, view, service.now()) };
   }));
