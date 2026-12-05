@@ -48,7 +48,7 @@ test("standalone monitoring never requests fills or starts a scalp position", ()
 test("experimental scalp Paper opens only explicit fresh public flow; settles and persists observed outcomes", async () => {
   const store = fakeStore(); let now = 1_800_000_000_000, price = 100, ready = true, imbalance = .5;
   const flow = { shortSnapshot: () => ({ ready, imbalance, trades: 40, buyUsdt: 10000, sellUsdt: 2000, lastPrice: price }) };
-  const bybit = () => ({ publicOrderbook: async (market, symbol) => ({ market, symbol, time: now,
+  const bybit = () => ({ tradingQuote: async (_,symbol) => ({symbol, time:now, mark:price, nextFundingAt:now+3600000}), publicOrderbook: async (market, symbol) => ({ market, symbol, time: now,
     bid: price - .01, ask: price, bidTopUsdt: 1000, askTopUsdt: 1000, imbalance: .5, spreadPct: .01 }) });
   const scalp = new ScalpResearch("", { now: () => now, flow, bybit, store });
   const pairs = { futures: ["BTCUSDT"], spot: ["BTCUSDT"] };
@@ -75,14 +75,40 @@ test("experimental scalp Paper opens only explicit fresh public flow; settles an
 
 test("scalp never invents a fill when no fresh quote exists after expiry", async () => {
   let at = 1_800_000_000_000, ready = true;
-  const scalp = new ScalpResearch("", { now: () => at, store: fakeStore(), bybit: () => ({ publicOrderbook: async (market, symbol) => ({
+  const scalp = new ScalpResearch("", { now: () => at, store: fakeStore(), bybit: () => ({ tradingQuote: async (_,symbol) => ({symbol, time:at, mark:100, nextFundingAt:at+3600000}), publicOrderbook: async (market, symbol) => ({
     market, symbol, time: at, bid: 99.99, ask: 100, bidTopUsdt: 1000, askTopUsdt: 1000, imbalance: 1, spreadPct: .01 }) }), flow: { shortSnapshot: () => ({
     ready, trades: 50, buyUsdt: 2000, sellUsdt: 0, imbalance: 1, lastPrice: 100 }) } });
   scalp.configure({ enabled: true, horizonMinutes: 1 }); const pairs = { futures: ["ETHUSDT"] };
   scalp.tick(pairs); await flush(); at += 2000; scalp.tick(pairs); assert.equal(scalp.snapshot().positions.length, 1);
   ready = false; at += 80_000; scalp.tick(pairs);
-  assert.equal(scalp.snapshot().positions.length, 0);
-  assert.equal(scalp.snapshot().discarded, 1);
+  assert.equal(scalp.snapshot().positions.length, 1);
+  assert.equal(scalp.snapshot().discarded, 0);
   assert.equal(scalp.snapshot().history.length, 0);
   scalp.close();
+});
+
+test("scalping resumes its isolated position after stop and restart, settles funding once and keeps balance", async () => {
+  const store = fakeStore();
+  let at = 1800000000000;
+  const due = at + 10000;
+  const api = {
+    publicOrderbook: async (market,symbol) => ({market,symbol,time:at,bid:100,ask:100,imbalance:1,spreadPct:0,bidTopUsdt:2000,askTopUsdt:2000}),
+    tradingQuote: async (_,symbol) => ({symbol,time:at,mark:100,nextFundingAt:at < due ? due : due + 3600000}),
+    linearFundingHistory: async () => ({time:at,complete:true,events:[{time:due,rate:0.001}]})
+  };
+  const flow = {shortSnapshot:() => ({ready:true,trades:50,buyUsdt:2000,sellUsdt:0,imbalance:1,lastPrice:100})};
+  const open = () => new ScalpResearch("", {store,now:()=>at,bybit:()=>api,flow});
+  let book = open();
+  book.configure({enabled:true,leverage:5,maxHoldMinutes:1,feeBps:0,slippageBps:0});
+  const watch = {futures:["BTCUSDT"]};
+  book.tick(watch); await flush(); at += 2000; book.tick(watch);
+  assert.equal(book.positions[0].margin,20);
+  book.configure({enabled:false}); book.close(); book = open();
+  assert.equal(book.active,false); assert.equal(book.positions.length,1);
+  book.configure({enabled:true}); at += 65000;
+  book.tick(watch); await flush(); at += 2000; book.tick(watch);
+  assert.equal(book.positions.length,0);
+  assert.equal(book.state.history[0].fundingUsdt,-0.1);
+  assert.equal(book.state.balance,9999.9);
+  book.close();
 });

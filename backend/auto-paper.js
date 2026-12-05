@@ -339,6 +339,8 @@ class AutoPaper {
           this.scanSettings?.()?.paperSpotHoldMinutes);
         if (!opened) this.poloqFlow?.recordEntry?.("paper-auto", "spot", candidate.symbol, "long", market.time,
           "blocked", "Nie spełnia limitów lub minimalnego rozmiaru pozycji Paper.");
+        if (opened) this.poloqFlow?.record?.("paper-auto", "spot", [candidate], market.time, market.tickers, analysis.settings);
+        if (opened) this.emit("signal-accepted", { strategy: candidate.strategy ?? "model", symbol: candidate.symbol, lastQuoteAt: market.time, lastScanAt: analysis.time, bar: analysis.bar });
         if (opened) entrySignal = { symbol: candidate.symbol, side: "long",
           openedAt: market.time, strategy: candidate.strategy ?? "model" };
       }

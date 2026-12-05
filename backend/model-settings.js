@@ -3,7 +3,7 @@
 const { Store } = require("./store");
 const { SCAN_DEFAULTS, validatePatch } = require("./app-settings");
 const { HOLD_MS, STOP_PCT, TAKE_PCT } = require("./auto-model");
-const { DEFAULT_HOLD_MINUTES } = require("./hold-duration");
+const { marketHoldLimit } = require("./hold-duration");
 
 const ENVIRONMENT = "model-settings";
 const SCAN_FIELDS = Object.keys(SCAN_DEFAULTS);
@@ -52,7 +52,7 @@ function validateProfile(key, settings) {
 
 function inheritedSettings(key, old) {
   const values = { ...old, maxHoldMinutes: key === "paper-auto/spot"
-    ? old.paperSpotHoldMinutes ?? DEFAULT_HOLD_MINUTES : old.paperFuturesHoldMinutes ?? DEFAULT_HOLD_MINUTES };
+    ? old.paperSpotHoldMinutes ?? marketHoldLimit("spot") : old.paperFuturesHoldMinutes ?? marketHoldLimit("futures") };
   return Object.fromEntries(FIELDS[key].map(field => [field, values[field]]));
 }
 

@@ -15,8 +15,8 @@ const failure = (reason, errorCode = "MARKET_UNAVAILABLE") => ({ time: null, che
 // Uses only public read methods. Orders and risk controls are handled by the
 // existing Demo ExchangeBook, independently of any UI-provided environment.
 class ScalpDemoScanner {
-  constructor({ market, bybit, now, poloqFlow }) {
-    Object.assign(this, { market, bybit, now, poloqFlow });
+  constructor({ market, bybit, now, poloqFlow, scanSettings }) {
+    Object.assign(this, { market, bybit, now, poloqFlow, scanSettings });
     this.owner = "scalp-demo/" + market;
     this.catalog = this.news = null;
   }
@@ -60,17 +60,18 @@ class ScalpDemoScanner {
     try {
       const client = this.bybit();
       const { quotes, instruments, news } = await this.marketData(client, signal);
+      const settings = { ...SCAN_DEFAULTS, ...this.scanSettings?.() };
       const prices = new Map(quotes.tickers.map(ticker => [ticker.symbol, ticker]));
       const eligible = instruments.flatMap(instrument => {
         const quote = prices.get(instrument.symbol);
         const marketQuote = quote && { ...quote, mark: quote.mark ?? quote.price, time: quotes.time };
-        if (!liveQuote(marketQuote, instrument.symbol, this.now()) || quote.turnover < SCAN_DEFAULTS.minTurnover
-          || !positive(quote.turnover) || 100 * (quote.ask - quote.bid) / quote.ask > SCAN_DEFAULTS.maxSpreadPct) return [];
+        if (!liveQuote(marketQuote, instrument.symbol, this.now()) || quote.turnover < settings.minTurnover
+          || !positive(quote.turnover) || 100 * (quote.ask - quote.bid) / quote.ask > settings.maxSpreadPct) return [];
         return [{ ticker: quote, instrument }];
       }).sort((a, b) => b.ticker.turnover - a.ticker.turnover);
       if (!this.poloqFlow?.watchCandidates) throw issue("MARKET_UNAVAILABLE");
       const selected = this.poloqFlow.watchCandidates(this.market, eligible, instruments.map(item => item.symbol), this.owner);
-      const reviewed = await Promise.all(selected.map(async ({ ticker, instrument }) => {
+      const reviewed = await Promise.all(selected.slice(0, settings.analysisSize).map(async ({ ticker, instrument }) => {
         const { symbol } = ticker;
         const entry = { symbol, side: "long", strategy: "scalp-demo", score: null, costPct: null, eligible: false };
         if (newsBlocks(instrument, news)) return { ...entry, reason: "Ostrzeżenie w komunikatach Bybit." };
@@ -94,7 +95,7 @@ class ScalpDemoScanner {
       signal.throwIfAborted();
       if (!recent(quotes.time, this.now(), MAX_QUOTE_AGE)) return failure("Skan scalpingu wygasł.");
       this.poloqFlow.record?.("demo-trading", this.market,
-        reviewed.map(item => ({ ...item, netPct: item.score })), quotes.time, prices, SCAN_DEFAULTS);
+        reviewed.map(item => ({ ...item, netPct: item.score })), quotes.time, prices, settings);
       return { time: quotes.time, checked: reviewed.length, reviewed, candidates: reviewed.filter(row => row.eligible)
         .sort((a, b) => b.score - a.score), reason: "Scalping Demo: ocena publicznych transakcji i arkusza." };
     } catch (error) {

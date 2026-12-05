@@ -608,6 +608,7 @@ async function readJson(response, signal) {
 
 class BybitClient {
   #fetch;
+  #publicReads = new Map();
   #now;
   #timeoutMs;
   #clock;
@@ -908,6 +909,14 @@ class BybitClient {
     return { ...balances, hasOpenOrders, marginMode, ...positionState };
   }
 
+  async tradingLeverage(environment, credentials, symbol, leverage, { signal } = {}) {
+    tradingBase(symbol);
+    if (!Number.isInteger(leverage) || leverage < 2 || leverage > 10) throw new BybitError("VALIDATION_ERROR");
+    const connection = tradingConnection(environment, credentials);
+    const body = JSON.stringify({ category: "linear", symbol, buyLeverage: String(leverage), sellLeverage: String(leverage) });
+    await this.#signedRequest(connection.origin, "/v5/position/set-leverage", connection, signal, body);
+  }
+
   async tradingSubmit(environment, market, credentials, order, { signal } = {}) {
     const category = tradingCategory(market);
     const connection = tradingConnection(environment, credentials);
@@ -1149,7 +1158,7 @@ class BybitClient {
       catch (error) {
         if (signal?.aborted) throw new BybitError("BYBIT_UNAVAILABLE");
         if (body === undefined && error.code === "BYBIT_RATE_LIMITED") throw error;
-        throw new BybitError("BYBIT_TIME_SYNC");
+        throw Object.assign(new BybitError("BYBIT_TIME_SYNC"), { clockDetail: error.clockDetail ?? (error.code === "BYBIT_INVALID_RESPONSE" ? "invalid-time" : "unavailable") });
       }
       if (!validTimestamp(clock.time)) throw new BybitError("BYBIT_TIME_SYNC");
       try { return await this.#sendSigned(url, credentials, clock.time, signal, body, rejection); }
@@ -1177,7 +1186,25 @@ class BybitClient {
   }
 
   async #get(url, callerSignal) {
-    return this.#request(url, callerSignal);
+    const route = new URL(url);
+    const shared = route.origin === PUBLIC_ORIGIN && (
+      route.pathname === "/v5/announcements/index" || route.pathname === "/v5/market/kline" ||
+      !route.searchParams.has("symbol") && ["/v5/market/tickers", "/v5/market/instruments-info"].includes(route.pathname));
+    if (!shared) return this.#request(url, callerSignal);
+    if (callerSignal?.aborted) throw new BybitError("BYBIT_UNAVAILABLE");
+    let read = this.#publicReads.get(url);
+    if (!read) {
+      read = this.#request(url).finally(() => this.#publicReads.delete(url));
+      this.#publicReads.set(url, read);
+    }
+    if (!callerSignal) return read;
+    let abort;
+    try {
+      return await Promise.race([read, new Promise((_, reject) => {
+        abort = () => reject(new BybitError("BYBIT_UNAVAILABLE"));
+        callerSignal.addEventListener("abort", abort, {once:true});
+      })]);
+    } finally { callerSignal.removeEventListener("abort", abort); }
   }
 
   async #request(url, callerSignal, auth, body, rejection) {

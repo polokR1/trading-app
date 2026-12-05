@@ -46,10 +46,11 @@ class BybitClock {
     const monotonic = this.#monotonicNow();
     const roundTrip = monotonic - started;
     const offset = time + roundTrip / 2 - wall;
-    if (!(Number.isSafeInteger(time) && time > 0 && roundTrip >= 0 && roundTrip <= MAX_ROUND_TRIP_MS &&
-        Math.abs(wall - startedWall - roundTrip) <= MAX_WALL_CHANGE_MS && Math.abs(offset) <= MAX_OFFSET_MS)) {
-      throw new Error(BYBIT_TIME_SYNC_MESSAGE);
-    }
+    const detail = !Number.isSafeInteger(time) || time <= 0 ? "invalid-time"
+      : !(roundTrip >= 0 && roundTrip <= MAX_ROUND_TRIP_MS) ? "round-trip"
+      : Math.abs(wall - startedWall - roundTrip) > MAX_WALL_CHANGE_MS ? "clock-jump"
+      : !(Math.abs(offset) <= MAX_OFFSET_MS) ? "offset" : null;
+    if (detail) throw Object.assign(new Error(BYBIT_TIME_SYNC_MESSAGE), { clockDetail: detail });
     return { wall, monotonic, offset };
   }
 

@@ -32,25 +32,26 @@
       <div class="home-heading"><h2 id="home-heading">Co chcesz zrobić?</h2><p class="muted hint">Wybierz narzędzie lub rynek. Każdy automat uruchamiasz osobno.</p></div>
       <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
       <div class="home-grid">
+        <button id="home-spot" data-profile="paper-spot" type="button" class="home-action"><strong>Auto Spot</strong><span>Symulacja kupna i sprzedaży za wirtualne USDT.</span><small class="profile-total"></small></button>
+        <button id="home-futures" data-profile="paper-futures" type="button" class="home-action"><strong>Auto Futures</strong><span>Symulacja pozycji long i short z depozytem.</span><small class="profile-total"></small></button>
+        <button id="home-scalping" data-profile="paper-scalp" type="button" class="home-action"><strong>Auto Scalping</strong><span>Symulacja krótkich sygnałów z publicznych transakcji i arkusza.</span><small class="profile-total"></small></button>
+        <button id="home-demo-spot" data-profile="demo-spot" type="button" class="home-action"><strong>Demo Spot</strong><span>Zlecenia Spot na koncie demonstracyjnym Bybit.</span><small class="profile-total"></small></button>
+        <button id="home-demo-futures" data-profile="demo-futures" type="button" class="home-action"><strong>Demo Futures</strong><span>Kontrakty na koncie demonstracyjnym Bybit.</span><small class="profile-total"></small></button>
+        <button id="home-live-spot" data-profile="live-spot" type="button" class="home-action"><strong>Live Spot</strong><span>Rzeczywisty rachunek Spot. Start wymaga potwierdzenia.</span><small class="profile-total"></small></button>
+        <button id="home-live-futures" data-profile="live-futures" type="button" class="home-action"><strong>Live Futures</strong><span>Kontrakty za rzeczywiste środki. Start wymaga potwierdzenia.</span><small class="profile-total"></small></button>
         <button id="home-models" type="button" class="home-action"><strong>Modele aplikacji</strong><span>Wybór strategii i filtrów</span></button>
         <button id="home-trained-models" type="button" class="home-action"><strong>Wytrenowane modele</strong><span>Biblioteka, trening i udostępnianie</span></button>
-        <button id="home-spot" type="button" class="home-action" data-i18n-skip disabled><strong>Uruchom handel Spot</strong><span>Paper · Bybit Demo · Live</span></button>
-        <button id="home-futures" type="button" class="home-action" data-i18n-skip disabled><strong>Uruchom handel Futures</strong><span>Paper · Bybit Demo · Live</span></button>
-        <button id="home-scalping" type="button" class="home-action" data-i18n-skip disabled><strong>Uruchom scalping</strong><span>Paper · Bybit Demo</span></button>
         <button id="home-activity" type="button" class="home-action"><strong>Podgląd działań</strong><span>Decyzje, sygnały i dziennik</span></button>
       </div>
-      <p id="home-trading-feedback" class="muted hint" role="status" aria-live="polite" data-i18n-skip hidden></p>
+
     </section>
-    <dialog id="home-stop-dialog" aria-labelledby="home-stop-heading" aria-describedby="home-stop-note">
-      <div class="panel-head"><h2 id="home-stop-heading">Wybierz automat do wstrzymania</h2><button id="home-stop-back" type="button" autofocus>Wróć</button></div>
-      <p id="home-stop-note" class="muted">Wybierz jeden aktywny automat. W Bybit zatrzymanie nowych wejść pozostawia ochronę pozycji.</p>
-      <div id="home-stop-choices" class="actions" data-i18n-skip></div>
-    </dialog>
+
     <dialog id="workspace-dialog" class="workspace-dialog" aria-labelledby="workspace-heading">
       <div class="workspace-head">
         <div><h2 id="workspace-heading">Szczegóły i ustawienia</h2><p id="workspace-engine-status" class="muted hint" role="status"></p></div>
         <div class="header-actions"><button id="open-settings" type="button">Ustawienia</button><button id="open-help" type="button">Pomoc</button><button id="workspace-close" type="button" class="primary" autofocus>Wróć do menu</button></div>
       </div>
+      <section id="profile-results" class="panel" hidden><h3>Dzisiejszy wynik</h3><p id="profile-totals"></p><p id="profile-status"></p><small id="profile-model"></small><div id="profile-policy"><label>Źródło strategii Poloq <select id="profile-model-select"></select></label> <button type="button" id="profile-save-policy">Zapisz źródło</button><small> Wybór działa, gdy włączysz strategię Poloq. Przypięty model musi przejść walidację dla tej pary.</small><p role="status" id="profile-policy-feedback"></p></div><button id="profile-demo-scalp" type="button" hidden>Ustaw scalping Bybit Demo</button></section>
       <section id="workspace-launch-options" class="workspace-launch-options" aria-labelledby="workspace-launch-title" hidden>
         <h3 id="workspace-launch-title">Wybierz tryb handlu</h3>
         <div class="actions"><label id="workspace-model-market-control" hidden>Rynek<select id="workspace-model-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label><button id="workspace-paper" type="button">Paper · symulacja</button><button id="workspace-demo" type="button">Bybit Demo · środki demonstracyjne</button><button id="workspace-live" type="button" class="workspace-live-button">Bybit Live · rzeczywiste środki</button></div>
@@ -406,7 +407,7 @@
               <label>Minimalny obrót 24 h (USDT)<input id="paper-spot-model-turnover" type="number" min="100000" max="10000000000" step="100000" aria-describedby="paper-spot-model-turnover-note" required><small id="paper-spot-model-turnover-note">Pary z niższym obrotem w ostatnich 24 godzinach są pomijane.</small></label>
               <label>Maksymalny spread (%)<input id="paper-spot-model-spread" type="number" min="0.01" max="1" step="0.01" aria-describedby="paper-spot-model-spread-note" required><small id="paper-spot-model-spread-note">Różnica między ceną sprzedaży (ask) i kupna (bid) jako procent ceny ask.</small></label>
               <label>Liczba analizowanych par<input id="paper-spot-model-batch" type="number" min="1" max="24" step="1" aria-describedby="paper-spot-model-batch-note" required><small id="paper-spot-model-batch-note">Maksymalna liczba par ocenianych dokładnie podczas jednego skanu.</small></label>
-              <label>Maksymalny czas pozycji (min)<input id="paper-spot-model-hold" type="number" min="60" max="240" step="15" aria-describedby="paper-spot-model-hold-note" required><small id="paper-spot-model-hold-note">Po tym czasie automat próbuje zamknąć pozycję. Limit zapisuje się przy otwarciu.</small></label>
+              <label>Maksymalny czas pozycji (min)<input id="paper-spot-model-hold" type="number" min="60" max="1440" step="15" aria-describedby="paper-spot-model-hold-note" required><small id="paper-spot-model-hold-note">Po tym czasie automat próbuje zamknąć pozycję. Limit zapisuje się przy otwarciu.</small></label>
             </div>
             <fieldset id="daily-goal-settings" disabled>
               <legend class="visually-hidden">Dzienny cel zysku Auto Paper</legend>
@@ -518,7 +519,7 @@
         </dl>
         <p id="futures-risk-description" class="muted hint footnote">Poziom ryzyka ustala budżet straty na pozycję, limity liczby pozycji i zaangażowania oraz próg obsunięcia.</p>
         <div class="actions futures-leverage-controls"><label>Dźwignia Paper<select id="futures-paper-leverage" disabled><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="5">5×</option><option value="6">6×</option><option value="7">7×</option><option value="8">8×</option><option value="9">9×</option><option value="10">10×</option></select></label><button id="futures-paper-leverage-save" type="button" disabled>Zapisz dźwignię Paper</button><span id="futures-paper-leverage-status" class="muted hint" role="status">—</span></div>
-        <p class="muted footnote">Model depozytu izolowanego Paper uwzględnia wybraną dźwignię, umowną prowizję 0,06% od wykonania oraz depozyt utrzymania 0,5%. Zmiana dźwigni wymaga zatrzymanego automatu bez otwartych pozycji i zaległego fundingu. Nie zmienia dźwigni Bybit Live (1×).</p>
+        <p class="muted footnote">Model depozytu izolowanego Paper uwzględnia wybraną dźwignię, umowną prowizję 0,06% od wykonania oraz depozyt utrzymania 0,5%. Zmiana dźwigni wymaga zatrzymanego automatu bez otwartych pozycji i zaległego fundingu. Ustawienia Bybit Live zapisujesz osobno.</p>
       </section>
       <section class="metrics auto-metrics futures-metrics financial-metrics" aria-label="Wynik rachunku Futures Paper">
         <div><span>Dostępne środki</span><strong id="futures-cash">—</strong></div>
@@ -898,7 +899,8 @@
                 <label>Stop loss (%)<input id="exchange-stop-loss" type="number" min="0.10" max="20" step="0.01" aria-describedby="exchange-stop-loss-note" required><small id="exchange-stop-loss-note">Próg ruchu ceny przeciw pozycji, po którym automat próbuje ją zamknąć.</small></label>
                 <label>Próg uruchomienia stopu kroczącego (%)<input id="exchange-trail-activation" type="number" min="0.10" max="50" step="0.01" aria-describedby="exchange-trail-activation-note" required><small id="exchange-trail-activation-note">Korzystna zmiana ceny od wejścia, która uruchamia stop kroczący.</small></label>
                 <label>Odstęp stopu kroczącego (%)<input id="exchange-trail-distance" type="number" min="0.10" max="20" step="0.01" aria-describedby="exchange-trail-distance-note" required><small id="exchange-trail-distance-note">Odstęp stopu od najlepszej ceny zaobserwowanej po wejściu.</small></label>
-                <label>Limit czasu przed aktywacją stopu (min)<input id="exchange-max-hold" type="number" min="60" max="240" step="15" value="60" aria-describedby="exchange-max-hold-note" required><small id="exchange-max-hold-note">Po tym czasie automat próbuje zamknąć pozycję, jeśli stop kroczący czeka na aktywację.</small></label>
+                <label id="exchange-leverage-field">Dźwignia Futures (1–10×)<input id="exchange-leverage" type="number" value="1" min="1" max="10" step="1"><small>Start zezwala ustawić dźwignię na wolnym kontrakcie po sprawdzeniu progu ryzyka.</small></label>
+                <label>Maksymalny czas pozycji (min)<input id="exchange-max-hold" type="number" min="60" max="240" step="15" value="60" aria-describedby="exchange-max-hold-note" required><small id="exchange-max-hold-note">Po upływie limitu automat próbuje zamknąć pozycję. Stop może zadziałać wcześniej.</small></label>
               </div>
               <div class="actions save-actions"><button id="exchange-config-save" type="submit" class="primary" disabled>Zapisz limity</button></div>
             </fieldset>
@@ -1014,11 +1016,12 @@
         <p id="research-scalp-status" class="connection-state" role="status">Oczekiwanie na stan…</p>
         <form id="research-scalp-form"><div class="fields research-fields">
           <label>Rynek<select id="research-scalp-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
-          <label>Horyzont<select id="research-scalp-horizon"><option value="1">1 minuta</option><option value="3" selected>3 minuty</option><option value="5">5 minut</option></select></label>
+          <label>Limit pozycji (min)<input id="research-scalp-limit" type="number" min="1" max="240" value="240" required><small>Po limicie wyjście wymaga świeżej ceny.</small></label>
+          <label>Dźwignia Futures<input id="research-scalp-leverage" type="number" min="1" max="10" value="1" required><small>Nominał podzielony przez dźwignię określa zajęty depozyt.</small></label>
           <label>Symulowana wartość (USDT)<input id="research-scalp-notional" type="number" min="1" max="100000" step="0.01" value="100" required></label>
           <label>Prowizja na stronę (bps)<input id="research-scalp-fee" type="number" min="0" max="100" step="0.01" value="6" required></label>
           <label>Poślizg na stronę (bps)<input id="research-scalp-slippage" type="number" min="0" max="100" step="0.01" value="2" required></label>
-        </div><div class="actions"><button class="primary" id="research-scalp-start" type="submit">Uruchom Scalping Paper</button><button id="research-scalp-stop" type="button" class="danger">Zatrzymaj badanie</button><button id="research-scalp-train" type="button">Otwórz raport archiwalny 1/3/5 min</button></div></form>
+        </div><div class="actions"><button class="primary" id="research-scalp-start" type="submit">Uruchom Scalping Paper</button><button id="research-scalp-stop" type="button" class="danger">Zatrzymaj Scalping Paper</button><button id="research-scalp-train" type="button">Otwórz raport archiwalny 1/3/5 min</button></div></form>
         <p id="research-scalp-feedback" class="action-status" role="status"></p>
         <p class="muted hint" id="research-scalp-assumptions"></p><p class="muted hint" id="research-scalp-validation"></p>
         <div class="metrics financial-metrics research-metrics"><div><small>Zamknięte symulacje</small><strong id="research-scalp-closed">—</strong></div><div><small>Udział zysków</small><strong id="research-scalp-wins">—</strong></div><div><small>Netto (USDT)</small><strong id="research-scalp-net">—</strong></div><div><small>Koszty (USDT)</small><strong id="research-scalp-fees">—</strong></div></div>
@@ -1267,7 +1270,7 @@
         <div><dt>Limit zlecenia (USDT)</dt><dd id="exchange-confirm-order" data-i18n-skip>—</dd></div>
         <div><dt>Limit ekspozycji (USDT)</dt><dd id="exchange-confirm-exposure" data-i18n-skip>—</dd></div>
         <div><dt>Dzienny limit straty (USDT)</dt><dd id="exchange-confirm-daily-loss" data-i18n-skip>—</dd></div>
-        <div><dt>Limit czasu przed aktywacją stopu (min)</dt><dd id="exchange-confirm-hold" data-i18n-skip>—</dd></div>
+        <div><dt>Maksymalny czas pozycji (min)</dt><dd id="exchange-confirm-hold" data-i18n-skip>—</dd></div>
       </dl>
       <p id="exchange-confirm-position" data-i18n-skip hidden></p>
       <p id="exchange-confirm-policy" class="muted" data-i18n-skip hidden></p>

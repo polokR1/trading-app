@@ -11,7 +11,7 @@ const MAX_LINE_BYTES = 32 * 1024;
 const MAX_CANDIDATES = 64;
 const FILE_PATTERN = /^diagnostics-\d{4}-\d{2}-\d{2}-\d{6}\.jsonl$/;
 const EVENTS = new Set(["session-start", "session-end", "engine-start", "engine-stop", "scan-complete",
-  "quote-error", "scan-error", "trade-open", "trade-close", "daily-goal", "risk-stop", "state-transition",
+  "quote-error", "scan-error", "signal-accepted", "trade-open", "trade-close", "daily-goal", "risk-stop", "state-transition",
   "heartbeat", "operation-error", "operation-complete", "worker-start", "worker-stop", "worker-error", "funding", "account-read",
   "renderer-error", "main-error"]);
 const REASON_TEXT = Object.freeze({
@@ -95,6 +95,8 @@ const ENUMS = {
   status: new Set(["stopped", "waiting", "running", "protecting", "halted", "daily-goal", "day-limit", "checking", "starting", "ready", "error", "idle"]),
   previousStatus: new Set(["stopped", "waiting", "running", "halted", "daily-goal", "starting", "ready", "error", "idle"]),
   action: new Set(["pause", "observe"]), operation: OPERATIONS, reasonCode: REASONS, errorCode: ERRORS,
+  strategy: new Set(["model", "poloq", "trend", "breakout", "scalp-demo"]),
+  clockDetail: new Set(["unavailable", "invalid-time", "round-trip", "clock-jump", "offset"]),
   readStage: new Set(TRADING_READ_STAGES)
 };
 const TIMESTAMPS = new Set(["time", "lastQuoteAt", "lastScanAt", "startedAt", "endsAt", "reachedAt", "openedAt", "closedAt", "bar", "newsTime"]);
@@ -121,6 +123,7 @@ function diagnosticErrorCode(value) {
 function diagnosticReadFailure(error) {
   if (!ENUMS.readStage.has(error?.readStage)) return null;
   return { readStage: error.readStage, code: diagnosticErrorCode(error),
+    ...(ENUMS.clockDetail.has(error.clockDetail) ? { clockDetail: error.clockDetail } : {}),
     exchangeCode: exchangeCode(error.exchangeCode) ? error.exchangeCode : null };
 }
 

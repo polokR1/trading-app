@@ -121,18 +121,19 @@ if (!process.versions.electron) {
     for (const [id, selector] of [
       ["home-models", "#paper-spot-model-strategy-panel"], ["home-trained-models", "#research-model-list"],
       ["home-spot", "#auto-start"], ["home-futures", "#futures-start"], ["home-scalping", "#research-scalp-paper-panel"],
+      ...["live-spot", "live-futures", "demo-spot", "demo-futures"].map(id => ["home-" + id, "#profile-results"]),
       ["home-activity", "#research-activity-groups"]
     ]) {
       await page(window, `document.getElementById(${JSON.stringify(id)}).click()`);
       await until(window, "document.getElementById('workspace-dialog').open", id + " opens workspace");
       assert.equal(await page(window, "document.getElementById('workspace-dialog').open"), true);
       assert.equal(await visible(window, selector), true, id + " navigates to its workspace");
-      if (id === "home-futures") {
-        await page(window, "document.getElementById('workspace-live').click()");
-        assert.equal(await page(window, "document.getElementById('exchange-market').value"), "futures");
-        assert.equal(await page(window, "document.getElementById('exchange-environment').value"), "live-trading");
+      if (id.startsWith("home-live-") || id.startsWith("home-demo-")) {
+        const [, venue, market] = id.split("-");
+        assert.equal(await page(window, "document.getElementById('exchange-market').value"), market);
+        assert.equal(await page(window, "document.getElementById('exchange-environment').value"), venue + "-trading");
         assert.equal(await page(window, "document.getElementById('exchange-confirmation').open"), false);
-        assert.equal((await exchangeSnapshot(window, "live-trading", "futures")).running, false);
+        assert.equal((await exchangeSnapshot(window, venue + "-trading", market)).running, false);
       }
       if (id === "home-trained-models") {
         await until(window, "!document.getElementById('research-model-import').disabled", "model import control ready");
@@ -159,54 +160,16 @@ if (!process.versions.electron) {
     assert.equal((await page(window, "window.poloqp.researchSnapshot()")).snapshot.scalp.active, false);
     await page(window, "document.getElementById('home-spot').click()");
     await until(window, "document.getElementById('workspace-dialog').open", "Spot launcher restored");
-    await page(window, "document.getElementById('workspace-demo').click(); document.getElementById('workspace-close').click()");
+    await page(window, "document.getElementById('workspace-close').click()");
     await page(window, "document.getElementById('home-details').click()");
     assert.equal(await visible(window, ".mode-tabs"), true);
   }
   async function exerciseHomeToggle(window) {
-    const sample = (await page(window, "window.poloqp.activitySnapshot()")).snapshot;
-    const stops = [], active = new Set(["paper-spot", "paper-futures", "live-futures", "paper-scalp", "demo-spot"]);
-    const original = runtime.client.command;
-    runtime.client.command = function (request) {
-      if (request.type === "activitySnapshot") return Promise.resolve({ ok: true, snapshot: { at: Date.now(),
-        rows: sample.rows.map(row => ({ ...row, active: active.has(row.id), canStop: active.has(row.id), scalping: row.id === "demo-spot" })) } });
-      let stopped = null;
-      if (request.type === "autoStop") stopped = "paper-spot";
-      if (request.type === "futuresAutoStop") stopped = "paper-futures";
-      if (request.type === "scalpConfigure" && request.options.enabled === false) stopped = "paper-scalp";
-      if (request.type === "exchangeStop") stopped = request.environment.split("-")[0] + "-" + request.market;
-      if (!stopped) return original.call(this, request);
-      stops.push(stopped);
-      active.delete(stopped);
-      return Promise.resolve({ ok: true, snapshot: {} });
-    };
-    const click = id => page(window, `document.getElementById(${JSON.stringify(id)}).click()`);
-    const action = (id, value) => until(window, `document.getElementById(${JSON.stringify(id)}).dataset.action === ${JSON.stringify(value)}`, id + " is " + value);
-    try {
-      await click("workspace-close");
-      await action("home-spot", "stop");
-      await click("home-spot");
-      await action("home-spot", "start");
-      assert.deepEqual(stops, ["paper-spot"], "regular Spot toggle does not stop Demo scalp");
-      await click("home-futures");
-      await until(window, "document.getElementById('home-stop-dialog').open", "two Futures modes require a choice");
-      assert.deepEqual(await page(window, "[...document.querySelectorAll('#home-stop-choices button')].map(button => button.dataset.stopId)"), ["paper-futures", "live-futures"]);
-      assert.deepEqual(stops, ["paper-spot"], "chooser does not act before user selection");
-      await page(window, "document.querySelector('[data-stop-id=paper-futures]').click()");
-      await until(window, "!document.getElementById('home-futures').disabled && !document.getElementById('home-stop-dialog').open", "Futures Paper paused");
-      assert.equal(await page(window, "document.getElementById('home-futures').querySelector('span').textContent"), "Bybit Live Futures");
-      await click("home-futures");
-      await action("home-futures", "start");
-      assert.deepEqual(stops, ["paper-spot", "paper-futures", "live-futures"]);
-      await click("home-scalping");
-      await until(window, "document.getElementById('home-stop-dialog').open", "two scalp modes require a choice");
-      await page(window, "document.querySelector('[data-stop-id=paper-scalp]').click()");
-      await until(window, "!document.getElementById('home-scalping').disabled && !document.getElementById('home-stop-dialog').open", "Paper scalp paused");
-      await click("home-scalping");
-      await action("home-scalping", "start");
-      assert.deepEqual(stops, ["paper-spot", "paper-futures", "live-futures", "paper-scalp", "demo-spot"]);
-    } finally { runtime.client.command = original; }
-    await click("home-details");
+    await page(window, "document.getElementById('workspace-close').click(); document.getElementById('home-futures').click()");
+    await until(window, "document.getElementById('profile-results').checkVisibility()", "profile totals visible");
+    assert.equal(await visible(window, "#paper-futures-model-hold"), true);
+    assert.equal(await page(window, "document.querySelectorAll('[data-profile]').length"), 7);
+    await page(window, "document.getElementById('workspace-close').click(); document.getElementById('home-details').click()");
   }
   async function exerciseResearchCenter(window) {
     await page(window, "document.getElementById('paper-tab').click()");

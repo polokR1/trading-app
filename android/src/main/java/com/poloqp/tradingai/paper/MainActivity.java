@@ -167,21 +167,20 @@ public final class MainActivity extends Activity {
 
     private void setupLauncher() {
         LinearLayout actions = findViewById(R.id.launcher_actions);
+        PoloqTrainingDialog.button(findViewById(R.id.spot_options), "Wybierz modele Spot", () -> PoloqTrainingDialog.loadStrategies(this, PaperService.SPOT, "Auto Spot"));
+        PoloqTrainingDialog.button(findViewById(R.id.futures_options), "Wybierz modele Futures", () -> PoloqTrainingDialog.loadStrategies(this, PaperService.FUTURES, "Auto Futures"));
+        homeTrading = new HomeTradingControls(this, findViewById(R.id.home_trading_status), findViewById(R.id.card_results));
+        homeTrading.add(actions, "paper-spot", "Auto Spot", "Kupno i sprzedaż za wirtualne USDT.", () -> openPaperCard(0));
+        homeTrading.add(actions, "paper-futures", "Auto Futures", "Symulacja long i short z depozytem.", () -> openPaperCard(1));
+        homeTrading.add(actions, "paper-scalp", "Auto Scalping", "Krótkie sygnały z przepływu i arkusza.", () -> openDetail(1, PAPER_SCALPING));
+        homeTrading.add(actions, "demo-spot", "Demo Spot", "Zlecenia Spot na koncie demonstracyjnym.", () -> researchCenter.openDemo(PaperService.SPOT));
+        homeTrading.add(actions, "demo-futures", "Demo Futures", "Kontrakty na koncie demonstracyjnym.", () -> researchCenter.openDemo(PaperService.FUTURES));
+        homeTrading.add(actions, "live-spot", "Live Spot", "Rzeczywisty rachunek Spot. Start wymaga potwierdzenia.", () -> openLiveCard(PaperService.SPOT));
+        homeTrading.add(actions, "live-futures", "Live Futures", "Kontrakty za rzeczywiste środki. Start wymaga potwierdzenia.", () -> openLiveCard(PaperService.FUTURES));
         PoloqTrainingDialog.button(actions, "Modele aplikacji", this::showApplicationModels);
         PoloqTrainingDialog.button(actions, "Wytrenowane modele", () -> openDetail(3, 1));
-        Button launchSpot = PoloqTrainingDialog.button(actions, "Uruchom handel Spot", () -> {});
-        Button launchFutures = PoloqTrainingDialog.button(actions, "Uruchom handel Futures", () -> {});
-        Button launchScalp = PoloqTrainingDialog.button(actions, "Uruchom scalping", () -> {});
-        homeTrading = new HomeTradingControls(this, findViewById(R.id.home_trading_status),
-            launchSpot, () -> chooseTradingEnvironment(PaperService.SPOT),
-            launchFutures, () -> chooseTradingEnvironment(PaperService.FUTURES), launchScalp, this::chooseScalpingEnvironment);
         PoloqTrainingDialog.button(actions, "Podgląd działań", () -> openDetail(6, 0));
         PoloqTrainingDialog.button(actions, "Więcej informacji i ustawień", () -> openDetail(4, 0));
-        for (int i = 0; i < actions.getChildCount(); i++) {
-            Button action = (Button) actions.getChildAt(i);
-            action.setMinHeight(Math.round(52 * getResources().getDisplayMetrics().density));
-            action.setTextSize(16);
-        }
         findViewById(R.id.back_to_home).setOnClickListener(v -> openDetail(0, 0));
     }
 
@@ -199,29 +198,14 @@ public final class MainActivity extends Activity {
         details.show();
     }
 
-    private void chooseTradingEnvironment(int market) {
-        String name = market == PaperService.SPOT ? "Spot" : "Futures";
-        new AlertDialog.Builder(this).setTitle("Uruchom handel " + name)
-            .setItems(new String[]{"Paper – lokalna symulacja", "Bybit Demo – test giełdowy scalpingu", "Bybit Live – rzeczywiste środki"}, (dialog, which) -> {
-                if (which == 0) {
-                    int index = market == PaperService.SPOT ? 0 : 1;
-                    paperSubpages[index] = 0;
-                    openDetail(1, index);
-                } else if (which == 1) {
-                    researchCenter.openDemo(market);
-                } else {
-                    openDetail(2, 0);
-                    liveDialog.selectMarket(market);
-                }
-            }).setNegativeButton(android.R.string.cancel, null).show();
+    private void openPaperCard(int index) {
+        paperSubpages[index] = 0;
+        openDetail(1, index);
     }
 
-    private void chooseScalpingEnvironment() {
-        new AlertDialog.Builder(this).setTitle("Uruchom scalping")
-            .setItems(new String[]{"Paper Spot – lokalna symulacja", "Paper Futures – lokalna symulacja"}, (dialog, which) -> {
-                openDetail(1, PAPER_SCALPING);
-                researchCenter.selectScalpMarket(which == 0 ? PaperService.SPOT : PaperService.FUTURES);
-            }).setNegativeButton(android.R.string.cancel, null).show();
+    private void openLiveCard(int market) {
+        openDetail(2, 0);
+        liveDialog.selectMarket(market);
     }
 
     private void openDetail(int page, int section) {
@@ -324,6 +308,7 @@ public final class MainActivity extends Activity {
                 });
                 if (paperPage == 0) showOnly(section, R.id.spot_overview, R.id.spot_history, R.id.spot_options);
                 else showOnly(section, R.id.futures_overview, R.id.futures_history, R.id.futures_options);
+                if (section == 0) findViewById(paperPage == 0 ? R.id.spot_options : R.id.futures_options).setVisibility(View.VISIBLE);
             } else tabs(R.id.paper_tabs, new String[0], 0, ignored -> {});
         }
         if (visible == 2) liveDialog.setSection(subPage);
@@ -339,7 +324,10 @@ public final class MainActivity extends Activity {
         }
         researchCenter.setActive(resumed && visible == 4);
         activityOverview.setActive(resumed && visible == 7);
-        homeTrading.setActive(resumed && visible == 0);
+        String profile = mainPage != 1 ? null : paperPage == 0 ? "paper-spot" : paperPage == 1 ? "paper-futures"
+            : paperPage == PAPER_SCALPING ? "paper-scalp" : null;
+        homeTrading.show(profile);
+        homeTrading.setActive(resumed && (visible == 0 || profile != null));
         if (visible == 6) intelligencePanel.setSection(subPage);
         intelligencePanel.setActive(resumed && visible == 6);
         if (scrollToTop) ((ScrollView) findViewById(R.id.content_scroll)).scrollTo(0, 0);

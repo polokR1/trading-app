@@ -53,9 +53,11 @@ test("existing Application Settings keep the forecast horizon and store separate
 
   let settings = new AppSettings(root);
   try {
-    assert.equal(settings.snapshot().settings.paperSpotHoldMinutes, 60);
-    assert.equal(settings.snapshot().settings.paperFuturesHoldMinutes, 60);
+    assert.equal(settings.snapshot().settings.paperSpotHoldMinutes, 1440);
+    assert.equal(settings.snapshot().settings.paperFuturesHoldMinutes, 240);
     assert.throws(() => settings.save({ settings: { paperSpotHoldMinutes: 61 } }), { code: "VALIDATION_ERROR" });
+    assert.throws(() => settings.save({ settings: { paperFuturesHoldMinutes: 255 } }), {code:"VALIDATION_ERROR"});
+    settings.save({ settings: { paperSpotHoldMinutes: 1440 } });
     settings.save({ settings: { paperSpotHoldMinutes: 90, paperFuturesHoldMinutes: 120 } });
   } finally { settings.close(); }
   settings = new AppSettings(root);
@@ -67,4 +69,13 @@ test("existing Application Settings keep the forecast horizon and store separate
     assert.equal(view.settings.paperSpotHoldMinutes, 90);
     assert.equal(view.settings.paperFuturesHoldMinutes, 120);
   } finally { settings.close(); }
+});
+
+test("Spot 24-hour limit holds through 23:59 and exits on a fresh quote at the deadline", () => {
+  const state = spot.initialize();
+  assert.ok(spot.openPosition(state, pair, spot.figures(state, quotes), TIME, TIME, 1440));
+  const saved = structuredClone(state);
+  spot.validate(saved);
+  assert.equal(spot.closePositions(saved, quotes, TIME + 1439 * MINUTE), 0);
+  assert.equal(spot.closePositions(saved, quotes, TIME + 1440 * MINUTE), 1);
 });

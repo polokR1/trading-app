@@ -10,7 +10,6 @@ header p { margin: 7px 0 0; }
 .home-action span { font-size: .91rem; color: #afc0d5; line-height: 1.4; }
 .home-action[data-action="stop"] { border-color: #a25364; background: #302129; }
 .home-action[data-action="stop"]:hover { border-color: #ff9d9d; background: #412735; }
-#home-stop-dialog { max-width: 560px; }
 .workspace-dialog { width: min(1220px, calc(100vw - 24px)); max-width: none; max-height: calc(100vh - 24px); padding: 18px 22px; overscroll-behavior: contain; }
 .workspace-head { position: sticky; top: -18px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; background: #151e2a; border-bottom: 1px solid #344760; padding: 12px 0; margin-bottom: 12px; }
 .workspace-head h2 { font-size: 1.25rem; }
@@ -305,3 +304,11 @@ footer p { margin-bottom: 0; }
 .intel-cell-note { display: block; color: #a0afc0; font-size: .76rem; line-height: 1.4; margin-top: 4px; }
 .intel-coverage { margin: 8px 0; }
 @media (max-width: 550px) { .poloq-train-fields { grid-template-columns: minmax(0, 1fr); } }
+
+.profile-total { font-variant-numeric: tabular-nums; color: var(--text); }
+.workspace-dialog.trade-profile .mode-tabs,
+.workspace-dialog.trade-profile #exchange-environment,
+.workspace-dialog.trade-profile #exchange-market,
+.workspace-dialog.trade-profile label:has(> #exchange-market),
+.workspace-dialog.trade-profile label:has(> #exchange-environment) { display: none; }
+.workspace-dialog.trade-profile .trade-action-hidden { display: none; }

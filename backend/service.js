@@ -593,9 +593,11 @@ class TradingService {
         throw error("VALIDATION_ERROR", "Nie można zmienić ustawień obserwacji Poloq.");
       if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
       const market = command.options?.market;
-      if (!schema.MARKETS.includes(market) || [market === "spot" ? "paper-auto" : "paper-futures", "demo-trading", "live-trading"].some(env => this.isModelActive(env, market))
-          || (this.scalp?.active && this.scalp.state.settings.market === market))
-        throw error("VALIDATION_ERROR", "Zatrzymaj automaty na tym rynku przed zmianą wyboru modelu i monitorowanych par.");
+      const venue = command.options?.environment;
+      const owners = venue == null ? [market === "spot" ? "paper-auto" : "paper-futures", "demo-trading", "live-trading"] : [venue];
+      if (!schema.MARKETS.includes(market) || owners.some(env => this.isModelActive(env, market)) ||
+          (!venue && this.scalp?.active && this.scalp.state.settings.market === market))
+        throw error("VALIDATION_ERROR", "Zatrzymaj automat przed zmianą modelu lub par.");
       this.poloqInsights.configure(command.options);
       return this.researchSnapshot();
     }

@@ -197,7 +197,7 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
   const firstBar = data[0]?.candles[0]?.time;
   const start = (from - firstBar) / BAR_MS, end = (to - firstBar) / BAR_MS;
   if (!Number.isInteger(start) || start < HISTORY_BARS || !Number.isInteger(end) || end <= start
-      || !portfolio.isRisk(risk) || !validHoldMinutes(maxHoldMinutes)
+      || !portfolio.isRisk(risk) || !validHoldMinutes(maxHoldMinutes, market)
       || data.some(series => series.candles[0].time !== firstBar || series.candles.length < end)) {
     throw new Error("Nieprawidłowy zakres symulacji lub ustawienia ryzyka.");
   }
@@ -210,7 +210,7 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
         || item.calendarFilter !== undefined && !validCalendarFilter(item.calendarFilter)
         || (item.horizonBars !== undefined && !spotModel.validHorizonBars(item.horizonBars))
         || (item.entryRule !== undefined && item.horizonBars !== undefined && item.horizonBars !== spotModel.HORIZON)
-        || (item.maxHoldMinutes !== undefined && !validHoldMinutes(item.maxHoldMinutes))
+        || (item.maxHoldMinutes !== undefined && !validHoldMinutes(item.maxHoldMinutes, market))
         || ![undefined, 0, 60, 120, 240].includes(item.cooldownMinutes)
         || ![undefined, 1, 2, 4].includes(item.entryCadenceBars)
         || !(isFutures ? [undefined, "long", "short"] : [undefined, "long"]).includes(item.side))) {

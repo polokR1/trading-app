@@ -44,7 +44,7 @@ const near = (left, right) => Math.abs(left - right) <= 1e-7 * Math.max(1, Math.
 function validPosition(item) {
   const keys = ["symbol", "qty", "entry", "stop", "take", "openedAt"];
   if (item && Object.hasOwn(item, "maxHoldMinutes")) keys.push("maxHoldMinutes");
-  return shape(item, keys) && validSavedHold(item)
+  return shape(item, keys) && validSavedHold(item, "spot")
     && symbol(item.symbol) && [item.qty, item.entry, item.stop, item.take].every(positive)
     && item.stop < item.entry && item.entry < item.take && timestamp(item.openedAt);
 }
@@ -119,7 +119,7 @@ function figures(state, tickers) {
 function openPosition(state, ticker, snapshot, bar, time, maxHoldMinutes = DEFAULT_HOLD_MINUTES,
   stopLossPct = DEFAULT_PAPER_RULES.stopLossPct) {
   const limit = LIMITS[state.risk];
-  if (!validHoldMinutes(maxHoldMinutes) || !validStopLossPct(stopLossPct) || snapshot.equity === null
+  if (!validHoldMinutes(maxHoldMinutes, "spot") || !validStopLossPct(stopLossPct) || snapshot.equity === null
     || state.positions.length >= limit.maxPositions) return false;
   const entry = ticker.ask;
   const stop = entry * (1 - stopLossPct / 100);

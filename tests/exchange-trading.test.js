@@ -1128,3 +1128,28 @@ test("a fatal write failure disables local protection and prevents further order
   assert.throws(() => f.book.tick(), { code: "STORAGE_ERROR", fatal: true });
   assert.equal(f.sent.length, 1);
 });
+
+test("leveraged Futures requires verified isolated slots, risk tier and a second account read before entry", async t => {
+  const f = setup(t, {market:"futures"});
+  let changed = 0;
+  let confirmed = false;
+  const account = f.bybit.tradingAccount;
+  f.bybit.tradingAccount = async (...args) => {
+    const view = await account(...args);
+    view.position.leverage = confirmed ? 5 : 1;
+    return view;
+  };
+  f.bybit.linearRiskSpec = async symbol => ({symbol, time:f.now(), minLeverage:1, maxLeverage:10, leverageStep:1, maintenanceMarginPct:0.5});
+  f.bybit.tradingLeverage = async (venue, _credentials, symbol, leverage) => {
+    assert.equal(venue,"live-trading"); assert.equal(symbol,"EXAMPLEUSDT"); assert.equal(leverage,5); changed++;
+  };
+  f.book.configure({...config,leverage:5});
+  f.book.start(true);
+  await f.book.tick();
+  assert.equal(changed,1);
+  assert.equal(f.sent.length,0);
+  confirmed = true;
+  await f.step(f.book, 900000);
+  assert.equal(f.sent.length,1);
+  assert.equal(changed,1);
+});

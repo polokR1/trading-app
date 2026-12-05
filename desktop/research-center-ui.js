@@ -258,7 +258,7 @@
   }
   function setScalpFields(settings) {
     if (!settings) return;
-    for (const [id, field] of [["research-scalp-market", "market"], ["research-scalp-horizon", "horizonMinutes"],
+    for (const [id, field] of [["research-scalp-market", "market"], ["research-scalp-limit", "maxHoldMinutes"], ["research-scalp-leverage", "leverage"],
       ["research-scalp-notional", "notionalUsdt"], ["research-scalp-fee", "feeBps"], ["research-scalp-slippage", "slippageBps"]]) {
       if (settings[field] != null) $(id).value = String(settings[field]);
     }
@@ -597,7 +597,7 @@
   $("research-scalp-form").addEventListener("submit", event => {
     event.preventDefault();
     if (!event.target.reportValidity()) return;
-    const patch = { enabled: true, market: $("research-scalp-market").value, horizonMinutes: Number($("research-scalp-horizon").value),
+    const patch = { enabled: true, market: $("research-scalp-market").value, maxHoldMinutes: $("research-scalp-limit").valueAsNumber, leverage: $("research-scalp-market").value === "spot" ? 1 : $("research-scalp-leverage").valueAsNumber,
       notionalUsdt: $("research-scalp-notional").valueAsNumber, feeBps: $("research-scalp-fee").valueAsNumber, slippageBps: $("research-scalp-slippage").valueAsNumber };
     void action("scalpConfigure", patch, "research-scalp-feedback", () => { loadedScalp = false; });
   });

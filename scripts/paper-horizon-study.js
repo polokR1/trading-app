@@ -90,13 +90,14 @@ function candidateFrom(period) {
 }
 
 async function main([directory, output, market, scope]) {
-  if (!directory || !output || !["spot", "linear"].includes(market) || ![undefined, "vana", "expanded"].includes(scope)) {
-    throw new Error("Użycie: node scripts/paper-horizon-study.js <folder danych> <folder wyników> <spot|linear> [vana|expanded]");
+  if (!directory || !output || !["spot", "linear"].includes(market) || ![undefined, "vana", "expanded", "limits"].includes(scope)) {
+    throw new Error("Użycie: node scripts/paper-horizon-study.js <folder danych> <folder wyników> <spot|linear> [vana|expanded|limits]");
   }
   const symbols = scope === "vana" ? ["VANAUSDT"] : scope === "expanded" ? [...SYMBOLS, "VANAUSDT"] : SYMBOLS;
   const namePrefix = scope ? `${market}-${scope}` : market;
   const inputs = await loadData(directory, market, symbols);
-  const configurations = scope ? COOLDOWN_CHECK : market === "spot" ? STANDARD : { ...STANDARD,
+  const configurations = scope === "limits" ? { baseline: {}, hold120: STANDARD.hold120, hold240: STANDARD.hold240,
+    ...(market === "spot" ? {hold720: {maxHoldMinutes: 720}, hold1440: {maxHoldMinutes: 1440}} : {}) } : scope ? COOLDOWN_CHECK : market === "spot" ? STANDARD : { ...STANDARD,
     onlyLong: { side: "long" }, onlyShort: { side: "short" } };
   const variants = Object.entries(configurations).flatMap(([name, options]) => SPREADS.map(spreadBps => (
     { name: `${name}_${spreadBps}`, spreadBps, ...options }

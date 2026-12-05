@@ -231,7 +231,7 @@ final class PoloqTrainingDialog {
             (dialog, selectedMarket) -> loadStrategies(activity, marketId(selectedMarket), MARKETS[selectedMarket])).show();
     }
 
-    private static void loadStrategies(Activity activity, int market, String title) {
+    static void loadStrategies(Activity activity, int market, String title) {
         PaperService.readStrategy(activity, market, (report, error) -> {
             if (activity.isFinishing() || activity.isDestroyed()) return;
             if (error != null) { Toast.makeText(activity, error, Toast.LENGTH_LONG).show(); return; }

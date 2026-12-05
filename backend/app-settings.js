@@ -1,11 +1,11 @@
 "use strict";
 const { Store } = require("./store");
 const { version } = require("../package.json");
-const { DEFAULT_HOLD_MINUTES, validHoldMinutes } = require("./hold-duration");
+const { marketHoldLimit, validHoldMinutes } = require("./hold-duration");
 
 const SCAN_DEFAULTS = Object.freeze({ minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8 });
 const GOAL_DEFAULTS = Object.freeze({ dailyProfitTargetPct: 0, dailyGoalAction: "pause" });
-const PAPER_HOLD_DEFAULTS = Object.freeze({ paperSpotHoldMinutes: DEFAULT_HOLD_MINUTES, paperFuturesHoldMinutes: DEFAULT_HOLD_MINUTES });
+const PAPER_HOLD_DEFAULTS = Object.freeze({ paperSpotHoldMinutes: marketHoldLimit("spot"), paperFuturesHoldMinutes: marketHoldLimit("futures") });
 const PREVIOUS_SETTING_NAMES = [...Object.keys(SCAN_DEFAULTS), ...Object.keys(GOAL_DEFAULTS)];
 const SETTING_NAMES = [...PREVIOUS_SETTING_NAMES, ...Object.keys(PAPER_HOLD_DEFAULTS)];
 const MODEL_RULES = Object.freeze({ stopPct: 2, takePct: 4, maxHoldMinutes: 60 });
@@ -31,7 +31,7 @@ function validatePatch(patch) {
     if (!Number.isFinite(value)) invalid();
     if (Object.hasOwn(MODEL_RULES, key)) {
       if (value !== MODEL_RULES[key]) invalid();
-    } else if (Object.hasOwn(PAPER_HOLD_DEFAULTS, key) && !validHoldMinutes(value)) invalid();
+    } else if (Object.hasOwn(PAPER_HOLD_DEFAULTS, key) && !validHoldMinutes(value, key === "paperSpotHoldMinutes" ? "spot" : "futures")) invalid();
     else if (key === "minTurnover" && (value < 100_000 || value > 1e10)) invalid();
     else if (key === "maxSpreadPct" && (value < 0.01 || value > 1)) invalid();
     else if (key === "analysisSize" && (!Number.isInteger(value) || value < 1 || value > 24)) invalid();
@@ -66,7 +66,7 @@ class AppSettings {
     const settings = { ...this.state.settings };
     for (const name of SETTING_NAMES) {
       if (!Object.hasOwn(patch.settings ?? {}, name)) continue;
-      if (Object.hasOwn(PAPER_HOLD_DEFAULTS, name) && patch.settings[name] === DEFAULT_HOLD_MINUTES) delete settings[name];
+      if (Object.hasOwn(PAPER_HOLD_DEFAULTS, name) && patch.settings[name] === PAPER_HOLD_DEFAULTS[name]) delete settings[name];
       else settings[name] = patch.settings[name];
     }
     const next = { ...this.state, language: patch.language ?? this.state.language, settings };

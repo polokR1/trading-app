@@ -241,7 +241,18 @@ class FuturesPaper {
       changed = true;
       payments.push({ symbol: item.symbol, amount: next.funding - previous, complete: true });
     }
-    if (changed) this.commit(next, "funding");
+    if (changed) {
+      const scheduleChanged = next.positions.some((p, i) => p.nextFundingAt !== this.state.positions[i].nextFundingAt);
+      const closedSettlement = this.state.trades.some(t => t.fundingCheckedAt < t.closedAt);
+      // Only a zero-payment watermark may be replayed after restart. Cash, schedules,
+      // closed-trade reconciliation and trading mutations always commit immediately.
+      if (closedSettlement || scheduleChanged || payments.some(p => p.amount !== 0) ||
+          next.positions.some((p,i) => p.funding !== this.state.positions[i].funding) ||
+          this.monotonicNow() - (this.fundingCheckpoint ?? -Infinity) >= 60000) {
+        this.commit(next, "funding");
+        this.fundingCheckpoint = this.monotonicNow();
+      } else this.state = next;
+    }
     for (const payment of payments) if (payment.amount !== 0) this.emit("funding", payment);
     this.fundingProblem = complete ? null : "Historia funding jest niedostępna lub niepełna. Wycena i nowe wejścia są wstrzymane.";
     this.fundingReader.nextAt = complete ? 0 : this.monotonicNow() + FUNDING_RETRY_MS;
@@ -269,6 +280,8 @@ class FuturesPaper {
           this.scanSettings?.()?.paperFuturesHoldMinutes);
         if (!opened) this.poloqFlow?.recordEntry?.("paper-futures", "futures", candidate.symbol, candidate.side, market.time,
           "blocked", "Nie spełnia limitów lub ryzyka portfela Paper.");
+        if (opened) this.poloqFlow?.record?.("paper-futures", "futures", [candidate], market.time, market.tickers, analysis.settings);
+        if (opened) this.emit("signal-accepted", { strategy: candidate.strategy ?? "model", symbol: candidate.symbol, lastQuoteAt: market.time, lastScanAt: analysis.time, bar: analysis.bar });
         if (opened) entrySignal = { symbol: candidate.symbol, side: candidate.side,
           openedAt: market.time, strategy: candidate.strategy ?? "model" };
       }
