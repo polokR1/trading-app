@@ -2,8 +2,8 @@
 
 ## Wersje testowe
 
-- **Windows 0.15.0:** [pobierz instalator EXE](https://github.com/polokR1/trading-app/releases/tag/windows-v0.15.0).
-- **Android 0.8.0:** [pobierz aktualizację APK](https://github.com/polokR1/trading-app/releases/tag/android-v0.8.0). Wydanie zawiera jeden APK z dotychczasowym certyfikatem aktualizacji.
+- **Windows 0.15.1:** [pobierz instalator EXE](https://github.com/polokR1/trading-app/releases/tag/windows-v0.15.1).
+- **Android 0.8.1:** [pobierz aktualizację APK](https://github.com/polokR1/trading-app/releases/tag/android-v0.8.1). Wydanie zawiera jeden APK z dotychczasowym certyfikatem aktualizacji.
 
 ## Funkcje
 

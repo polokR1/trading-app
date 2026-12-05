@@ -35,6 +35,7 @@ test("activity snapshots separate stoppable trading from observation, account ch
   assert.equal(rows["paper-scalp"].canStop, false);
   assert.equal(rows["demo-futures"].active, true);
   assert.equal(rows["demo-futures"].canStop, false);
+  assert.equal(rows["demo-futures"].protecting, false);
   assert.equal(rows["live-futures"].active, false);
   assert.equal(rows["demo-manual"].group, "demo");
 
@@ -53,6 +54,17 @@ test("activity snapshots separate stoppable trading from observation, account ch
   assert.equal(rows["demo-futures"].canStop, false);
   assert.equal(rows["paper-spot"].canStop, false);
   assert.equal(rows["paper-scalp"].canStop, true);
+
+  const book = service.exchangeTrading.books.get(environment + market);
+  book.protecting = true;
+  book.transition("waiting", "quote-stale");
+  rows = activity();
+  assert.equal(rows["demo-futures"].canStop, false);
+  assert.equal(rows["demo-futures"].protecting, true);
+  assert.equal(rows["demo-futures"].closing, false);
+  assert.equal(rows["live-futures"].protecting, false);
+  book.closeRequested = true;
+  assert.equal(activity()["demo-futures"].closing, true);
 });
 
 test("resting manual Demo Spot orders still reserve the book after restart, while Futures can start independently", async t => {

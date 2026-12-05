@@ -1035,7 +1035,7 @@
             <label>Rynek Demo<select id="scalp-demo-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
             <label>Maksymalny czas pozycji<select id="scalp-demo-horizon"><option value="1">1 minuta</option><option value="3" selected>3 minuty</option><option value="5">5 minut</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">120 min</option><option value="240">240 min</option></select></label>
           </div>
-          <p class="muted hint">Co najwyżej jedna próba wejścia na parę w oknie 15 minut. Futures obsługuje One-Way i Hedge z depozytem izolowanym i dźwignią 1×. Automat zarządza jedną własną pozycją na parę. Wstrzymanie blokuje nowe wejścia, a aktywna aplikacja nadal obsługuje ochronę pozycji.</p>
+          <p class="muted hint">Co najwyżej jedna próba wejścia na parę w oknie 15 minut. Scalping Demo Futures korzysta z limitów i dźwigni 1–10× zapisanych na karcie Demo Futures. Wstrzymanie blokuje nowe wejścia, a aktywna aplikacja nadal obsługuje ochronę pozycji.</p>
           <p class="muted hint">Cel ruchu ceny wynosi 0,55% brutto. Filtr pomija sygnał, jeśli konserwatywny szacunek kosztów wejścia i wyjścia, obejmujący prowizje, spread i ustawiony poślizg, pochłania ten cel.</p>
           <p id="scalp-demo-key" class="connection-state" role="status">Stan klucza Demo nie został odczytany.</p>
           <div class="actions">
@@ -1233,7 +1233,7 @@
       <h3>Uruchomienie automatu</h3>
       <ol><li>Otwórz Auto Paper i wybierz poziom ryzyka.</li><li>Ustaw filtry rynku i czas pozycji w sekcji Ustawienia automatu w wybranej zakładce. Przejrzyj sugestie i zapisz wybrane zmiany.</li><li>Kliknij Uruchom automat. Stan skanowania i powody pominięcia par zobaczysz nad tabelą.</li><li>Otwarte pozycje i wynik netto znajdziesz pod oceną par. Brak przewagi po kosztach oznacza oczekiwanie na kolejne dane.</li></ol>
       <h3>Auto Futures Paper</h3>
-      <p>Wybierz poziom ryzyka i uruchom symulację long i short na osobnym rachunku 1×. Włącz ją ponownie po restarcie. Dzienny cel zysku dotyczy zakładki Auto Paper Spot.</p>
+      <p>Wybierz poziom ryzyka i dźwignię Paper od 1× do 10×, a następnie uruchom symulację long i short. Włącz ją ponownie po restarcie. Dzienny cel zysku dotyczy zakładki Auto Spot.</p>
       <p>Model korzysta z 280–400 zamkniętych świec 15-minutowych. Ostatnie 80 świec służy do oceny historycznych decyzji. Oficjalne komunikaty Bybit są filtrem ostrzeżeń. Fora i inne portale nie są źródłem sygnałów.</p>
       <h3>Market Intelligence</h3>
       <p>Otwórz Market Intelligence → Źródła i ustawienia, aby wybrać do pięciu par USDT i źródła publiczne. Następnie włącz obserwacje. Sprawdź stan pobierania wiadomości, terminy gospodarcze oraz zapisane reakcje w horyzontach 1–60 minut. Badania historyczne obejmują wyłącznie lokalnie zgromadzone pomiary. Żadna operacja w tym module nie składa zleceń ani nie zmienia strategii.</p>
@@ -1250,7 +1250,7 @@
         <li>Dodaj API w oknie Windows, zapisz limity, odśwież stan giełdy i uruchom automat. Sprawdź status skanu oraz faktyczne wykonania zleceń.</li>
         <li>Live używa rzeczywistych środków. Wybierz Live po sprawdzeniu działania w Demo. Ustaw osobne limity i przeczytaj podsumowanie przed potwierdzeniem startu.</li>
       </ol>
-      <p>Dla Futures ustaw na Bybit depozyt izolowany, dźwignię 1× i tryb One-Way lub Hedge. Wyłącz automatyczne dodawanie depozytu. Automat zarządza jedną własną pozycją na parę. Progi wyjścia obserwuje uruchomiona aplikacja. Po zatrzymaniu automatu możesz ręcznie zamknąć jego pozycję lub sprawdzić ją na giełdzie.</p>
+      <p>Ustaw na Bybit depozyt izolowany oraz tryb One-Way lub Hedge i wyłącz automatyczne dodawanie depozytu. Wybierz dźwignię od 1× do 10× w ustawieniach Demo Futures lub Live Futures. Dla 1× wymagana jest ta sama wartość na kontrakcie Bybit. Powyżej 1× automat może zmienić dźwignię na wolnym kontrakcie po sprawdzeniu warunków ryzyka. Aplikacja monitoruje progi wyjścia podczas pracy.</p>
       <h3>Zatrzymanie i praca w tle</h3>
       <p>Zatrzymaj wstrzymuje zakupy, sprzedaż i odczyt cen Auto Paper. Pozycje pozostają zapisane. Zamknięcie okna chowa aplikację do zasobnika. Wybierz Zakończ w menu ikony, aby zamknąć program. Po restarcie automat wymaga ponownego uruchomienia.</p>
       <h3>Gdy wystąpi błąd</h3>

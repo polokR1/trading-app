@@ -164,6 +164,25 @@ if (!process.versions.electron) {
     await page(window, "document.getElementById('home-details').click()");
     assert.equal(await visible(window, ".mode-tabs"), true);
   }
+  async function exerciseProtectionCard(window) {
+    const original = runtime.client.command;
+    runtime.client.command = async function (request) {
+      const result = await original.call(this, request);
+      if (request.type === "activitySnapshot" && result.ok) {
+        const card = result.snapshot.rows.find(row => row.id === "demo-futures");
+        Object.assign(card, { active: true, canStop: false, protecting: true, state: "waiting" });
+      }
+      return result;
+    };
+    try {
+      await page(window, "document.getElementById('workspace-close').click()");
+      await until(window, "document.querySelector('#home-demo-futures .profile-total').textContent.includes('ochrona pozycji włączona')",
+        "paused Demo Futures still shows protection", 8000);
+    } finally {
+      runtime.client.command = original;
+    }
+    await page(window, "document.getElementById('home-details').click()");
+  }
   async function exerciseHomeToggle(window) {
     await page(window, "document.getElementById('workspace-close').click(); document.getElementById('home-futures').click()");
     await until(window, "document.getElementById('profile-results').checkVisibility()", "profile totals visible");
@@ -844,6 +863,7 @@ if (!process.versions.electron) {
     assert.equal(starting.running.spot, false);
     await exerciseLauncher(window);
     await exerciseHomeToggle(window);
+    await exerciseProtectionCard(window);
     await page(window, "document.getElementById('paper-tab').click()");
     await until(window, `!document.getElementById('settings-fields').disabled`, "Paper loaded");
     window.setSize(1280, 1100);

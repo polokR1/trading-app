@@ -14,6 +14,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class HomeTradingControls {
+    static final String POSITION_PROTECTION = "Nowe wejścia wstrzymane · ochrona pozycji włączona";
+
     private record Card(String title, Button button) {}
     private final Map<String, Card> cards = new LinkedHashMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -69,8 +71,10 @@ final class HomeTradingControls {
                         Card card = cards.get(id);
                         JSONObject stats = row.optJSONObject("results");
                         if (card == null || stats == null) continue;
-                        card.button().setText(card.title() + (row.optBoolean("canStop") ? " · działa" : " · wstrzymany")
-                            + " · " + amount(stats,"net") + " USDT");
+                        String status = row.optBoolean("closing") ? "Zamykanie pozycji"
+                            : row.optBoolean("protecting") ? POSITION_PROTECTION
+                            : row.optBoolean("canStop") ? "działa" : "wstrzymany";
+                        card.button().setText(card.title() + " · " + status + " · " + amount(stats,"net") + " USDT");
                         JSONObject last = row.optJSONObject("decision");
                         if (id.equals(profile)) details.setText(card.title() + " · dzisiaj " + amount(stats,"net")
                             + " USDT netto · zamknięte " + stats.optInt("closed") + "\nProwizje " + amount(stats,"fees")

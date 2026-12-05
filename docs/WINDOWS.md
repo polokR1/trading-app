@@ -50,7 +50,7 @@ Otwórz **Auto Paper**, wybierz poziom ryzyka i kliknij **Uruchom automat**. Ska
 
 Opcjonalny cel znajdziesz w **Auto Paper → Ustawienia automatu**. Po wstrzymaniu automatu zaznacz opcję, wpisz procent i wybierz działanie po osiągnięciu. Ustawienie 10% oznacza cel netto względem kapitału na początku okresu. Panel Auto Paper pokazuje postęp, kwotę celu i koniec okresu. Domyślnie cel jest wyłączony. [Szczegółowe zasady 24 godzin](DAILY-GOAL.md)
 
-W starszych trybach **Paper** i **Paper · notowania Bybit** samo uruchomienie rynku odświeża ceny. Do samoczynnych zleceń trzeba osobno zaznaczyć automatyczne wejścia w ustawieniach strategii i zapisać ustawienia. Stan jest pokazany przy każdym rynku. **Auto Paper** skanuje Spot, a **Auto Futures Paper** skanuje kontrakty i symuluje long oraz short na osobnym rachunku 1×. [Obsługa Auto Futures Paper](AUTO-FUTURES-PAPER.md)
+W starszych trybach **Paper** i **Paper · notowania Bybit** samo uruchomienie rynku odświeża ceny. Do samoczynnych zleceń trzeba osobno zaznaczyć automatyczne wejścia w ustawieniach strategii i zapisać ustawienia. Stan jest pokazany przy każdym rynku. **Auto Paper** skanuje Spot, a **Auto Futures Paper** skanuje kontrakty i symuluje long oraz short na osobnym rachunku z dźwignią Paper 1–10×. [Obsługa Auto Futures Paper](AUTO-FUTURES-PAPER.md)
 
 Pliki do sprawdzenia sesji otworzysz przez **Co robi aplikacja → Otwórz dziennik**. [Format dziennika i interpretacja wpisów](DIAGNOSTICS.md)
 

@@ -97,6 +97,20 @@ test("Android restores legacy partial IOC orders and settles only the matching s
       assert.ok(calls.every(([method, origin, path, signed]) => method === "GET" &&
         signed === (path !== "/v5/market/time") && origin === (spot ? "https://api.bybit.com" : "https://api-demo.bybit.com")));
       assert.equal(calls.filter(([, , path]) => path === "/v5/market/time").length, 1);
+
+      const id = profile + "-" + market;
+      const activity = () => runtime.activitySnapshot().rows.find(row => row.id === id);
+      assert.equal(activity().protecting, false);
+      if (spot) {
+        runtime.liveStart(market, true, false);
+        runtime.liveStop(market);
+      } else {
+        runtime.demoStart(market, true);
+        runtime.demoScalpStop(market);
+      }
+      assert.equal(activity().canStop, false);
+      assert.equal(activity().protecting, true);
+      assert.equal(activity().closing, false);
     } finally { runtime.close(); rmSync(root, { recursive: true, force: true }); }
   }
 });
