@@ -1,0 +1,9 @@
+<resources>
+    <string name="poloq_failed">Operacja Poloq nie powiodła się.</string>
+    <string name="poloq_training_notification">Trwa trening Poloq na archiwalnych transakcjach Bybit</string>
+    <string name="poloq_strategy">Strategie Paper · Poloq</string>
+    <string name="poloq_training">Trening Poloq · archiwum Bybit</string>
+    <string name="live_panel">Bybit Global Live · prawdziwe środki</string>
+    <string name="live_failed">Operacja Live niedostępna. Sprawdź ustawienia i klucz Bybit Global.</string>
+    <string name="live_notification">Sesja Bybit Live działa lub rozlicza zlecenie</string>
+</resources>

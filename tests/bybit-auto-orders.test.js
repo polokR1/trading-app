@@ -213,14 +213,15 @@ test("Futures accepts a missing timestamp on account info while requiring valid 
     { code: "BYBIT_INVALID_RESPONSE" });
 });
 
-test("Futures recognizes a matched Hedge pair and withholds trading capacity", async () => {
+test("Futures verifies both Hedge slots individually and permits isolated trading capacity", async () => {
   const buy = { ...flatPosition, positionIdx: 1 };
   const sell = { ...flatPosition, positionIdx: 2 };
   const positionCursor = "page_args%3DETHUSDT%26";
   const live = await readFuturesAccount(LIVE, { positionRows: [sell, buy], positionCursor });
   assert.equal(live.positionMode, "hedge");
   assert.equal(live.position, null);
-  assert.equal(live.availableQuote, 0);
+  assert.equal(live.availableQuote, 110);
+  assert.deepEqual(live.positions.map(p => [p.positionIdx, p.qty, p.side]), [[1,0,null],[2,0,null]]);
 
   for (const positionRows of [[buy, buy], [buy, { ...sell, symbol: "BTCUSDT" }], [flatPosition, sell]]) {
     await assert.rejects(readFuturesAccount(LIVE, { positionRows, positionCursor }),
@@ -228,6 +229,23 @@ test("Futures recognizes a matched Hedge pair and withholds trading capacity", a
   }
   await assert.rejects(readFuturesAccount(LIVE, { positionRows: [flatPosition], positionCursor }),
     { code: "BYBIT_INVALID_RESPONSE" });
+  await assert.rejects(readFuturesAccount(LIVE, { positionRows: [buy, { ...sell, size: "1", side: "Buy", avgPrice: "25", seq: "3" }] }),
+    { code: "BYBIT_INVALID_RESPONSE" });
+});
+
+test("Hedge IOC orders use the correct side-specific position index and forbid inconsistent index/side combinations", async () => {
+  for (const [positionIdx, side, reduceOnly] of [[1,"Buy",false],[1,"Sell",true],[2,"Sell",false],[2,"Buy",true]]) {
+    const f = fixture((url, init) => {
+      const body = JSON.parse(init.body);
+      assert.deepEqual([body.positionIdx, body.side, body.reduceOnly], [positionIdx, side, reduceOnly]);
+      return payload({ orderId: ORDER, orderLinkId: LINK });
+    }, { environment: DEMO });
+    await f.client.tradingSubmit(DEMO, "futures", FAKE, { ...order, positionIdx, side, reduceOnly });
+    assert.equal(f.calls.length, 1);
+    await assert.rejects(f.client.tradingSubmit(DEMO, "futures", FAKE, { ...order, positionIdx, side: side === "Buy" ? "Sell" : "Buy", reduceOnly }),
+      { code: "VALIDATION_ERROR" });
+    assert.equal(f.calls.length, 1);
+  }
 });
 
 test("pre-submit reads identify the failed endpoint stage without exposing upstream details", async () => {
@@ -394,6 +412,33 @@ const closed = patch => ({ symbol: SYMBOL, orderId: ORDER, orderLinkId: LINK, si
 const execution = patch => ({ symbol: SYMBOL, orderId: ORDER, orderLinkId: LINK, side: "Buy", orderType: "Limit",
   execId: "trade-1", execQty: "0.1", execPrice: "2000.02", execFee: "0.0001", feeCurrency: "ETH",
   execTime: String(NOW - 400), execType: "Trade", ...patch });
+
+test("IOC lookup verifies side, exact limit, quantity, ownership and exposure flags against the saved intent", async () => {
+  for (const market of ["spot", "futures"]) {
+    const category = market === "spot" ? "spot" : "linear";
+    const expected = { side: "Buy", qty: "0.50", price: "2000.02", orderId: ORDER, reduceOnly: market === "futures" };
+    const row = closed({ orderStatus: "New", cumExecQty: "0", price: "2000.0200", isLeverage: "0",
+      positionIdx: 0, reduceOnly: true });
+    const check = patch => fixture(() => list(category, [{ ...row, ...patch }]), { environment: DEMO })
+      .client.tradingFind(DEMO, market, FAKE, { ...FIND, expected });
+    assert.equal((await check({})).status, "New");
+    for (const patch of [{ side: "Sell" }, { qty: "0.500000000000000001" }, { price: "2000.02000000000001" },
+      { orderId: "another" }, { cumExecQty: "0.1" }, ...(market === "spot" ? [{ isLeverage: "1" }]
+        : [{ positionIdx: 1 }, { reduceOnly: false }])]) {
+      await assert.rejects(check(patch), { code: "BYBIT_INVALID_RESPONSE" });
+    }
+  }
+});
+
+test("a recent cancelled IOC can be recovered when Bybit omits closed statuses from default history", async () => {
+  const f = fixture(url => {
+    const cancelled = url.pathname.endsWith("/history") && url.searchParams.get("orderStatus")?.split(",").includes("Cancelled");
+    return list("linear", cancelled ? [closed({ orderStatus: "Cancelled", cumExecQty: "0" })] : []);
+  }, { environment: DEMO });
+  const order = await f.client.tradingFind(DEMO, "futures", FAKE, { ...FIND, time: NOW });
+  assert.equal(order?.status, "Cancelled");
+  assert.deepEqual(order.fills, []);
+});
 
 test("lookup verifies realtime then history and sums fully paginated executions without float rounding", async () => {
   const f = fixture(url => {

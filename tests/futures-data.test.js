@@ -58,6 +58,16 @@ test("linear tickers drop unusable quotes instead of manufacturing missing price
   }
 });
 
+test("optional public Open Interest is included only when finite and nonnegative", async () => {
+  const client = clientFor({ result: result([tick("BTCUSDT", { openInterest: "123.4", openInterestValue: "567.8" }),
+    tick("ETHUSDT", { openInterest: "NaN", openInterestValue: "-1" })]) });
+  const [btc, eth] = (await client.linearTickers()).tickers;
+  assert.equal(btc.openInterest, 123.4);
+  assert.equal(btc.openInterestValue, 567.8);
+  assert.equal(Object.hasOwn(eth, "openInterest"), false);
+  assert.equal(Object.hasOwn(eth, "openInterestValue"), false);
+});
+
 test("linear feeds reject stale or future exchange envelopes", async () => {
   for (const time of [NOW - 60_001, NOW + 2001, "1795127100000", 0]) {
     await assert.rejects(clientFor({ time, result: result([tick()]) }).linearTickers(), invalid);
@@ -83,6 +93,30 @@ test("linear instruments traverse encoded cursors and retain only Trading USDT p
   assert.equal(calls[1].searchParams.get("cursor"), "next=&symbol=EVIL");
   assert.equal(calls[1].searchParams.has("symbol"), false);
   assert.equal(calls[0].searchParams.get("limit"), "200");
+});
+
+test("risk calculator reads only public instrument and selects the applicable risk tier", async () => {
+  const calls = [];
+  const client = clientFor(url => url.pathname.endsWith("instruments-info")
+    ? { result: result([instrument("BTCUSDT", { leverageFilter: { minLeverage: "1", maxLeverage: "100", leverageStep: "0.1" } })]) }
+    : { result: { ...result([
+      { symbol: "BTCUSDT", riskLimitValue: "10000", maintenanceMargin: .005, initialMargin: .02, maxLeverage: "50", isLowestRisk: 1, mmDeduction: "" },
+      { symbol: "BTCUSDT", riskLimitValue: "50000", maintenanceMargin: .01, initialMargin: .05, maxLeverage: "20", mmDeduction: "50" }
+    ]), nextPageCursor: "" } }, calls);
+  const spec = await client.linearRiskSpec("BTCUSDT", 20000);
+  assert.equal(spec.maxLeverage, 20); assert.equal(spec.instrumentMaxLeverage, 100);
+  assert.equal(spec.maintenanceMarginPct, 1); assert.equal(spec.riskLimitValue, 50000);
+  assert.deepEqual(calls.map(u => u.pathname), ["/v5/market/instruments-info", "/v5/market/risk-limit"]);
+  await assert.rejects(client.linearRiskSpec("BTCUSDT", 60000), validation);
+  await assert.rejects(client.linearRiskSpec("foo", 1000), validation);
+});
+test("public orderbook validates fresh ordered top levels and computes spread/depth imbalance", async () => {
+  const book = { s: "BTCUSDT", ts: NOW - 1, b: [["100", "2"], ["99", "1"]], a: [["101", "1"], ["102", "1"]] };
+  const q = await clientFor({ result: book }).publicOrderbook("futures", "BTCUSDT");
+  assert.equal(q.bid, 100); assert.equal(q.ask, 101); assert.equal(q.bidTopUsdt, 200);
+  assert.ok(q.imbalance > 0 && q.spreadPct > 0);
+  await assert.rejects(clientFor({ result: { ...book, ts: NOW - 10001 } }).publicOrderbook("spot", "BTCUSDT"), invalid);
+  await assert.rejects(clientFor({ result: { ...book, b: [["100", "1"], ["102", "1"]] } }).publicOrderbook("spot", "BTCUSDT"), invalid);
 });
 
 test("Futures entry catalog excludes TradFi and unknown types while existing positions retain their quotes", async () => {

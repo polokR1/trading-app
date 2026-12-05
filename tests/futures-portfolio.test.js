@@ -13,6 +13,22 @@ function opened(side = "long") {
   validate(state);
   return state;
 }
+test("variable Paper leverage reserves only isolated margin without multiplying nominal exposure", () => {
+  for (const side of ["long", "short"]) {
+    const unlevered = opened(side), state = { ...initialize(), leverage: 5 };
+    assert.equal(openPosition(state, quote(), figures(state), TIME - 900000, TIME, side, instrument), true);
+    const p = state.positions[0];
+    assert.equal(p.leverage, 5);
+    assert.equal(p.qty, unlevered.positions[0].qty);
+    assert.ok(Math.abs(p.margin - p.entry * p.qty / 5) < 1e-9);
+    validate(state);
+    const closeQuote = side === "long" ? quote(105, 105.02, 105) : quote(94.98, 95, 95);
+    settleFunding(state, p.symbol, { time: TIME + 9000, complete: true, events: [] }, TIME + 9000);
+    assert.equal(closePositions(state, new Map([[p.symbol, closeQuote]]), TIME + 9000), 1);
+    assert.equal(state.trades[0].leverage, 5);
+    validate(state);
+  }
+});
 test("reserves isolated 1x collateral and closes either direction at executable quotes with both fees", () => {
   for (const side of ["long", "short"]) {
     const state = opened(side);

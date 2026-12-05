@@ -17,8 +17,8 @@ function commandError(message) {
 }
 
 class AutoPaper {
-  constructor(root, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings, log = () => {} }) {
-    Object.assign(this, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings });
+  constructor(root, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings, strategySelection, poloqFlow, log = () => {} }) {
+    Object.assign(this, { bybit, now, monotonicNow, analyze, scanSettings, dailySettings, strategySelection, poloqFlow });
     this.log = log;
     this.diagnosticStatus = null;
     this.quotes = new RequestSlot();
@@ -114,6 +114,7 @@ class AutoPaper {
     this.quoteProblem = null;
     this.scanProblem = null;
     this.quotes.nextAt = 0;
+    this.quotes.noteSuccess();
     this.scanner.nextAt = 0;
     this.running = true;
     this.emit("engine-start", { running: true, positions: this.state.positions.length, trades: this.state.trades.length });
@@ -123,6 +124,7 @@ class AutoPaper {
   stop() {
     const wasRunning = this.running;
     this.running = false;
+    this.poloqFlow?.unwatch?.("spot", "paper-auto/spot");
     this.quotes.cancel();
     this.scanner.cancel();
     this.market = null;
@@ -190,7 +192,7 @@ class AutoPaper {
     const dailyGoal = this.dailySnapshot(market, view);
     const current = this.freshAnalysis(market);
     const analysis = this.analysis;
-    const candidates = analysis ? rankCandidates(analysis, current ? market : null, this.now()) : [];
+    const candidates = analysis ? rankCandidates(analysis, current ? market : null, this.now(), undefined, this.poloqFlow) : [];
     const unquoted = market ? view.positions.filter(position => position.mark === null).map(position => position.symbol) : [];
     let status = "stopped";
     let message = "Automat wstrzymany. Otwarte pozycje Paper pozostają zapisane.";
@@ -208,7 +210,7 @@ class AutoPaper {
     } else if (this.running && (!market || !current || !recent(current.newsTime, this.now(), FEED_MAX_AGE_MS))) {
       status = "waiting";
       message = !market ? this.quoteProblem ?? "Pobieranie świeżych notowań Bybit…"
-        : this.scanProblem ?? (current ? "Brak aktualnego odczytu komunikatów Bybit." : "Analiza zamkniętych świec i komunikatów…");
+        : this.scanProblem ?? (current ? "Brak aktualnego odczytu komunikatów Bybit." : "Analiza przepływu rynku, wybranych strategii i komunikatów…");
     } else if (this.running) {
       status = "running";
       message = candidates.some(candidate => candidate.eligible) ? "Skanowanie rynku i obsługa pozycji Paper."
@@ -239,11 +241,13 @@ class AutoPaper {
       this.market = null;
       this.quoteProblem = "Bybit nie dostarczył nowych, aktualnych notowań. Operacje Paper czekają.";
       if (result.error?.code === "BYBIT_RATE_LIMITED") this.rateLimitedUntil = this.monotonicNow() + RETRY_RATE_LIMIT_MS;
+      else if (!result.ok) this.quotes.noteFailure(this.monotonicNow(), QUOTE_INTERVAL_MS, this.state.positions.length ? 15_000 : 60_000);
       this.emit("quote-error", { reasonCode: result.ok ? "stale-quote" : "quote-unavailable",
         ...(result.ok ? {} : { errorCode: diagnosticErrorCode(result.error) }) });
       return;
     }
     const { time, tickers } = result.value;
+    this.quotes.noteSuccess();
     this.lastQuoteTime = time;
     this.market = {
       time, tickers: new Map(tickers.map(ticker => [ticker.symbol, ticker])),
@@ -264,7 +268,9 @@ class AutoPaper {
     this.visitedSymbols = nextVisitedSymbols;
     this.analysis = { ...analysis, expires: this.monotonicNow() + FEED_MAX_AGE_MS };
     this.scanProblem = null;
-    const candidates = rankCandidates(this.analysis, this.market, this.now());
+    const candidates = rankCandidates(this.analysis, this.market, this.now(), undefined, this.poloqFlow);
+    if (this.freshMarket()) this.poloqFlow?.record?.("paper-auto", "spot", candidates,
+      this.market.time, this.market.tickers, this.analysis.settings);
     const rejectionCounts = new Map();
     for (const candidate of candidates) {
       if (candidate.eligible) continue;
@@ -286,6 +292,12 @@ class AutoPaper {
         netPct: candidate.netPct, costPct: candidate.costPct, validationTrades: candidate.validationTrades,
         validationNetPct: candidate.validationNetPct, eligible: candidate.eligible
       })), rejections: [...rejectionCounts].map(([reasonCode, count]) => ({ reasonCode, count })) });
+    if (["positions-limit", "entry-bar-used", "already-positioned", "drawdown", "daily-goal"].includes(reasonCode)) {
+      const reasons = { "positions-limit": "Limit jednoczesnych pozycji Paper.", "entry-bar-used": "Okno wejścia zostało już wykorzystane.",
+        "already-positioned": "Pozycja na parze jest już otwarta.", drawdown: "Limit straty portfela.", "daily-goal": "Dzienny cel został osiągnięty." };
+      for (const candidate of eligible) this.poloqFlow?.recordEntry?.("paper-auto", "spot", candidate.symbol,
+        "long", this.now(), "blocked", reasons[reasonCode]);
+    }
   }
 
   advance(market) {
@@ -318,15 +330,25 @@ class AutoPaper {
     const closed = closePositions(next, market.tickers, market.time,
       dailyPaused && view.equity !== null ? EXIT_REASONS.dailyGoal : null);
     const analysis = this.freshAnalysis(market);
-    let opened = false;
+    let opened = false, entrySignal = null;
     if (!closed && !next.halt && !dailyPaused && analysis && (next.lastEntryBar === null || next.lastEntryBar < analysis.bar)) {
-      const candidate = rankCandidates(analysis, market, this.now())
+      const candidate = rankCandidates(analysis, market, this.now(), undefined, this.poloqFlow)
         .find(item => item.eligible && !next.positions.some(position => position.symbol === item.symbol));
-      if (candidate) opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time,
-        this.scanSettings?.()?.paperSpotHoldMinutes);
+      if (candidate) {
+        opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time,
+          this.scanSettings?.()?.paperSpotHoldMinutes);
+        if (!opened) this.poloqFlow?.recordEntry?.("paper-auto", "spot", candidate.symbol, "long", market.time,
+          "blocked", "Nie spełnia limitów lub minimalnego rozmiaru pozycji Paper.");
+        if (opened) entrySignal = { symbol: candidate.symbol, side: "long",
+          openedAt: market.time, strategy: candidate.strategy ?? "model" };
+      }
     }
     if (changed || closed || opened) this.commit(next, next.halt ? "risk-limit" : dailyPaused ? "daily-goal"
       : closed ? "sell" : opened ? "buy" : "valuation-peak");
+    if (opened) {
+      this.lastEntryStrategy = entrySignal;
+      this.poloqFlow?.recordEntry?.("paper-auto", "spot", entrySignal.symbol, "long", market.time, "opened", "Pozycja Paper otwarta.");
+    }
     if (this.state.halt === "drawdown" && this.state.positions.length === 0) this.stop();
   }
 
@@ -345,7 +367,8 @@ class AutoPaper {
     this.quotes.start(time, QUOTE_INTERVAL_MS, signal => this.bybit().spotTickers({ signal }));
     if (market && !this.state.halt && !this.dailyPaused()) {
       this.scanner.start(time, SCAN_INTERVAL_MS, signal =>
-        scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.(), this.visitedSymbols));
+        scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.(), this.visitedSymbols,
+          this.strategySelection?.(), this.poloqFlow));
     }
   }
 }

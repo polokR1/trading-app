@@ -23,7 +23,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-started continuous on-device paper trading simulation based on public market prices, with an ongoing stop notification." />
+                android:value="User-started on-device trading sessions and historical market analysis, with an ongoing notification to pause new entries and stop simulations." />
         </service>
     </application>
 </manifest>

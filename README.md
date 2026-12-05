@@ -2,12 +2,16 @@
 
 ## Wersje testowe
 
-- **Windows:** [0.13.1 do pobrania](https://github.com/polokR1/trading-app/releases/tag/windows-v0.13.1). Wersja **0.14.0** jest przygotowywana w [PR #18](https://github.com/polokR1/trading-app/pull/18) i nie ma jeszcze publicznego instalatora na GitHubie.
-- **Android:** [0.6.1 do pobrania](https://github.com/polokR1/trading-app/releases/tag/android-v0.6.1). Wydanie zawiera dwa testowe APK. Przy aktualizacji wybierz wariant podpisany tak samo jak ostatnio zainstalowana paczka (`debug.apk` lub `upgrade-from-0.4.x.apk`), żeby zachować dane.
+- **Windows 0.14.1:** [pobierz instalator EXE](https://github.com/polokR1/trading-app/releases/tag/windows-v0.14.1).
+- **Android 0.7.1:** [pobierz aktualizację APK](https://github.com/polokR1/trading-app/releases/tag/android-v0.7.1). Wydanie zawiera jeden APK z certyfikatem aktualizacji używanym przez wersję 0.7.0 przetestowaną na emulatorze.
 
 ## Funkcje
 
-W Windows 0.10.8 i Android Paper 0.3.0 dodano **Porównanie Spot Paper**. Dwa portfele po 10 000 wirtualnych USDT używają tego samego strumienia cen. Wariant 240 min wstrzymuje kolejne wejście na tej samej parze przez cztery godziny po stop lossie. [Porównanie Spot Paper](docs/SPOT-PAPER-COMPARISON.md) · [Wersje i paczki](docs/RELEASES.md)
+Windows 0.14.1 i Android 0.7.1 otwierają się na ekranie handlu i podglądu. Przyciski Start i Stop pokazują stan sesji, a **Podgląd działań** przedstawia pracę poszczególnych funkcji i zgłoszone błędy. Scalping symulacyjny jest w sekcji **Paper**. **Wytrenowane modele** pozwalają zapisać do pliku lub zaimportować model Poloq wraz z wynikami jego późniejszej próby. [Przenoszenie modeli](docs/POLOQ-STRATEGY.md#przenoszenie-wytrenowanych-modeli)
+
+Windows 0.13.1 i Android 0.6.1 pokazują potwierdzoną część zlecenia. Po przerwie silnik sprawdza jego parametry i wykonania przed rozliczeniem. Odświeżanie panelu pozwala już wykonywać aktywną ochronę pozycji w tym samym cyklu. [Struktura i rozliczanie zleceń](docs/BYBIT-AUTOMATION.md#rozliczanie-zlecenia)
+
+Windows 0.11.2 i Android 0.4.1 poprawiają obsługę jednoliterowych par USDT, m.in. OUSDT, w pamięci strategii, skanerach i treningu Poloq. Zlecenia Live Poloq wymagają ręcznego potwierdzenia na urządzeniu, z którego uruchamiasz sesję. [Poloq strategy i trening](docs/POLOQ-STRATEGY.md) · [Wersje i paczki](docs/RELEASES.md)
 
 W **Automacie Bybit** wybierz Demo lub Live i kliknij **Odśwież saldo**. Zobaczysz saldo portfela w USDT, łączną wartość rachunku w USD i czas odczytu. Podgląd korzysta z klucza zapisanego w ustawieniach połączenia dla wybranego środowiska.
 
@@ -29,9 +33,11 @@ Przycisk **Ustawienia** otwiera konfigurację języka i połączeń podglądu ra
 
 Zakładka **Bybit Demo** obsługuje ręczne zlecenia BTCUSDT Spot Limit na środkach demonstracyjnych. Składanie, anulowanie i odczyt wykonania korzystają z osobnego klucza Demo z uprawnieniem do handlu Spot. [Instrukcja zleceń Demo](docs/BYBIT-DEMO-ORDERS.md)
 
-Na Windows 10/11 x64 pobierz instalator `.exe` z podlinkowanego wydania powyżej albo, jeśli masz kompilację rozpakowaną, uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. [Instrukcja Windows](docs/WINDOWS.md)
+Na Windows 10/11 x64 pobierz instalator z podlinkowanego wydania albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
 
 Wersja 0.8.0 dodaje opcjonalny dzienny cel Auto Paper: procent netto, kolejne 24 godziny oraz wybór między obserwacją wyniku a zamknięciem pozycji i przerwą po osiągnięciu celu. Cel nie zwiększa ryzyka ani nie wymusza zleceń. Starsze tryby Paper wyraźnie pokazują, kiedy automatyczne wejścia są wyłączone. [Dzienny cel i wyjaśnienie trybów](docs/DAILY-GOAL.md) · [Weryfikacja](docs/VERIFICATION-0.8.0.md)
+
+**Market Intelligence (0.13.0)** to niezależny obserwator wiadomości, kalendarza i reakcji Spot/Futures na publiczne wydarzenia. Umożliwia ręczny start, wybór par i źródeł, zapis SQLite oraz chronologiczne badanie lokalnych pomiarów. Nie składa zleceń. [Instrukcja i ograniczenia](docs/MARKET-INTELLIGENCE.md)
 
 Do pracy ze źródłami potrzebujesz Node.js >=22.13:
 

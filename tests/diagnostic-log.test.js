@@ -37,6 +37,41 @@ test("writes a readable session and the actual diagnostic event to local JSONL",
   assert.deepEqual(log.status(), { available: true, directory: path.resolve(directory), lastWriteAt: first, errorCode: null });
 });
 
+test("identifies Poloq storage failures and fixed reasons without recording arbitrary payloads", t => {
+  const { log, directory } = fixture(t);
+  log.record("operation-error", { operation: "strategy-memory", errorCode: "STORAGE_ERROR" });
+  log.record("operation-error", { operation: "poloq-history", errorCode: "STORAGE_ERROR" });
+  log.record("scan-complete", { candidates: [{ symbol: "OUSDT", eligible: false,
+    reasonCode: require("../backend/diagnostic-log").diagnosticReason(
+      "Poloq strategy: uczę się skuteczności w tej porze tygodnia (minimum 30 historycznych pomiarów).") }] });
+  assert.deepEqual(entries(directory).slice(1).map(entry => entry.details), [
+    { operation: "strategy-memory", errorCode: "STORAGE_ERROR" },
+    { operation: "poloq-history", errorCode: "STORAGE_ERROR" },
+    { candidates: [{ symbol: "OUSDT", eligible: false, reasonCode: "poloq-insufficient-research" }] }
+  ]);
+});
+
+test("logs high-cost research-input rejection separately from storage errors and common strategy filters", t => {
+  const { log, directory } = fixture(t);
+  const { diagnosticReason } = require("../backend/diagnostic-log");
+  log.record("operation-error", { operation: "poloq-orderflow-save", errorCode: "STORE_INVALID", status: "error" });
+  log.record("operation-complete", { operation: "poloq-orderflow-open", status: "ready" });
+  log.record("scan-complete", { rejections: [
+    { reasonCode: diagnosticReason("Poloq strategy: nieprawidłowe dane lub koszt badania przekracza 5%."), count: 1 },
+    { reasonCode: diagnosticReason("Godzina lub dzień poza wybranym filtrem czasu."), count: 10 },
+    { reasonCode: diagnosticReason("Brak sygnału strategii trend."), count: 4 }
+  ]});
+  assert.deepEqual(entries(directory).slice(1).map(r=>r.details), [
+    { status: "error", operation: "poloq-orderflow-save", errorCode: "STORE_INVALID" },
+    { status: "ready", operation: "poloq-orderflow-open" },
+    { rejections: [
+      { reasonCode: "poloq-research-input", count: 1 },
+      { reasonCode: "calendar-filter", count: 10 },
+      { reasonCode: "trend-signal-missing", count: 4 }
+    ]}
+  ]);
+});
+
 test("retains the bounded protection status and flag for exchange heartbeats", t => {
   const { log, directory } = fixture(t);
   log.record("heartbeat", { environment: "demo-trading", market: "futures",

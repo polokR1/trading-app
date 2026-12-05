@@ -11,6 +11,7 @@ const futuresModel = require("../backend/futures-model");
 const { DEFAULT_PAPER_RULES, validPaperRules } = spotModel;
 const { SCAN_DEFAULTS } = require("../backend/app-settings");
 const { validHoldMinutes } = require("../backend/hold-duration");
+const { calendarAllows, validCalendarFilter } = require("../backend/market-calendar");
 const { BAR_MS, HOUR, DAY, HISTORY_BARS, createRequester, downloadDataset, measureBook } = require("./paper-backtest-data");
 
 const SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "LINKUSDT"];
@@ -206,6 +207,7 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
         || ![undefined, "trend", "interest"].includes(item.filter) || item.filter === "interest" && !isFutures
         || ![undefined, "trend", "breakout"].includes(item.entryRule)
         || item.newsPause !== undefined && (item.newsPause !== true || typeof newsAt !== "function")
+        || item.calendarFilter !== undefined && !validCalendarFilter(item.calendarFilter)
         || (item.horizonBars !== undefined && !spotModel.validHorizonBars(item.horizonBars))
         || (item.entryRule !== undefined && item.horizonBars !== undefined && item.horizonBars !== spotModel.HORIZON)
         || (item.maxHoldMinutes !== undefined && !validHoldMinutes(item.maxHoldMinutes))
@@ -266,6 +268,7 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
         if (!state.halt && entryDue(record)) {
           const allowed = signals.filter(candidate => {
             if (record.newsPause && newsPause) return false;
+            if (record.calendarFilter && !calendarAllows(time, record.calendarFilter)) return false;
             const side = candidate.side ?? "long";
             if (record.side && side !== record.side) return false;
             if (time < (record.reentryAt.get(candidate.symbol) ?? 0)) {
@@ -321,6 +324,7 @@ async function replayMarket(data, market, options, { analyze, onProgress = () =>
       ...(record.cooldownMinutes ? { cooldownMinutes: record.cooldownMinutes, cooldownRejections: record.cooldownRejections } : {})
     };
     if (record.newsPause) results[record.name].newsPause = true;
+    if (record.calendarFilter) results[record.name].calendarFilter = record.calendarFilter;
     if (record.entryRule) results[record.name].entryRule = record.entryRule;
   }
   return results;

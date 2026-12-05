@@ -8,20 +8,54 @@
   <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="desktop.css">
   <script defer src="i18n.js"></script>
+  <script defer src="financial-ui.js"></script>
   <script defer src="ui.js"></script>
   <script defer src="demo-orders-ui.js"></script>
   <script defer src="futures-ui.js"></script>
   <script defer src="model-settings-ui.js"></script>
+  <script defer src="strategy-ui.js"></script>
+  <script defer src="poloq-train-ui.js"></script>
   <script defer src="exchange-ui.js"></script>
   <script defer src="spot-study-ui.js"></script>
+  <script defer src="navigation-ui.js"></script>
+  <script defer src="research-center-ui.js"></script>
+  <script defer src="market-intelligence-ui.js"></script>
   <script defer src="renderer.js"></script>
 </head>
 <body>
   <header>
     <div><small>PoloqP · Windows <span id="app-version"></span></small><h1>Trading AI</h1><p class="muted">Rynek, pozycje i kontrola automatu</p></div>
-    <div class="header-actions"><span id="engine-badge" class="badge">Uruchamianie silnika</span><button id="open-settings" type="button">Ustawienia</button><button id="open-help" type="button">Pomoc</button></div>
+    <div class="header-actions"><span id="engine-badge" class="badge">Uruchamianie silnika</span><button id="home-details" type="button">Szczegóły i ustawienia</button></div>
   </header>
   <main>
+    <section class="home-panel" aria-labelledby="home-heading">
+      <div class="home-heading"><h2 id="home-heading">Co chcesz zrobić?</h2><p class="muted hint">Wybierz narzędzie lub rynek. Każdy automat uruchamiasz osobno.</p></div>
+      <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
+      <div class="home-grid">
+        <button id="home-models" type="button" class="home-action"><strong>Modele aplikacji</strong><span>Wybór strategii i filtrów</span></button>
+        <button id="home-trained-models" type="button" class="home-action"><strong>Wytrenowane modele</strong><span>Biblioteka, trening i udostępnianie</span></button>
+        <button id="home-spot" type="button" class="home-action" data-i18n-skip disabled><strong>Uruchom handel Spot</strong><span>Paper · Bybit Demo · Live</span></button>
+        <button id="home-futures" type="button" class="home-action" data-i18n-skip disabled><strong>Uruchom handel Futures</strong><span>Paper · Bybit Demo · Live</span></button>
+        <button id="home-scalping" type="button" class="home-action" data-i18n-skip disabled><strong>Uruchom scalping</strong><span>Paper · Bybit Demo</span></button>
+        <button id="home-activity" type="button" class="home-action"><strong>Podgląd działań</strong><span>Decyzje, sygnały i dziennik</span></button>
+      </div>
+      <p id="home-trading-feedback" class="muted hint" role="status" aria-live="polite" data-i18n-skip hidden></p>
+    </section>
+    <dialog id="home-stop-dialog" aria-labelledby="home-stop-heading" aria-describedby="home-stop-note">
+      <div class="panel-head"><h2 id="home-stop-heading">Wybierz automat do wstrzymania</h2><button id="home-stop-back" type="button" autofocus>Wróć</button></div>
+      <p id="home-stop-note" class="muted">Wybierz jeden aktywny automat. W Bybit zatrzymanie nowych wejść pozostawia ochronę pozycji.</p>
+      <div id="home-stop-choices" class="actions" data-i18n-skip></div>
+    </dialog>
+    <dialog id="workspace-dialog" class="workspace-dialog" aria-labelledby="workspace-heading">
+      <div class="workspace-head">
+        <div><h2 id="workspace-heading">Szczegóły i ustawienia</h2><p id="workspace-engine-status" class="muted hint" role="status"></p></div>
+        <div class="header-actions"><button id="open-settings" type="button">Ustawienia</button><button id="open-help" type="button">Pomoc</button><button id="workspace-close" type="button" class="primary" autofocus>Wróć do menu</button></div>
+      </div>
+      <section id="workspace-launch-options" class="workspace-launch-options" aria-labelledby="workspace-launch-title" hidden>
+        <h3 id="workspace-launch-title">Wybierz tryb handlu</h3>
+        <div class="actions"><label id="workspace-model-market-control" hidden>Rynek<select id="workspace-model-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label><button id="workspace-paper" type="button">Paper · symulacja</button><button id="workspace-demo" type="button">Bybit Demo · środki demonstracyjne</button><button id="workspace-live" type="button" class="workspace-live-button">Bybit Live · rzeczywiste środki</button></div>
+        <p id="workspace-launch-note" class="muted hint">Wybór trybu otwiera sterowanie automatem.</p>
+      </section>
     <nav class="mode-tabs" aria-label="Rachunki Paper i środowiska Bybit">
       <button id="paper-tab" type="button" class="active" aria-pressed="true">Paper · syntetyczny</button>
       <button id="paper-market-tab" type="button" aria-pressed="false">Paper · notowania Bybit</button>
@@ -30,10 +64,12 @@
       <button id="bybit-demo-tab" type="button" aria-pressed="false">Bybit Demo</button>
       <button id="live-tab" type="button" aria-pressed="false">Live · podgląd</button>
       <button id="exchange-auto-tab" type="button" aria-controls="exchange-auto-panel" aria-pressed="false">Automat Bybit</button>
+      <button id="research-center-tab" type="button" aria-controls="research-center" aria-pressed="false">Poloq · Centrum</button>
+      <button id="market-intelligence-tab" type="button" aria-controls="market-intelligence" aria-pressed="false">Market Intelligence</button>
     </nav>
 
-    <div id="engine-status" class="engine-status" role="status" aria-live="polite">Oczekiwanie na silnik…</div>
     <div id="operation-feedback" class="operation-feedback" role="status" aria-live="polite" hidden><strong id="operation-title"></strong><span id="operation-detail"></span></div>
+    <nav id="section-navigation" class="section-navigation" aria-label="Podzakładki wybranego środowiska" data-i18n-skip></nav>
     <div id="standard-dashboard">
     <section class="toolbar" aria-label="Środowisko, rynek i sterowanie">
       <div><h2 id="environment-heading">Paper · syntetyczny</h2><p id="market-states" class="muted hint">Wczytywanie stanu rynków…</p></div>
@@ -78,7 +114,7 @@
       <div class="actions"><button id="kill" type="button" class="danger" disabled>Zatrzymaj awaryjnie Paper</button><button id="arm" type="button" disabled>Wyłącz blokadę awaryjną</button></div>
     </section>
 
-    <section id="metrics" class="metrics" aria-label="Wynik symulowanego rachunku">
+    <section id="metrics" class="metrics financial-metrics" aria-label="Wynik symulowanego rachunku">
       <div><small>Saldo dostępne</small><strong id="cash">—</strong></div>
       <div><small>Wartość konta</small><strong id="equity">—</strong></div>
       <div><small>Zrealizowany P&amp;L netto</small><strong id="realized">—</strong></div>
@@ -112,7 +148,7 @@
           </div>
           <p id="demo-status" class="connection-state" role="status" data-status="idle">Brak odczytu konta</p>
           <p id="demo-message" class="muted hint"></p>
-          <div class="metrics exchange-performance-metrics" aria-label="Saldo konta i wyniki automatu">
+          <div class="metrics financial-metrics exchange-performance-metrics" aria-label="Saldo konta i wyniki automatu">
             <div><small>Wartość rachunku (USD) · Bybit</small><strong id="account-summary-equity">—</strong></div>
             <div><small>USDT w portfelu · Bybit</small><strong id="account-summary-usdt">—</strong></div>
             <div><small>Niezrealizowany Futures P&amp;L · Bybit</small><strong id="account-summary-unrealized">—</strong></div>
@@ -218,10 +254,11 @@
         <p class="muted hint footnote">Budżet straty jest częścią wartości rachunku i opiera się na planowanym stopie. Przy skoku ceny strata może być większa. Po zatrzymaniu pozycje pozostają zapisane do wznowienia automatu.</p>
       </div>
 
-      <section class="metrics auto-metrics" aria-label="Wynik rachunku Auto Paper">
+      <section class="metrics auto-metrics financial-metrics" aria-label="Wynik rachunku Auto Paper">
         <div><small>Dostępne środki</small><strong id="auto-cash">—</strong></div>
         <div><small>Wartość rachunku*</small><strong id="auto-equity">—</strong></div>
         <div><small>Zrealizowany wynik netto</small><strong id="auto-realized">—</strong></div>
+         <div><small>Wynik otwartych pozycji*</small><strong id="auto-unrealized">—</strong></div>
         <div><small>Naliczone prowizje</small><strong id="auto-fees">—</strong></div>
         <div><small>Bieżące obsunięcie*</small><strong id="auto-drawdown">—</strong></div>
       </section>
@@ -267,6 +304,101 @@
 
       <section id="paper-spot-model-settings" class="panel auto-section model-settings" aria-labelledby="paper-spot-model-heading">
         <h3 id="paper-spot-model-heading">Ustawienia automatu</h3>
+        <section id="paper-spot-model-strategy-panel" class="strategy-chooser" aria-labelledby="paper-spot-model-strategy-heading">
+          <h4 id="paper-spot-model-strategy-heading">Strategie silnika · wybierz jedną lub kilka</h4>
+          <p class="muted hint">Poloq strategy korzysta z rzeczywistych transakcji Bybit: agresji kupujących/sprzedających i statystyki godzin/dni tygodnia, bez świec. Model, Trend i Wybicie to niezależne alternatywy. Możesz zaznaczyć kilka strategii. Poloq wymaga zebrania i sprawdzenia danych; bez nich nie otwiera pozycji. Limity i ochrona zawsze obowiązują.</p>
+          <div class="strategy-options" id="paper-spot-model-strategy-options" role="group" aria-labelledby="paper-spot-model-strategy-heading" data-i18n-skip></div>
+          <div class="actions save-actions">
+            <button type="button" class="primary" id="paper-spot-model-strategy-save" disabled>Zapisz wybrane strategie</button>
+            <button type="button" id="paper-spot-model-strategy-refresh" disabled>Analizuj zapisane wyniki</button>
+          </div>
+          <p id="paper-spot-model-strategy-status" class="muted hint" role="status" data-i18n-skip>Odczytywanie ustawień strategii…</p>
+          <div class="strategy-evidence">
+            <h4>Trwała pamięć silnika · lokalna baza SQLite</h4>
+            <p id="paper-spot-model-strategy-analysis" class="muted hint" data-i18n-skip>Dane z zamkniętych transakcji Paper pojawią się po ich rozliczeniu.</p>
+            <p id="paper-spot-model-strategy-recommendation" class="muted hint" data-i18n-skip></p>
+            <button type="button" id="paper-spot-model-strategy-use-memory" disabled>Wczytaj sugerowany zestaw z pamięci (Paper)</button>
+            <div class="table-wrap">
+              <table id="paper-spot-model-strategy-results" aria-label="Analiza zapisanych zestawów strategii" hidden>
+                <thead><tr><th>Zestaw strategii</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <h4>Wyniki według faktycznie wybranej strategii sygnałowej</h4>
+            <div class="table-wrap">
+              <table id="paper-spot-model-strategy-sources" aria-label="Wyniki strategii, które otworzyły transakcje" hidden>
+                <thead><tr><th>Strategia</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <section class="poloq-history" aria-labelledby="paper-spot-model-train-heading">
+              <h4 id="paper-spot-model-train-heading">Poloq strategy · trening na transakcjach historycznych</h4>
+              <p class="muted hint">Wybierz ostatnie 1, 3, 7 albo 30 pełnych dni UTC oraz parę. Trening pobiera publiczne archiwa transakcji Bybit, porównuje agresję kupujących ze zmianą ceny i oddziela wcześniejsze 70% danych od późniejszych 30% (bez przecieku etykiet). Dane po przetworzeniu są zapisywane lokalnie.</p>
+              <div class="fields poloq-train-fields">
+                <label>Pary USDT (do 5, oddziel przecinkiem)<input id="paper-spot-model-train-symbol" type="text" value="BTCUSDT" maxlength="190" pattern="[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt](?:[ ,;]+[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt]){0,4}" autocomplete="off"></label>
+                <label>Okres<select id="paper-spot-model-train-days">
+                    <option value="1">1 dzień</option><option value="3">3 dni</option><option value="7" selected>7 dni</option><option value="30">30 dni</option>
+                </select></label>
+                <label>Ostatni dzień (UTC)<input id="paper-spot-model-train-end" type="date"></label>
+                <label>Badany ruch po<select id="paper-spot-model-train-horizon">
+                    <option value="1">1 minucie (Scalping · raport)</option><option value="3">3 minutach (Scalping · raport)</option><option value="5">5 minutach (Scalping · raport)</option><option value="15" selected>15 minutach</option><option value="30">30 minutach</option><option value="60">60 minutach</option>
+                </select></label>
+                <label>Szac. koszt w obie strony (%)<input id="paper-spot-model-train-cost" type="number" min="0.05" max="3" step="0.05" value="0.3"></label>
+              </div>
+              <div class="actions">
+                <button type="button" class="primary" id="paper-spot-model-train-start" disabled>Trenuj na historii Bybit</button>
+                <button type="button" id="paper-spot-model-train-stop" disabled>Przerwij trening</button>
+                <button type="button" id="paper-spot-model-train-refresh" disabled>Odśwież wynik</button>
+              </div>
+              <p class="muted hint" id="paper-spot-model-train-status" role="status" data-i18n-skip>Trening historyczny nie został rozpoczęty.</p>
+              <p class="muted hint" id="paper-spot-model-train-summary" data-i18n-skip></p>
+              <div class="table-wrap">
+                <table id="paper-spot-model-train-models" aria-label="Porównanie zapisanych modeli według okresu treningu" hidden>
+                  <thead><tr><th>Okres</th><th>Ruch po</th><th>Data końcowa</th><th>Próbki treningowe</th><th>Próbki testowe</th><th>Śr. wynik testu (%)</th><th>Profile spełniające progi</th></tr></thead>
+                  <tbody data-i18n-skip></tbody>
+                </table>
+              </div>
+              <label>Analiza szczegółowa
+                <select id="paper-spot-model-train-view">
+                  <option value="week-hour" selected>Konkretny dzień tygodnia i godzina UTC</option>
+                  <option value="hour">Dni robocze / weekend + godzina UTC</option>
+                  <option value="period">Dni robocze / weekend + blok 6 godzin</option>
+                </select>
+              </label>
+              <label>Wybierz dzień tygodnia
+                <select id="paper-spot-model-train-weekday">
+                  <option value="all">Wszystkie dni</option>
+                  <option value="1">Poniedziałek</option><option value="2">Wtorek</option>
+                  <option value="3">Środa</option><option value="4">Czwartek</option>
+                  <option value="5">Piątek</option><option value="6">Sobota</option><option value="0">Niedziela</option>
+                </select>
+              </label>
+              <div class="table-wrap">
+                <table id="paper-spot-model-train-results" aria-label="Zbadane ruchy historyczne Poloq strategy według pory dnia" hidden>
+                  <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Kierunek</th><th>Siła agresji</th><th>Próbki uczenia</th><th>Wynik uczenia (%)</th><th>Próbki testowe</th><th>Wynik testu (%)</th><th>Obserwacje ceny</th><th>Śr. zmiana ceny (%)</th><th>Odsetek wzrostów (%)</th><th>Ocena</th></tr></thead>
+                  <tbody data-i18n-skip></tbody>
+                </table>
+              </div>
+              <p class="muted hint">Duże pliki BTC/ETH mogą przekroczyć lokalne limity pobierania lub potrwać długo. Brak pliku z danego dnia zatrzymuje trening — aplikacja nie zastępuje transakcji świecami. 1 dzień służy analizie; do porównywania powtarzalnych godzin preferuj dłuższą historię.</p>
+            </section>
+            <h4>Poloq strategy — zaobserwowany przepływ i kalendarz UTC</h4>
+            <p class="muted hint" id="paper-spot-model-poloq-status" data-i18n-skip>Brak badań przepływu. Najpierw zbieramy wykonane transakcje z publicznego WebSocket Bybit.</p>
+            <div class="table-wrap">
+              <table id="paper-spot-model-poloq-hours" aria-label="Historyczna obserwacja rzeczywistej presji kupna i sprzedaży według godziny" hidden>
+                <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Pomiarów</th><th>Średni późniejszy wynik netto (%)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <h4>Analiza godzin wejścia (UTC)</h4>
+            <p class="muted hint">Wyniki uzyskane w różnych godzinach; mała liczba transakcji nie stanowi dowodu powtarzalnego schematu.</p>
+            <div class="table-wrap">
+              <table id="paper-spot-model-strategy-hours" aria-label="Wyniki w godzinach UTC" hidden>
+                <thead><tr><th>Dzień UTC</th><th>Godzina UTC</th><th>Transakcje</th><th>Wynik netto (USDT)</th><th>Udział zysków</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
         <form id="paper-spot-model-form">
           <fieldset id="paper-spot-model-fields" disabled>
             <legend class="visually-hidden">Filtry skanu i wyjścia</legend>
@@ -324,7 +456,7 @@
         <p id="auto-candidates-empty" class="muted">Brak ocenionych par.</p>
         <div class="table-wrap">
           <table id="auto-candidates" aria-label="Ocena par" hidden>
-            <thead><tr><th scope="col">Para</th><th scope="col">Prognoza netto</th><th scope="col">Szac. koszt</th><th scope="col">Próby historyczne</th><th scope="col">Śr. wynik netto prób</th><th scope="col">Decyzja</th></tr></thead>
+            <thead><tr><th scope="col">Para</th><th scope="col">Strategia</th><th scope="col">Kupno (USDT)</th><th scope="col">Sprzedaż (USDT)</th><th scope="col">Agresja (%)</th><th scope="col">Prognoza netto</th><th scope="col">Szac. koszt</th><th scope="col">Próby historyczne</th><th scope="col">Śr. wynik netto prób</th><th scope="col">Decyzja</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -385,12 +517,14 @@
           <div><dt>Próg zatrzymania przy obsunięciu</dt><dd id="futures-drawdown-limit">—</dd></div>
         </dl>
         <p id="futures-risk-description" class="muted hint footnote">Poziom ryzyka ustala budżet straty na pozycję, limity liczby pozycji i zaangażowania oraz próg obsunięcia.</p>
-        <p class="muted footnote">Model depozytu izolowanego 1× uwzględnia umowną prowizję 0,06% od wykonania oraz depozyt utrzymania 0,5%. Kwotę fundingu wylicza z publicznych stawek Bybit i wartości pozycji przy otwarciu.</p>
+        <div class="actions futures-leverage-controls"><label>Dźwignia Paper<select id="futures-paper-leverage" disabled><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option><option value="5">5×</option><option value="6">6×</option><option value="7">7×</option><option value="8">8×</option><option value="9">9×</option><option value="10">10×</option></select></label><button id="futures-paper-leverage-save" type="button" disabled>Zapisz dźwignię Paper</button><span id="futures-paper-leverage-status" class="muted hint" role="status">—</span></div>
+        <p class="muted footnote">Model depozytu izolowanego Paper uwzględnia wybraną dźwignię, umowną prowizję 0,06% od wykonania oraz depozyt utrzymania 0,5%. Zmiana dźwigni wymaga zatrzymanego automatu bez otwartych pozycji i zaległego fundingu. Nie zmienia dźwigni Bybit Live (1×).</p>
       </section>
-      <section class="metrics auto-metrics futures-metrics" aria-label="Wynik rachunku Futures Paper">
+      <section class="metrics auto-metrics futures-metrics financial-metrics" aria-label="Wynik rachunku Futures Paper">
         <div><span>Dostępne środki</span><strong id="futures-cash">—</strong></div>
         <div><span>Wartość rachunku</span><strong id="futures-equity">—</strong></div>
         <div><span>Zrealizowany wynik netto</span><strong id="futures-realized">—</strong></div>
+         <div><small>Wynik otwartych pozycji*</small><strong id="futures-unrealized">—</strong></div>
         <div><span>Naliczone prowizje</span><strong id="futures-fees">—</strong></div>
         <div><span>Rozliczony funding</span><strong id="futures-funding">—</strong></div>
         <div><span>Bieżące obsunięcie</span><strong id="futures-drawdown">—</strong></div>
@@ -399,6 +533,101 @@
       <p id="futures-shortfall-warning" class="panel negative" hidden></p>
       <section id="paper-futures-model-settings" class="panel auto-section model-settings" aria-labelledby="paper-futures-model-heading">
         <h3 id="paper-futures-model-heading">Ustawienia automatu</h3>
+        <section id="paper-futures-model-strategy-panel" class="strategy-chooser" aria-labelledby="paper-futures-model-strategy-heading">
+          <h4 id="paper-futures-model-strategy-heading">Strategie silnika · wybierz jedną lub kilka</h4>
+          <p class="muted hint">Poloq strategy korzysta z rzeczywistych transakcji Bybit: agresji kupujących/sprzedających i statystyki godzin/dni tygodnia, bez świec. Model, Trend i Wybicie to niezależne alternatywy. Możesz zaznaczyć kilka strategii. Poloq wymaga zebrania i sprawdzenia danych; bez nich nie otwiera pozycji. Limity i ochrona zawsze obowiązują.</p>
+          <div class="strategy-options" id="paper-futures-model-strategy-options" role="group" aria-labelledby="paper-futures-model-strategy-heading" data-i18n-skip></div>
+          <div class="actions save-actions">
+            <button type="button" class="primary" id="paper-futures-model-strategy-save" disabled>Zapisz wybrane strategie</button>
+            <button type="button" id="paper-futures-model-strategy-refresh" disabled>Analizuj zapisane wyniki</button>
+          </div>
+          <p id="paper-futures-model-strategy-status" class="muted hint" role="status" data-i18n-skip>Odczytywanie ustawień strategii…</p>
+          <div class="strategy-evidence">
+            <h4>Trwała pamięć silnika · lokalna baza SQLite</h4>
+            <p id="paper-futures-model-strategy-analysis" class="muted hint" data-i18n-skip>Dane z zamkniętych transakcji Paper pojawią się po ich rozliczeniu.</p>
+            <p id="paper-futures-model-strategy-recommendation" class="muted hint" data-i18n-skip></p>
+            <button type="button" id="paper-futures-model-strategy-use-memory" disabled>Wczytaj sugerowany zestaw z pamięci (Paper)</button>
+            <div class="table-wrap">
+              <table id="paper-futures-model-strategy-results" aria-label="Analiza zapisanych zestawów strategii" hidden>
+                <thead><tr><th>Zestaw strategii</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <h4>Wyniki według faktycznie wybranej strategii sygnałowej</h4>
+            <div class="table-wrap">
+              <table id="paper-futures-model-strategy-sources" aria-label="Wyniki strategii, które otworzyły transakcje" hidden>
+                <thead><tr><th>Strategia</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <section class="poloq-history" aria-labelledby="paper-futures-model-train-heading">
+              <h4 id="paper-futures-model-train-heading">Poloq strategy · trening na transakcjach historycznych</h4>
+              <p class="muted hint">Wybierz ostatnie 1, 3, 7 albo 30 pełnych dni UTC oraz parę. Trening pobiera publiczne archiwa transakcji Bybit, porównuje agresję kupujących ze zmianą ceny i oddziela wcześniejsze 70% danych od późniejszych 30% (bez przecieku etykiet). Dane po przetworzeniu są zapisywane lokalnie.</p>
+              <div class="fields poloq-train-fields">
+                <label>Pary USDT (do 5, oddziel przecinkiem)<input id="paper-futures-model-train-symbol" type="text" value="BTCUSDT" maxlength="190" pattern="[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt](?:[ ,;]+[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt]){0,4}" autocomplete="off"></label>
+                <label>Okres<select id="paper-futures-model-train-days">
+                    <option value="1">1 dzień</option><option value="3">3 dni</option><option value="7" selected>7 dni</option><option value="30">30 dni</option>
+                </select></label>
+                <label>Ostatni dzień (UTC)<input id="paper-futures-model-train-end" type="date"></label>
+                <label>Badany ruch po<select id="paper-futures-model-train-horizon">
+                    <option value="1">1 minucie (Scalping · raport)</option><option value="3">3 minutach (Scalping · raport)</option><option value="5">5 minutach (Scalping · raport)</option><option value="15" selected>15 minutach</option><option value="30">30 minutach</option><option value="60">60 minutach</option>
+                </select></label>
+                <label>Szac. koszt w obie strony (%)<input id="paper-futures-model-train-cost" type="number" min="0.05" max="3" step="0.05" value="0.3"></label>
+              </div>
+              <div class="actions">
+                <button type="button" class="primary" id="paper-futures-model-train-start" disabled>Trenuj na historii Bybit</button>
+                <button type="button" id="paper-futures-model-train-stop" disabled>Przerwij trening</button>
+                <button type="button" id="paper-futures-model-train-refresh" disabled>Odśwież wynik</button>
+              </div>
+              <p class="muted hint" id="paper-futures-model-train-status" role="status" data-i18n-skip>Trening historyczny nie został rozpoczęty.</p>
+              <p class="muted hint" id="paper-futures-model-train-summary" data-i18n-skip></p>
+              <div class="table-wrap">
+                <table id="paper-futures-model-train-models" aria-label="Porównanie zapisanych modeli według okresu treningu" hidden>
+                  <thead><tr><th>Okres</th><th>Ruch po</th><th>Data końcowa</th><th>Próbki treningowe</th><th>Próbki testowe</th><th>Śr. wynik testu (%)</th><th>Profile spełniające progi</th></tr></thead>
+                  <tbody data-i18n-skip></tbody>
+                </table>
+              </div>
+              <label>Analiza szczegółowa
+                <select id="paper-futures-model-train-view">
+                  <option value="week-hour" selected>Konkretny dzień tygodnia i godzina UTC</option>
+                  <option value="hour">Dni robocze / weekend + godzina UTC</option>
+                  <option value="period">Dni robocze / weekend + blok 6 godzin</option>
+                </select>
+              </label>
+              <label>Wybierz dzień tygodnia
+                <select id="paper-futures-model-train-weekday">
+                  <option value="all">Wszystkie dni</option>
+                  <option value="1">Poniedziałek</option><option value="2">Wtorek</option>
+                  <option value="3">Środa</option><option value="4">Czwartek</option>
+                  <option value="5">Piątek</option><option value="6">Sobota</option><option value="0">Niedziela</option>
+                </select>
+              </label>
+              <div class="table-wrap">
+                <table id="paper-futures-model-train-results" aria-label="Zbadane ruchy historyczne Poloq strategy według pory dnia" hidden>
+                  <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Kierunek</th><th>Siła agresji</th><th>Próbki uczenia</th><th>Wynik uczenia (%)</th><th>Próbki testowe</th><th>Wynik testu (%)</th><th>Obserwacje ceny</th><th>Śr. zmiana ceny (%)</th><th>Odsetek wzrostów (%)</th><th>Ocena</th></tr></thead>
+                  <tbody data-i18n-skip></tbody>
+                </table>
+              </div>
+              <p class="muted hint">Duże pliki BTC/ETH mogą przekroczyć lokalne limity pobierania lub potrwać długo. Brak pliku z danego dnia zatrzymuje trening — aplikacja nie zastępuje transakcji świecami. 1 dzień służy analizie; do porównywania powtarzalnych godzin preferuj dłuższą historię.</p>
+            </section>
+            <h4>Poloq strategy — zaobserwowany przepływ i kalendarz UTC</h4>
+            <p class="muted hint" id="paper-futures-model-poloq-status" data-i18n-skip>Brak badań przepływu. Najpierw zbieramy wykonane transakcje z publicznego WebSocket Bybit.</p>
+            <div class="table-wrap">
+              <table id="paper-futures-model-poloq-hours" aria-label="Historyczna obserwacja rzeczywistej presji kupna i sprzedaży według godziny" hidden>
+                <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Pomiarów</th><th>Średni późniejszy wynik netto (%)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <h4>Analiza godzin wejścia (UTC)</h4>
+            <p class="muted hint">Wyniki uzyskane w różnych godzinach; mała liczba transakcji nie stanowi dowodu powtarzalnego schematu.</p>
+            <div class="table-wrap">
+              <table id="paper-futures-model-strategy-hours" aria-label="Wyniki w godzinach UTC" hidden>
+                <thead><tr><th>Dzień UTC</th><th>Godzina UTC</th><th>Transakcje</th><th>Wynik netto (USDT)</th><th>Udział zysków</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
         <form id="paper-futures-model-form">
           <fieldset id="paper-futures-model-fields" disabled>
             <legend class="visually-hidden">Filtry skanu i wyjścia</legend>
@@ -437,7 +666,7 @@
           <div><dt>Pary ocenione w ostatnim skanie</dt><dd id="futures-market-analyzed">—</dd></div>
         </dl>
         <p id="futures-candidates-empty" class="muted">Brak ocenionych par.</p>
-        <div class="table-wrap"><table id="futures-candidates" aria-label="Ocena kontraktów" hidden><thead><tr><th>Para</th><th>Kierunek</th><th>Prognoza netto</th><th>Szac. koszt</th><th>Próby historyczne</th><th>Śr. wynik netto prób</th><th>Decyzja</th></tr></thead><tbody></tbody></table></div>
+        <div class="table-wrap"><table id="futures-candidates" aria-label="Ocena kontraktów" hidden><thead><tr><th>Para</th><th>Kierunek</th><th>Strategia</th><th>Kupno (USDT)</th><th>Sprzedaż (USDT)</th><th>Agresja (%)</th><th>Prognoza netto</th><th>Szac. koszt</th><th>Próby historyczne</th><th>Śr. wynik netto prób</th><th>Decyzja</th></tr></thead><tbody></tbody></table></div>
       </section>
       <section class="panel auto-section" aria-labelledby="futures-positions-heading">
         <h3 id="futures-positions-heading">Otwarte pozycje</h3>
@@ -484,9 +713,11 @@
               <button id="exchange-stop" type="button" class="danger" disabled>Zatrzymaj</button>
             </div>
             <p id="exchange-start-note" class="exchange-start-note hint" role="status" data-i18n-skip hidden></p>
+            <p id="exchange-poloq-session" class="hint" role="status" data-i18n-skip hidden></p>
           </div>
         </div>
         <p id="exchange-operation" class="action-status" role="status" aria-live="polite" data-i18n-skip hidden></p>
+        <p id="exchange-pending" class="environment-notice exchange-pending" role="status" data-i18n-skip hidden></p>
         <p class="muted hint">Odśwież stan giełdy, aby sprawdzić klucz handlowy i uzgodnić stan już wysłanych zleceń.</p>
         <p class="muted hint">Wstrzymaj nowe wejścia nie wyłącza monitorowania otwartej pozycji w tej samej sesji aplikacji. Pozycja pozostaje na giełdzie; przerwa internetu, uśpienie lub zamknięcie całego programu przerywają lokalną ochronę. Wcześniej wysłane zlecenia mogą się jeszcze wykonać.</p>
         <details class="exchange-help">
@@ -514,6 +745,101 @@
 
       <section id="exchange-model-settings" class="panel exchange-card model-settings" aria-labelledby="exchange-model-heading">
         <div class="panel-head"><h3 id="exchange-model-heading">Ustawienia automatu</h3><span id="exchange-model-mode" class="muted" data-i18n-skip></span></div>
+        <section id="exchange-model-strategy-panel" class="strategy-chooser" aria-labelledby="exchange-model-strategy-heading">
+          <h4 id="exchange-model-strategy-heading">Strategie silnika · wybierz jedną lub kilka</h4>
+          <p class="muted hint">Poloq strategy korzysta z rzeczywistych transakcji Bybit: agresji kupujących/sprzedających i statystyki godzin/dni tygodnia, bez świec. Model, Trend i Wybicie to niezależne alternatywy. Możesz zaznaczyć kilka strategii. Poloq wymaga zebrania i sprawdzenia danych; bez nich nie otwiera pozycji. Limity i ochrona zawsze obowiązują.</p>
+          <div class="strategy-options" id="exchange-model-strategy-options" role="group" aria-labelledby="exchange-model-strategy-heading" data-i18n-skip></div>
+          <div class="actions save-actions">
+            <button type="button" class="primary" id="exchange-model-strategy-save" disabled>Zapisz wybrane strategie</button>
+            <button type="button" id="exchange-model-strategy-refresh" disabled>Analizuj zapisane wyniki</button>
+          </div>
+          <p id="exchange-model-strategy-status" class="muted hint" role="status" data-i18n-skip>Odczytywanie ustawień strategii…</p>
+          <div class="strategy-evidence">
+            <h4>Trwała pamięć silnika · lokalna baza SQLite</h4>
+            <p id="exchange-model-strategy-analysis" class="muted hint" data-i18n-skip>Dane z zamkniętych transakcji Paper pojawią się po ich rozliczeniu.</p>
+            <p id="exchange-model-strategy-recommendation" class="muted hint" data-i18n-skip></p>
+            <button type="button" id="exchange-model-strategy-use-memory" disabled>Wczytaj sugerowany zestaw z pamięci (Paper)</button>
+            <div class="table-wrap">
+              <table id="exchange-model-strategy-results" aria-label="Analiza zapisanych zestawów strategii" hidden>
+                <thead><tr><th>Zestaw strategii</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <h4>Wyniki według faktycznie wybranej strategii sygnałowej</h4>
+            <div class="table-wrap">
+              <table id="exchange-model-strategy-sources" aria-label="Wyniki strategii, które otworzyły transakcje" hidden>
+                <thead><tr><th>Strategia</th><th>Transakcje</th><th>Wygrane</th><th>Wynik netto (USDT)</th><th>Prowizje (USDT)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <section class="poloq-history" aria-labelledby="exchange-model-train-heading">
+              <h4 id="exchange-model-train-heading">Poloq strategy · trening na transakcjach historycznych</h4>
+              <p class="muted hint">Wybierz ostatnie 1, 3, 7 albo 30 pełnych dni UTC oraz parę. Trening pobiera publiczne archiwa transakcji Bybit, porównuje agresję kupujących ze zmianą ceny i oddziela wcześniejsze 70% danych od późniejszych 30% (bez przecieku etykiet). Dane po przetworzeniu są zapisywane lokalnie.</p>
+              <div class="fields poloq-train-fields">
+                <label>Pary USDT (do 5, oddziel przecinkiem)<input id="exchange-model-train-symbol" type="text" value="BTCUSDT" maxlength="190" pattern="[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt](?:[ ,;]+[A-Za-z0-9]{1,32}[Uu][Ss][Dd][Tt]){0,4}" autocomplete="off"></label>
+                <label>Okres<select id="exchange-model-train-days">
+                    <option value="1">1 dzień</option><option value="3">3 dni</option><option value="7" selected>7 dni</option><option value="30">30 dni</option>
+                </select></label>
+                <label>Ostatni dzień (UTC)<input id="exchange-model-train-end" type="date"></label>
+                <label>Badany ruch po<select id="exchange-model-train-horizon">
+                    <option value="1">1 minucie (Scalping · raport)</option><option value="3">3 minutach (Scalping · raport)</option><option value="5">5 minutach (Scalping · raport)</option><option value="15" selected>15 minutach</option><option value="30">30 minutach</option><option value="60">60 minutach</option>
+                </select></label>
+                <label>Szac. koszt w obie strony (%)<input id="exchange-model-train-cost" type="number" min="0.05" max="3" step="0.05" value="0.3"></label>
+              </div>
+              <div class="actions">
+                <button type="button" class="primary" id="exchange-model-train-start" disabled>Trenuj na historii Bybit</button>
+                <button type="button" id="exchange-model-train-stop" disabled>Przerwij trening</button>
+                <button type="button" id="exchange-model-train-refresh" disabled>Odśwież wynik</button>
+              </div>
+              <p class="muted hint" id="exchange-model-train-status" role="status" data-i18n-skip>Trening historyczny nie został rozpoczęty.</p>
+              <p class="muted hint" id="exchange-model-train-summary" data-i18n-skip></p>
+              <div class="table-wrap">
+                <table id="exchange-model-train-models" aria-label="Porównanie zapisanych modeli według okresu treningu" hidden>
+                  <thead><tr><th>Okres</th><th>Ruch po</th><th>Data końcowa</th><th>Próbki treningowe</th><th>Próbki testowe</th><th>Śr. wynik testu (%)</th><th>Profile spełniające progi</th></tr></thead>
+                  <tbody data-i18n-skip></tbody>
+                </table>
+              </div>
+              <label>Analiza szczegółowa
+                <select id="exchange-model-train-view">
+                  <option value="week-hour" selected>Konkretny dzień tygodnia i godzina UTC</option>
+                  <option value="hour">Dni robocze / weekend + godzina UTC</option>
+                  <option value="period">Dni robocze / weekend + blok 6 godzin</option>
+                </select>
+              </label>
+              <label>Wybierz dzień tygodnia
+                <select id="exchange-model-train-weekday">
+                  <option value="all">Wszystkie dni</option>
+                  <option value="1">Poniedziałek</option><option value="2">Wtorek</option>
+                  <option value="3">Środa</option><option value="4">Czwartek</option>
+                  <option value="5">Piątek</option><option value="6">Sobota</option><option value="0">Niedziela</option>
+                </select>
+              </label>
+              <div class="table-wrap">
+                <table id="exchange-model-train-results" aria-label="Zbadane ruchy historyczne Poloq strategy według pory dnia" hidden>
+                  <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Kierunek</th><th>Siła agresji</th><th>Próbki uczenia</th><th>Wynik uczenia (%)</th><th>Próbki testowe</th><th>Wynik testu (%)</th><th>Obserwacje ceny</th><th>Śr. zmiana ceny (%)</th><th>Odsetek wzrostów (%)</th><th>Ocena</th></tr></thead>
+                  <tbody data-i18n-skip></tbody>
+                </table>
+              </div>
+              <p class="muted hint">Duże pliki BTC/ETH mogą przekroczyć lokalne limity pobierania lub potrwać długo. Brak pliku z danego dnia zatrzymuje trening — aplikacja nie zastępuje transakcji świecami. 1 dzień służy analizie; do porównywania powtarzalnych godzin preferuj dłuższą historię.</p>
+            </section>
+            <h4>Poloq strategy — zaobserwowany przepływ i kalendarz UTC</h4>
+            <p class="muted hint" id="exchange-model-poloq-status" data-i18n-skip>Brak badań przepływu. Najpierw zbieramy wykonane transakcje z publicznego WebSocket Bybit.</p>
+            <div class="table-wrap">
+              <table id="exchange-model-poloq-hours" aria-label="Historyczna obserwacja rzeczywistej presji kupna i sprzedaży według godziny" hidden>
+                <thead><tr><th>Dzień</th><th>Godzina UTC</th><th>Pomiarów</th><th>Średni późniejszy wynik netto (%)</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+            <h4>Analiza godzin wejścia (UTC)</h4>
+            <p class="muted hint">Wyniki uzyskane w różnych godzinach; mała liczba transakcji nie stanowi dowodu powtarzalnego schematu.</p>
+            <div class="table-wrap">
+              <table id="exchange-model-strategy-hours" aria-label="Wyniki w godzinach UTC" hidden>
+                <thead><tr><th>Dzień UTC</th><th>Godzina UTC</th><th>Transakcje</th><th>Wynik netto (USDT)</th><th>Udział zysków</th></tr></thead>
+                <tbody data-i18n-skip></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
         <form id="exchange-model-form">
           <fieldset id="exchange-model-fields" disabled>
             <legend class="visually-hidden">Filtry skanu i wyjścia</legend>
@@ -543,7 +869,7 @@
 
       <section class="panel exchange-card" aria-labelledby="exchange-performance-heading">
         <div class="panel-head"><h3 id="exchange-performance-heading">Wyniki automatu · Demo / Live</h3><span class="muted">Wybrany rynek</span></div>
-        <div class="metrics exchange-performance-metrics" aria-label="Wyniki wykonanych transakcji automatu">
+        <div class="metrics financial-metrics exchange-performance-metrics" aria-label="Wyniki wykonanych transakcji automatu">
           <div><small>Wynik zrealizowany netto</small><strong id="exchange-performance-realized" data-i18n-skip>—</strong></div>
           <div><small>Wynik otwartej pozycji*</small><strong id="exchange-performance-unrealized" data-i18n-skip>—</strong></div>
           <div><small>Wynik łączny szacunkowy*</small><strong id="exchange-performance-total" data-i18n-skip>—</strong></div>
@@ -626,7 +952,7 @@
         <p id="exchange-scanner-note" class="muted hint" role="status" data-i18n-skip>Automat skanuje pary podczas pracy. Podgląd nie uruchamia zleceń.</p>
         <div class="table-wrap exchange-scan-history" tabindex="0" role="region" aria-labelledby="exchange-scanner-heading">
           <table id="exchange-scanner-table" aria-labelledby="exchange-scanner-heading" hidden>
-            <thead><tr><th>Para</th><th>Kierunek</th><th>Prognoza netto (%)</th><th>Koszt (%)</th><th>Ocena</th><th>Powód / wynik</th></tr></thead><tbody data-i18n-skip></tbody>
+            <thead><tr><th>Para</th><th>Kierunek</th><th>Strategia sygnału</th><th>Kupno (USDT)</th><th>Sprzedaż (USDT)</th><th>Agresja (%)</th><th>Prognoza netto (%)</th><th>Koszt (%)</th><th>Ocena</th><th>Powód / wynik</th></tr></thead><tbody data-i18n-skip></tbody>
           </table>
         </div>
         <p id="exchange-scanner-empty" class="muted hint" data-i18n-skip>Brak przeanalizowanych par w tym środowisku i na tym rynku.</p>
@@ -670,7 +996,6 @@
 
       <section class="panel exchange-card" aria-labelledby="exchange-orders-heading">
         <h3 id="exchange-orders-heading">Zlecenia i wykonania automatu</h3>
-        <p id="exchange-pending" class="environment-notice exchange-pending" role="status" data-i18n-skip hidden></p>
         <p id="exchange-orders-empty" class="muted hint" data-i18n-skip></p>
         <div id="exchange-orders-region" class="table-wrap auto-history" tabindex="0" role="region" aria-labelledby="exchange-orders-heading" hidden>
           <table id="exchange-orders" aria-labelledby="exchange-orders-heading" hidden>
@@ -681,6 +1006,191 @@
       </section>
     </section>
 
+      <section class="panel research-section" id="scalp-workspace" hidden data-i18n-skip aria-labelledby="research-scalp-heading">
+        <h3 id="research-scalp-heading">Scalping Paper</h3>
+
+        <div id="research-scalp-paper-panel">
+        <p class="environment-notice">Eksperymentalna symulacja lokalna korzysta z publicznych transakcji i arkusza zleceń.</p>
+        <p id="research-scalp-status" class="connection-state" role="status">Oczekiwanie na stan…</p>
+        <form id="research-scalp-form"><div class="fields research-fields">
+          <label>Rynek<select id="research-scalp-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
+          <label>Horyzont<select id="research-scalp-horizon"><option value="1">1 minuta</option><option value="3" selected>3 minuty</option><option value="5">5 minut</option></select></label>
+          <label>Symulowana wartość (USDT)<input id="research-scalp-notional" type="number" min="1" max="100000" step="0.01" value="100" required></label>
+          <label>Prowizja na stronę (bps)<input id="research-scalp-fee" type="number" min="0" max="100" step="0.01" value="6" required></label>
+          <label>Poślizg na stronę (bps)<input id="research-scalp-slippage" type="number" min="0" max="100" step="0.01" value="2" required></label>
+        </div><div class="actions"><button class="primary" id="research-scalp-start" type="submit">Uruchom Scalping Paper</button><button id="research-scalp-stop" type="button" class="danger">Zatrzymaj badanie</button><button id="research-scalp-train" type="button">Otwórz raport archiwalny 1/3/5 min</button></div></form>
+        <p id="research-scalp-feedback" class="action-status" role="status"></p>
+        <p class="muted hint" id="research-scalp-assumptions"></p><p class="muted hint" id="research-scalp-validation"></p>
+        <div class="metrics financial-metrics research-metrics"><div><small>Zamknięte symulacje</small><strong id="research-scalp-closed">—</strong></div><div><small>Udział zysków</small><strong id="research-scalp-wins">—</strong></div><div><small>Netto (USDT)</small><strong id="research-scalp-net">—</strong></div><div><small>Koszty (USDT)</small><strong id="research-scalp-fees">—</strong></div></div>
+        <h4>Sygnały z publicznych transakcji</h4><div class="table-wrap research-table"><table aria-label="Sygnały scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Cena</th><th>Agresja 15 s</th><th>Agresja 60 s</th><th>Transakcje</th><th>Arkusz (5 poziomów)</th><th>Spread (%)</th><th>Ocena</th><th>Powód</th></tr></thead><tbody id="research-scalp-candidates"></tbody></table></div>
+        <h4>Otwarte symulacje</h4><div class="table-wrap research-table"><table aria-label="Otwarte symulacje scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Wejście</th><th>Otwarte</th><th>Termin</th><th>Wynik netto (%)</th></tr></thead><tbody id="research-scalp-positions"></tbody></table></div>
+        <h4>Historia zamkniętych symulacji</h4><div class="table-wrap research-table"><table aria-label="Zamknięte symulacje scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Wejście</th><th>Wyjście</th><th>Czas</th><th>Netto (%)</th><th>P&amp;L (USDT)</th><th>Powód</th></tr></thead><tbody id="research-scalp-history"></tbody></table></div>
+        </div>
+        <div id="research-scalp-demo-panel" hidden>
+          <p class="environment-notice">Zlecenia trafiają do Bybit Demo i korzystają ze środków demonstracyjnych. Ustawienia, pozycje i historia są wspólne z automatem Demo na tym rynku.</p>
+          <div class="fields research-fields">
+            <label>Rynek Demo<select id="scalp-demo-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
+            <label>Maksymalny czas pozycji<select id="scalp-demo-horizon"><option value="1">1 minuta</option><option value="3" selected>3 minuty</option><option value="5">5 minut</option></select></label>
+          </div>
+          <p class="muted hint">Co najwyżej jedna próba wejścia na parę w oknie 15 minut. Futures obsługuje One-Way i Hedge z depozytem izolowanym i dźwignią 1×. Automat zarządza jedną własną pozycją na parę. Wstrzymanie blokuje nowe wejścia, a aktywna aplikacja nadal obsługuje ochronę pozycji.</p>
+          <p class="muted hint">Cel ruchu ceny wynosi 0,55% brutto. Filtr pomija sygnał, jeśli konserwatywny szacunek kosztów wejścia i wyjścia, obejmujący prowizje, spread i ustawiony poślizg, pochłania ten cel.</p>
+          <p id="scalp-demo-key" class="connection-state" role="status">Stan klucza Demo nie został odczytany.</p>
+          <div class="actions">
+            <button type="button" id="scalp-demo-key-save" disabled>Dodaj lub zmień klucz Demo</button>
+            <button type="button" id="scalp-demo-key-remove" disabled>Usuń klucz Demo</button>
+            <button type="button" id="scalp-demo-limits">Ustaw limity w Automacie Bybit Demo</button>
+          </div>
+          <p id="scalp-demo-status" class="connection-state" role="status">Oczekiwanie na stan automatu Demo…</p>
+          <p id="scalp-demo-config" class="muted hint"></p>
+          <div class="actions">
+            <button type="button" class="primary" id="scalp-demo-start" disabled>Uruchom Scalping Bybit Demo</button>
+            <button type="button" class="danger" id="scalp-demo-stop" disabled>Wstrzymaj wejścia scalpingu</button>
+            <button type="button" id="scalp-demo-refresh" disabled>Odśwież stan Demo</button>
+            <button type="button" id="scalp-demo-close" disabled>Zamknij pozycję Demo</button>
+          </div>
+          <p id="scalp-demo-feedback" class="action-status" role="status"></p>
+          <p id="scalp-demo-position" class="muted hint"></p>
+          <p id="scalp-demo-pending" class="muted hint"></p>
+          <h4>Ostatni skan scalpingu Demo</h4>
+          <p id="scalp-demo-scan" class="muted hint"></p>
+          <div class="table-wrap research-table"><table aria-label="Oceny sygnałów Scalping Bybit Demo"><thead><tr><th>Para</th><th>Kierunek</th><th>Ocena</th><th>Powód</th></tr></thead><tbody id="scalp-demo-candidates"></tbody></table></div>
+          <h4>Historia wspólnego rachunku Demo</h4>
+          <div class="table-wrap research-table"><table aria-label="Zlecenia automatu Bybit Demo dla wybranego rynku"><thead><tr><th>Czas</th><th>Para</th><th>Operacja</th><th>Stan</th><th>Wykonana ilość</th><th>Śr. cena</th><th>Opłata (USDT)</th><th>Netto (USDT)</th></tr></thead><tbody id="scalp-demo-orders"></tbody></table></div>
+        </div>
+      </section>
+    <section id="research-center" hidden aria-labelledby="research-center-heading" data-i18n-skip>
+      <div class="panel research-summary">
+        <div class="panel-head"><div><h2 id="research-center-heading">Centrum Poloq</h2><p class="muted hint">Monitoring, modele, decyzje oraz bezpieczne badania na danych publicznych.</p></div><button type="button" id="research-refresh">Odśwież stan</button></div>
+        <p id="research-status" class="connection-state" role="status" aria-live="polite">Oczekiwanie na dane silnika…</p>
+        <p class="muted hint">Ta zakładka nie uruchamia handlu Live. Aby sterować rzeczywistym automatem, wróć do zakładki Automat Bybit.</p>
+        <div class="actions"><button id="research-open-spot" type="button">Sterowanie Spot Paper</button><button id="research-open-futures" type="button">Sterowanie Futures Paper</button><button id="research-open-exchange" type="button">Sterowanie Demo / Live</button></div>
+      </div>
+      <section class="panel research-section" data-research-section="monitor" aria-labelledby="research-monitor-heading">
+        <h3 id="research-monitor-heading">Stała i dynamiczna grupa obserwacji</h3>
+        <p class="muted hint">W osobnej konfiguracji Spot i Futures wybierz od zera do pięciu stałych par. Skaner może dobierać do trzech dodatkowych płynnych par; otwarte pozycje mają pierwszeństwo monitorowania. Stała lista nie omija warunków wejścia.</p>
+        <form id="research-monitor-form">
+          <div class="fields research-fields"><label>Rynek<select id="research-monitor-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label><label>Stałe pary USDT (rozdziel przecinkami)<input id="research-fixed" type="text" maxlength="190" autocomplete="off" placeholder="BTCUSDT, ETHUSDT, SOLUSDT"></label></div>
+          <button type="submit" class="primary" id="research-monitor-save">Zapisz listę monitorowania</button>
+        </form>
+        <div class="actions"><button type="button" id="research-monitor-start">Włącz sam monitoring</button><button type="button" id="research-monitor-stop">Wstrzymaj monitoring</button></div>
+        <p id="research-monitor-feedback" class="action-status" role="status"></p>
+        <p id="research-monitor-summary" class="muted hint">—</p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-monitor-heading"><thead><tr><th>Para</th><th>Grupa</th><th>Stan</th><th>Transakcje</th><th>Kupno (USDT)</th><th>Sprzedaż (USDT)</th><th>Agresja</th><th>Wiek danych</th><th>Czas zbierania / powód</th></tr></thead><tbody id="research-monitor-list"></tbody></table></div>
+        <p class="muted footnote">Brak połączenia lub pełnego okresu pomiaru oznacza brak podstaw do decyzji. Stała lista nie oznacza, że dane są dostępne po wyłączeniu procesu.</p>
+      </section>
+      <section class="panel research-section" data-research-section="models" aria-labelledby="research-model-heading">
+        <h3 id="research-model-heading">Biblioteka modeli i wybór źródła</h3>
+        <p class="muted hint">Model zapisany po treningu nie musi być używany. Sprawdź daty, wynik późniejszego testu i identyfikator rzeczywistego źródła w zakładce Decyzje. Model bez potwierdzonej grupy nie uzasadnia otwarcia pozycji.</p>
+        <form id="research-model-form">
+          <div class="fields research-fields">
+            <label>Rynek<select id="research-model-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
+            <label>Tryb wyboru do badań Paper<select id="research-model-mode"><option value="auto">Automatycznie</option><option value="pinned">Konkretny model</option><option value="realtime">Obserwacje na żywo</option></select></label>
+            <label>Konkretny model<select id="research-model-pin"><option value="">Wybierz model</option></select></label>
+          </div>
+          <button type="submit" id="research-model-save" class="primary">Zapisz wybór modelu</button>
+        </form>
+        <p id="research-model-feedback" class="action-status" role="status"></p><p id="research-active-model" class="muted hint">Nie ma jeszcze zarejestrowanej decyzji.</p>
+        <div class="actions save-actions"><button type="button" id="research-train-spot">Otwórz trening Spot</button><button type="button" id="research-train-futures">Otwórz trening Futures</button><button type="button" id="research-model-import" disabled>Importuj plik modelu</button></div>
+        <p class="muted hint">Zapisz plik wybranego modelu, aby przekazać go innemu użytkownikowi. Importowane modele mogą być używane w Paper i Demo. Live wymaga lokalnie wytrenowanego modelu.</p>
+        <p id="research-model-transfer-status" class="action-status" role="status" aria-live="polite" data-i18n-skip></p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-model-heading"><thead><tr><th>Para / rynek</th><th>Zakres UTC</th><th>Horyzont</th><th>Trening</th><th>Próbki</th><th>Test netto (%)</th><th>Wygrane testu</th><th>Profile</th><th>Gotowość</th><th>Pochodzenie</th><th>Plik modelu</th><th>Identyfikator</th></tr></thead><tbody id="research-model-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-research-section="activity" aria-labelledby="research-activity-heading">
+        <div class="panel-head"><h3 id="research-activity-heading">Bieżąca aktywność</h3><time id="research-activity-time" class="muted hint" hidden></time></div>
+        <p id="research-activity-feedback" class="muted hint" role="status">Oczekiwanie na stan funkcji aplikacji…</p>
+        <div id="research-activity-groups" class="research-activity-groups"></div>
+      </section>
+      <section class="panel research-section" data-research-section="decisions" aria-labelledby="research-decisions-heading">
+        <h3 id="research-decisions-heading">Decyzje i przyczyny odrzuceń</h3>
+        <div class="metrics financial-metrics research-metrics"><div><small>Zarejestrowane oceny</small><strong id="research-evaluated">—</strong></div><div><small>Zakwalifikowane</small><strong id="research-eligible">—</strong></div><div><small>Odrzucone</small><strong id="research-rejected">—</strong></div></div>
+        <p class="muted hint">Oceny sygnałów to nie liczba transakcji ani gwarancja wykonania zlecenia. Dane są ograniczone do zachowanego dziennika.</p>
+        <div class="fields research-fields"><label>Rynek<select id="research-decision-market"><option value="all">Wszystkie</option><option value="spot">Spot</option><option value="futures">Futures</option></select></label><label>Środowisko<select id="research-decision-environment"><option value="all">Wszystkie</option><option value="paper-auto">Spot Paper</option><option value="paper-futures">Futures Paper</option><option value="demo-trading">Bybit Demo</option><option value="live-trading">Bybit Live</option></select></label><label>Decyzja<select id="research-decision-filter"><option value="all">Wszystkie</option><option value="rejected">Odrzucenia</option><option value="eligible">Zakwalifikowane</option></select></label><label>Statystyka wszystkich ocen<select id="research-decision-period"><option value="hour">Godzina</option><option value="day" selected>Doba</option><option value="week">Tydzień</option><option value="month">30 dni</option><option value="all">Cały zachowany dziennik</option></select></label></div>
+        <p id="research-decision-coverage" class="muted hint"></p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-decisions-heading"><thead><tr><th>Czas</th><th>Środowisko / rynek</th><th>Para</th><th>Kierunek</th><th>Ocena</th><th>Wybrane źródło / model</th><th>Netto / koszt (%)</th><th>Uzasadnienie</th></tr></thead><tbody id="research-decision-list"></tbody></table></div>
+        <h4>Najczęstsze zarejestrowane przyczyny</h4><ul id="research-reasons" class="research-reasons"></ul>
+      </section>
+      <section class="panel research-section" data-research-section="outcomes" aria-labelledby="research-outcomes-heading">
+        <h3 id="research-outcomes-heading">Co stało się po odrzuceniu?</h3>
+        <p class="muted hint">Badanie późniejszego przebiegu ceny po odrzuconym sygnale, nie historia prawdziwych zleceń. Brak późniejszej wiarygodnej ceny nie jest wynikiem zerowym.</p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-outcomes-heading"><thead><tr><th>Obserwacja</th><th>Rynek / para</th><th>Kierunek</th><th>Horyzont</th><th>Powód odmowy</th><th>Wynik netto (%) / stan</th></tr></thead><tbody id="research-outcome-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-research-section="risk" aria-labelledby="research-risk-heading">
+        <h3 id="research-risk-heading">Kalkulator Futures USDT · depozyt izolowany</h3>
+        <p class="muted hint">Szacunek dla jednej pozycji. Wprowadź wartość ekspozycji niezależnie od dźwigni. Wyższa dźwignia zmniejsza wymagany depozyt, ale nie zwiększa samego wyniku przy niezmienionej wartości pozycji. Likwidacja i stop mogą przebiegać inaczej w rzeczywistym handlu.</p>
+        <div class="actions research-instrument-controls"><label>Kontrakt USDT<input id="research-risk-symbol" type="text" maxlength="36" pattern="[A-Z0-9]{1,32}USDT" autocomplete="off" value="BTCUSDT"></label><button id="research-risk-instrument" type="button">Sprawdź publiczne limity Bybit</button></div>
+        <p id="research-risk-instrument-status" class="muted hint" role="status">Nie pobrano limitów instrumentu. Ręcznie wpisane parametry są jedynie założeniem obliczeń.</p>
+        <form id="research-risk-form"><div class="fields research-fields">
+          <label>Kierunek<select id="research-risk-side"><option value="long">Long</option><option value="short">Short</option></select></label>
+          <label>Wartość pozycji (USDT)<input id="research-risk-notional" type="number" min="1" max="100000000" step="0.01" required value="100"></label>
+          <label>Dźwignia (×)<input id="research-risk-leverage" type="number" min="1" max="200" step="0.1" required value="1"></label>
+          <label>Cena wejścia (USDT)<input id="research-risk-entry" type="number" min="0.00000001" step="any" required value="100"></label>
+          <label>Stop Loss (USDT)<input id="research-risk-stop" type="number" min="0.00000001" step="any" required value="99"></label>
+          <label>Take Profit (USDT)<input id="research-risk-take" type="number" min="0.00000001" step="any" required value="102"></label>
+          <label>Prowizja na stronę (bps)<input id="research-risk-fee" type="number" min="0" max="100" step="0.01" required value="6"></label>
+          <label>Poślizg na stronę (bps)<input id="research-risk-slippage" type="number" min="0" max="100" step="0.01" required value="2"></label>
+          <label>Stopa depozytu utrzymania (%)<input id="research-risk-maintenance" type="number" min="0.01" max="50" step="any" required value="0.5"></label>
+          <label>Rezerwa fundingu (%)<input id="research-risk-funding" type="number" min="0" max="5" step="0.01" required value="0"></label>
+          <label>Budżet straty (USDT, opcjonalny)<input id="research-risk-budget" type="number" min="0.01" max="100000000" step="0.01"></label>
+        </div><button id="research-risk-calculate" type="submit" class="primary">Oblicz szacunek</button></form>
+        <p id="research-risk-status" class="action-status" role="status"></p><dl class="data-pairs model-rules" id="research-risk-output"></dl>
+        <ul id="research-risk-warnings" class="research-reasons"></ul><p class="muted footnote">Kalkulator nie zmienia ustawień rachunków Paper ani Live. Rzeczywiste wartości zależą od reguł kontraktu, ceny mark, stawek, wielkości pozycji i wykonania giełdy.</p>
+      </section>
+    </section>
+
+    <section id="market-intelligence" hidden aria-labelledby="intelligence-heading" data-i18n-skip>
+      <div class="panel research-summary">
+        <div class="panel-head"><div><h2 id="intelligence-heading">Poloq Market Intelligence</h2><p class="muted hint">Wiadomości, kalendarz gospodarczy i reakcje rynku Spot / Futures.</p></div>
+          <div class="actions"><button id="intelligence-toggle" type="button" class="primary" disabled>Włącz obserwacje</button><button id="intelligence-refresh" type="button" disabled>Odśwież źródła</button></div></div>
+        <p id="intelligence-status" class="connection-state" role="status" aria-live="polite">Oczekiwanie na stan silnika…</p>
+        <p id="intelligence-feedback" class="action-status" role="status"></p>
+        <p class="environment-notice">To moduł badawczy korzystający z danych publicznych. Nie składa zleceń, nie wybiera kierunku ani dźwigni i nie zmienia ustawień Paper, Demo ani Live.</p>
+        <p class="muted footnote">Źródła nie są monitorowane, gdy moduł jest wyłączony lub silnik nie działa. Uśpienie komputera powoduje luki w danych. Adresy informacji można skopiować do zewnętrznej przeglądarki.</p>
+      </div>
+      <section class="panel research-section" data-intelligence-section="overview" aria-labelledby="intelligence-overview-heading">
+        <h3 id="intelligence-overview-heading">Stan obserwacji i zgromadzonych danych</h3>
+        <div class="metrics financial-metrics research-metrics"><div><small>Wiadomości</small><strong id="intelligence-news-count">—</strong></div><div><small>Wydarzenia z kalendarza</small><strong id="intelligence-calendar-count">—</strong></div><div><small>Pomiary reakcji</small><strong id="intelligence-measured-count">—</strong></div><div><small>Braki pomiarów</small><strong id="intelligence-missing-count">—</strong></div></div>
+        <p class="muted hint" id="intelligence-coverage">Nie odczytano jeszcze stanu modułu.</p>
+        <dl class="data-pairs"><div><dt>Notowania Spot</dt><dd id="intelligence-spot-status">—</dd></div><div><dt>Notowania Futures</dt><dd id="intelligence-futures-status">—</dd></div></dl>
+        <h4>Obserwowane pary</h4><p id="intelligence-symbol-list">—</p><h4>Metoda badania</h4><p id="intelligence-disclaimer" class="muted hint">Zmiany ceny po wydarzeniu nie dowodzą związku przyczynowego ani przyszłej rentowności strategii.</p>
+        <p class="muted footnote">Wyniki historyczne powstają tylko na podstawie zapisanych zdarzeń i rzeczywistych odczytów. Brak danych nie jest zastępowany zerem.</p>
+      </section>
+      <section class="panel research-section" data-intelligence-section="intel-news" aria-labelledby="intelligence-news-heading">
+        <h3 id="intelligence-news-heading">Wiadomości i komunikaty</h3>
+        <div class="fields research-fields"><label>Szukaj w tytule, kategorii lub parach<input id="intelligence-news-filter" type="search" maxlength="120" autocomplete="off" placeholder="BTC, inflacja, SEC"></label><label>Znaczenie<select id="intelligence-news-importance"><option value="all">Wszystkie</option><option value="high">Wysokie</option></select></label></div>
+        <p class="muted hint">Klasyfikacja tematów jest orientacyjna. Czas odebrania może różnić się od czasu publikacji; agregowane wiadomości nie stanowią potwierdzonych sygnałów kupna ani sprzedaży.</p>
+        <p id="intelligence-news-coverage" class="muted intel-coverage"></p>
+        <div class="table-wrap research-table intel-table"><table aria-labelledby="intelligence-news-heading"><thead><tr><th>Publikacja / odebranie</th><th>Źródło / wiadomość / adres</th><th>Kategoria</th><th>Znaczenie</th><th>Powiązane pary</th></tr></thead><tbody id="intelligence-news-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-intelligence-section="intel-calendar" aria-labelledby="intelligence-calendar-heading">
+        <h3 id="intelligence-calendar-heading">Kalendarz gospodarczy</h3>
+        <label>Okres<select id="intelligence-calendar-filter"><option value="future">Nadchodzące</option><option value="all">Wszystkie zapisane</option><option value="past">Przeszłe</option></select></label>
+        <p class="muted hint">Godziny są wyświetlane w lokalnej strefie urządzenia. Termin zaplanowany nie jest potwierdzeniem rzeczywistego czasu publikacji ani wartości wskaźnika.</p>
+        <p id="intelligence-calendar-coverage" class="muted intel-coverage"></p>
+        <div class="table-wrap research-table intel-table"><table aria-labelledby="intelligence-calendar-heading"><thead><tr><th>Termin / stan</th><th>Źródło / wydarzenie / adres</th><th>Kategoria</th><th>Znaczenie</th></tr></thead><tbody id="intelligence-calendar-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-intelligence-section="intel-reactions" aria-labelledby="intelligence-reactions-heading">
+        <h3 id="intelligence-reactions-heading">Reakcje po zdarzeniach</h3>
+        <div class="fields research-fields"><label>Rynek<select id="intelligence-reaction-market"><option value="all">Wszystkie</option><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label><label>Para<input id="intelligence-reaction-symbol" maxlength="36" type="search" autocomplete="off" placeholder="BTCUSDT"></label></div>
+        <p class="muted hint">Zmiana ceny w procentach względem zarejestrowanego punktu odniesienia, nie wynik transakcji netto. Dodatkowe publiczne dane (przepływ transakcji, funding, Open Interest i likwidacje Futures) pojawiają się tylko po rzeczywistym odczycie. Wartości likwidacji są szacunkami według ceny bankructwa. Aplikacja nie odtwarza pominiętych obserwacji przy braku połączenia.</p><p id="intelligence-reaction-coverage" class="muted intel-coverage"></p>
+        <div class="table-wrap research-table intel-table"><table aria-labelledby="intelligence-reactions-heading"><thead><tr><th>Zdarzenie</th><th>Rynek / para</th><th>Odczyt bazowy</th><th>1 min</th><th>5 min</th><th>15 min</th><th>30 min</th><th>60 min</th></tr></thead><tbody id="intelligence-reaction-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-intelligence-section="intel-study" aria-labelledby="intelligence-study-heading">
+        <h3 id="intelligence-study-heading">Badanie historyczne reakcji</h3>
+        <p class="muted hint">Badanie na lokalnie zapisanych obserwacjach, z późniejszą próbą walidacyjną. Nawet zgodny kierunek nie jest dowodem przewagi po kosztach. Zebrane wyniki nie sterują żadnym automatem.</p>
+        <form id="intelligence-study-form"><div class="fields research-fields"><label>Zakres maksymalny<select id="intelligence-study-days"><option value="1">1 dzień</option><option value="3">3 dni</option><option value="7">7 dni</option><option value="30" selected>30 dni</option><option value="90">90 dni</option><option value="180">180 dni</option><option value="365">365 dni</option></select></label><label>Horyzont reakcji<select id="intelligence-study-horizon"><option value="1">1 minuta</option><option value="5">5 minut</option><option value="15" selected>15 minut</option><option value="30">30 minut</option><option value="60">60 minut</option></select></label></div><button class="primary" id="intelligence-study-run" type="submit" disabled>Przelicz dostępne obserwacje</button></form>
+        <p id="intelligence-study-status" class="action-status" role="status"></p><p id="intelligence-study-summary" class="muted hint"></p><p id="intelligence-study-disclaimer" class="muted footnote"></p>
+        <div class="table-wrap research-table intel-table"><table aria-labelledby="intelligence-study-heading"><thead><tr><th>Kategoria</th><th>Rynek / para</th><th>Próbki</th><th>Wcześniejsza próba</th><th>Późniejsza próba</th><th>Zgodność kierunku (%)</th><th>Wynik badania</th></tr></thead><tbody id="intelligence-study-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-intelligence-section="intel-sources" aria-labelledby="intelligence-sources-heading">
+        <h3 id="intelligence-sources-heading">Źródła, połączenia i ustawienia</h3>
+        <p class="muted hint">Połączenia korzystają z publicznych źródeł informacji. Nie wymagają kluczy handlowych i nie otrzymują danych portfela. Włączenie obserwacji umożliwia pobieranie źródeł w tle.</p>
+        <form id="intelligence-settings-form"><div class="fields research-fields"><label>Do 5 różnych par USDT (oddziel przecinkami)<input id="intelligence-symbols" type="text" maxlength="190" autocomplete="off" placeholder="BTCUSDT, ETHUSDT, SOLUSDT"></label></div>
+          <div id="intelligence-source-options" class="intel-source-options" aria-label="Publiczne źródła do pobierania"></div><div class="actions"><button class="primary" id="intelligence-save" type="submit" disabled>Zapisz konfigurację obserwacji</button><button id="intelligence-discard" type="button" disabled>Odrzuć zmiany</button></div></form><p id="intelligence-settings-feedback" class="action-status" role="status"></p>
+        <div class="table-wrap research-table intel-table"><table aria-labelledby="intelligence-sources-heading"><thead><tr><th>Źródło / adres</th><th>Stan</th><th>Ostatni sukces</th><th>Następny odczyt</th><th>Szczegóły</th></tr></thead><tbody id="intelligence-sources-list"></tbody></table></div>
+        <h4>Nastroje społecznościowe — dostęp niepodłączony</h4><p class="muted hint">Reddit, X i Telegram nie są automatycznie pobierane. Wymagają osobnej autoryzacji i zgodności z zasadami użycia danych. Moduł nie prezentuje fikcyjnych ocen sentymentu ani nie traktuje plotek jako faktów.</p><ul id="intelligence-unconnected-sources" class="research-reasons"></ul>
+      </section>
+    </section>
+
     <section class="panel activity-panel" aria-labelledby="activity-heading">
       <div class="panel-head"><h3 id="activity-heading">Co robi aplikacja</h3><div class="actions"><button id="open-logs" type="button">Otwórz dziennik</button><button id="activity-clear" type="button">Wyczyść</button></div></div>
       <p class="muted hint">Ostatnie działania i błędy z bieżącej sesji.</p>
@@ -688,6 +1198,13 @@
       <p id="logs-directory" class="muted footnote" data-i18n-skip></p>
       <ol id="activity-list" aria-live="polite"><li>Oczekiwanie na silnik…</li></ol>
     </section>
+    <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomione automaty mogą działać dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ aplikację i silnik” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji automaty wymagają ręcznego startu.</p></footer>
+    </dialog>
+    <dialog id="scalp-demo-confirmation" aria-labelledby="scalp-demo-confirm-title">
+      <h2 id="scalp-demo-confirm-title">Potwierdzenie Bybit Demo</h2>
+      <p id="scalp-demo-confirm-details"></p>
+      <div class="actions"><button type="button" id="scalp-demo-confirm-cancel" autofocus>Anuluj</button><button type="button" class="primary" id="scalp-demo-confirm-accept">Potwierdź</button></div>
+    </dialog>
     <dialog id="application-settings" aria-labelledby="application-settings-heading">
       <div class="panel-head"><h2 id="application-settings-heading">Ustawienia aplikacji</h2><button id="close-settings" type="button" aria-label="Zamknij ustawienia">Zamknij</button></div>
       <form id="application-settings-form">
@@ -715,6 +1232,8 @@
       <h3>Auto Futures Paper</h3>
       <p>Wybierz poziom ryzyka i uruchom symulację long i short na osobnym rachunku 1×. Włącz ją ponownie po restarcie. Dzienny cel zysku dotyczy zakładki Auto Paper Spot.</p>
       <p>Model korzysta z 280–400 zamkniętych świec 15-minutowych. Ostatnie 80 świec służy do oceny historycznych decyzji. Oficjalne komunikaty Bybit są filtrem ostrzeżeń. Fora i inne portale nie są źródłem sygnałów.</p>
+      <h3>Market Intelligence</h3>
+      <p>Otwórz Market Intelligence → Źródła i ustawienia, aby wybrać do pięciu par USDT i źródła publiczne. Następnie włącz obserwacje. Sprawdź stan pobierania wiadomości, terminy gospodarcze oraz zapisane reakcje w horyzontach 1–60 minut. Badania historyczne obejmują wyłącznie lokalnie zgromadzone pomiary. Żadna operacja w tym module nie składa zleceń ani nie zmienia strategii.</p>
       <h3>Dziennik aplikacji</h3>
       <p>W sekcji Co robi aplikacja kliknij Otwórz dziennik. Pliki obejmują kolejne odczyty stanu silnika, skany, powody braku wejść, transakcje Paper i błędy.</p>
       <h3>Podłączenie konta</h3>
@@ -728,7 +1247,7 @@
         <li>Dodaj API w oknie Windows, zapisz limity, odśwież stan giełdy i uruchom automat. Sprawdź status skanu oraz faktyczne wykonania zleceń.</li>
         <li>Live używa rzeczywistych środków. Wybierz Live po sprawdzeniu działania w Demo. Ustaw osobne limity i przeczytaj podsumowanie przed potwierdzeniem startu.</li>
       </ol>
-      <p>Dla Futures ustaw na Bybit depozyt izolowany, dźwignię 1× i tryb jednokierunkowy. Wyłącz automatyczne dodawanie depozytu. Progi wyjścia obserwuje uruchomiona aplikacja. Po zatrzymaniu automatu możesz ręcznie zamknąć jego pozycję lub sprawdzić ją na giełdzie.</p>
+      <p>Dla Futures ustaw na Bybit depozyt izolowany, dźwignię 1× i tryb One-Way lub Hedge. Wyłącz automatyczne dodawanie depozytu. Automat zarządza jedną własną pozycją na parę. Progi wyjścia obserwuje uruchomiona aplikacja. Po zatrzymaniu automatu możesz ręcznie zamknąć jego pozycję lub sprawdzić ją na giełdzie.</p>
       <h3>Zatrzymanie i praca w tle</h3>
       <p>Zatrzymaj wstrzymuje zakupy, sprzedaż i odczyt cen Auto Paper. Pozycje pozostają zapisane. Zamknięcie okna chowa aplikację do zasobnika. Wybierz Zakończ w menu ikony, aby zamknąć program. Po restarcie automat wymaga ponownego uruchomienia.</p>
       <h3>Gdy wystąpi błąd</h3>
@@ -753,9 +1272,12 @@
       <p id="exchange-confirm-position" data-i18n-skip hidden></p>
       <p id="exchange-confirm-policy" class="muted" data-i18n-skip hidden></p>
       <p id="exchange-confirm-note" class="muted" data-i18n-skip></p>
+      <label id="exchange-confirm-poloq" class="toggle" hidden>
+        <input id="exchange-confirm-poloq-accept" type="checkbox">
+        <span>Zezwalam Poloq strategy na automatyczne otwieranie pozycji za rzeczywiste środki w tej sesji.</span>
+      </label>
       <div class="actions"><button id="exchange-confirm-back" type="button" autofocus>Wróć</button><button id="exchange-confirm-accept" class="danger" type="button" data-i18n-skip></button></div>
     </dialog>
-    <footer class="muted footnote"><p>Zamknięcie okna przenosi aplikację do zasobnika Windows. Uruchomione automaty mogą działać dalej, dopóki komputer działa. Aby zakończyć aplikację, wybierz „Zakończ aplikację i silnik” z menu ikony w zasobniku. Uśpienie lub wyłączenie komputera zatrzymuje pracę. Po ponownym uruchomieniu aplikacji automaty wymagają ręcznego startu.</p></footer>
   </main>
 </body>
 </html>

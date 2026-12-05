@@ -79,7 +79,9 @@ if (!process.versions.electron) {
     });
     if (window.webContents.isLoading()) await once(window.webContents, "did-finish-load");
     window.setSize(1280, 1000);
-    await until(window, "!document.getElementById('auto-start').disabled && document.getElementById('app-version').textContent.length > 0", "product ready");
+    await until(window, "!document.getElementById('home-spot').disabled", "dashboard status ready");
+    await page(window, "document.getElementById('home-spot').click()");
+    await until(window, "document.getElementById('workspace-dialog').open && !document.getElementById('auto-start').disabled && document.getElementById('app-version').textContent.length > 0", "product ready");
     return window;
   }
   app.whenReady().then(async () => {

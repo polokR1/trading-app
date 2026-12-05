@@ -30,7 +30,7 @@ function fixture(t) {
       return account;
     },
     async spotOrderRules() {
-      return { tickSize: "0.1", basePrecision: "0.000001", minOrderAmt: "5", maxOrderAmt: "500000" };
+      return { tickSize: "0.1", basePrecision: "0.000001", minOrderAmt: "5", maxLimitOrderQty: "230" };
     },
     async demoCreateOrder(_, details) {
       sent.push(["create", details]);
@@ -261,4 +261,34 @@ test("unresolved recovery checks the exchange again and records uncertainty with
   assert.deepEqual(f.sent.map(([method]) => method), ["create", "read", "read"]);
   f.restart();
   assert.equal(f.dispatch("demoOrdersSnapshot").orders[0].status, "Unresolved");
+});
+
+test("an acknowledged GTC cannot be archived or lose its key when Bybit history is temporarily empty", async t => {
+  const f = fixture(t);
+  f.dispatch("demoPlaceOrder", { order: ticket });
+  const { linkId } = (await f.drain()).orders[0];
+  const state = await f.drain(121000);
+  assert.equal(state.orders[0].canResolve, false);
+  assert.throws(() => f.dispatch("demoResolveUnknown", { linkId }), { code: "QUOTE_WAIT" });
+  assert.throws(() => f.dispatch("demoOrderConnection", { action: "remove" }), { code: "QUOTE_WAIT" });
+  assert.equal(f.sent.filter(([op]) => op === "create").length, 1);
+});
+
+test("Demo checks the venue maximum quantity even below the local notional cap", async t => {
+  const f = fixture(t);
+  f.dispatch("demoPlaceOrder", { order: { side: "Buy", qty: "231", price: "0.1" } });
+  const state = await f.drain();
+  assert.equal(state.orders.length, 0);
+  assert.match(state.message, /iloś/i);
+  assert.equal(f.sent.length, 0);
+});
+
+test("an unknown order cannot be archived on an empty history outside Bybit's cancellation retention", async t => {
+  const f = fixture(t);
+  f.failCreate();
+  f.dispatch("demoPlaceOrder", { order: ticket });
+  const { linkId } = (await f.drain()).orders[0];
+  const state = await f.drain(2 * 86400000);
+  assert.equal(state.orders[0].canResolve, false);
+  assert.throws(() => f.dispatch("demoResolveUnknown", { linkId }), { code: "QUOTE_WAIT" });
 });
