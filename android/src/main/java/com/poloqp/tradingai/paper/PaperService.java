@@ -34,7 +34,11 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -79,6 +83,9 @@ public final class PaperService extends Service {
     private static final ConcurrentLinkedQueue<RiskLookup> RISK_LOOKUPS = new ConcurrentLinkedQueue<>();
     private static final long RISK_LOOKUP_TIMEOUT_MS = 22_000;
     private static final ConcurrentLinkedQueue<ExchangeRequest> EXCHANGE_SETTINGS = new ConcurrentLinkedQueue<>();
+    // The engine thread owns these read-only results. They remain visible when a
+    // connection check finishes and its temporary Node runtime is closed.
+    private static final Map<ExchangeTarget, JSONObject> EXCHANGE_CHECKS = new HashMap<>();
     private static final AtomicBoolean SETTINGS_DRAIN_SCHEDULED = new AtomicBoolean();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile State state = new State(Phase.IDLE, 0, null);
@@ -189,7 +196,7 @@ public final class PaperService extends Service {
 
     private record SettingsRequest(String market, String risk, String settings, Consumer<String> done) {}
     private record SettingsResult(Report report, String error) {}
-    private enum ResearchAction { STRATEGY, SAVE, STATUS, START, CANCEL, INSIGHTS, CONFIGURE, RISK, SCALP, LEVERAGE,
+    private enum ResearchAction { STRATEGY, SAVE, STATUS, START, CANCEL, INSIGHTS, ACTIVITY, CONFIGURE, RISK, SCALP, LEVERAGE,
         INTELLIGENCE_STATUS, INTELLIGENCE_CONFIGURE, INTELLIGENCE_REFRESH, INTELLIGENCE_STUDY, MODEL_EXPORT, MODEL_IMPORT }
     private record ResearchRequest(ResearchAction action, String market, String value, BiConsumer<JSONObject, String> done) {}
     private record ResearchResult(JSONObject snapshot, String error) {}
@@ -199,10 +206,14 @@ public final class PaperService extends Service {
         private TrainingOutcome(String state, String message) { this(state, message, null); }
     }
     enum LiveAction { SNAPSHOT, CONFIGURE, SAVE_KEY, REMOVE_KEY, START, STOP, REFRESH, CLOSE }
+    private record ExchangeTarget(LiveCredentialStore.Venue venue, int market) {
+        boolean demo() { return venue == LiveCredentialStore.Venue.DEMO; }
+    }
     private record ExchangeRequest(LiveCredentialStore.Venue venue, LiveAction action, int market, String config,
                                    LiveCredentialStore.Credentials credentials, int horizonMinutes,
                                    BiConsumer<JSONObject, String> done) {
         boolean demo() { return venue == LiveCredentialStore.Venue.DEMO; }
+        ExchangeTarget target() { return new ExchangeTarget(venue, market); }
     }
     private interface RuntimeTask<T> { T run(NodeRuntime runtime) throws Exception; }
 
@@ -223,6 +234,8 @@ public final class PaperService extends Service {
         volatile boolean intelligence;
         volatile boolean stopIntelligence;
         PendingRisk pendingRisk;
+        long nextExchangeCheck;
+        final Set<ExchangeTarget> exchangeChecks = new HashSet<>();
         final ConcurrentLinkedQueue<ResearchRequest> intelligenceRequests = new ConcurrentLinkedQueue<>();
         final ConcurrentLinkedQueue<String> scalpRequests = new ConcurrentLinkedQueue<>();
         final ConcurrentLinkedQueue<String> trainingStarts = new ConcurrentLinkedQueue<>();
@@ -267,6 +280,10 @@ public final class PaperService extends Service {
 
     static void readInsights(Context context, BiConsumer<JSONObject, String> done) {
         queueResearch(context, new ResearchRequest(ResearchAction.INSIGHTS, "", "", done));
+    }
+
+    static void readActivity(Context context, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.ACTIVITY, "", "", done));
     }
 
     static void configureInsights(Context context, JSONObject options, BiConsumer<JSONObject, String> done) {
@@ -449,6 +466,7 @@ public final class PaperService extends Service {
                             case 'START': report = paperRuntime.startTraining(JSON.parse(researchValue)); break;
                             case 'CANCEL': report = paperRuntime.cancelTraining(); break;
                             case 'INSIGHTS': report = paperRuntime.researchSnapshot(); break;
+                            case 'ACTIVITY': report = paperRuntime.activitySnapshot(); break;
                             case 'MODEL_EXPORT': report = { json: JSON.stringify(paperRuntime.modelExport(researchValue)) }; break;
                             case 'MODEL_IMPORT': report = paperRuntime.modelImport(JSON.parse(researchValue)); break;
                             case 'CONFIGURE': report = paperRuntime.researchConfigure(JSON.parse(researchValue)); break;
@@ -471,6 +489,7 @@ public final class PaperService extends Service {
             if (result.has("error")) return new ResearchResult(null, result.getString("error"));
             JSONObject snapshot = result.getJSONObject("report");
             if (request.action() == ResearchAction.INSIGHTS) snapshot.put("scalpOperationError", scalpError);
+            if (request.action() == ResearchAction.ACTIVITY) applyActivityDetails(snapshot);
             if (request.action() == ResearchAction.INTELLIGENCE_STATUS) snapshot.put("operationError", intelligenceError);
             TrainingOutcome previous = trainingOutcome;
             if (request.action() == ResearchAction.STATUS && previous != null
@@ -487,6 +506,46 @@ public final class PaperService extends Service {
 
     private static void completeResearch(ResearchRequest request, ResearchResult result) {
         MAIN.post(() -> request.done().accept(result.snapshot(), result.error()));
+    }
+
+    private static void applyActivityDetails(JSONObject snapshot) throws JSONException {
+        var rows = snapshot.getJSONArray("rows");
+        for (int i = 0; i < rows.length(); i++) {
+            var row = rows.getJSONObject(i);
+            switch (row.getString("id")) {
+                case "paper-scalp" -> addActivityError(row, scalpError);
+                case "market-intelligence" -> addActivityError(row, intelligenceError);
+                case "demo-spot" -> addExchangeCheckError(row, LiveCredentialStore.Venue.DEMO, SPOT);
+                case "demo-futures" -> addExchangeCheckError(row, LiveCredentialStore.Venue.DEMO, FUTURES);
+                case "live-spot" -> addExchangeCheckError(row, LiveCredentialStore.Venue.LIVE, SPOT);
+                case "live-futures" -> addExchangeCheckError(row, LiveCredentialStore.Venue.LIVE, FUTURES);
+                case "poloq-training" -> {
+                    var previous = trainingOutcome;
+                    if (previous != null && "idle".equals(row.optString("state"))) {
+                        row.put("state", previous.state()).put("message", previous.message());
+                        if ("error".equals(previous.state())) addActivityError(row, previous.message());
+                    }
+                }
+                default -> { }
+            }
+        }
+    }
+
+    private static void addActivityError(JSONObject row, String message) throws JSONException {
+        if (message != null && !message.isBlank()) row.put("error", message);
+    }
+
+    private static void addExchangeCheckError(JSONObject row, LiveCredentialStore.Venue venue, int market) throws JSONException {
+        var check = EXCHANGE_CHECKS.get(new ExchangeTarget(venue, market));
+        if (row.optBoolean("active") || check == null || check.optLong("checkedAt") <= row.optLong("updatedAt")) return;
+        var status = check.optString("status");
+        if ("ready".equals(status)) return;
+        var failure = check.optJSONObject("failure");
+        var message = "interrupted".equals(status) ? "Sprawdzenie połączenia przerwano."
+            : "Nie udało się potwierdzić połączenia z Bybit.";
+        if (failure != null && !failure.optString("code").isBlank()) message += " " + failure.optString("code") + ".";
+        addActivityError(row, message);
+        row.put("updatedAt", check.optLong("checkedAt"));
     }
 
     // A public instrument lookup is asynchronous. In an active engine it is
@@ -650,11 +709,22 @@ public final class PaperService extends Service {
                 globals.delete("liveSecret");
             }
             if (reply.has("error")) return new ResearchResult(null, reply.getString("error"));
-            if (request.action() == LiveAction.SAVE_KEY) LiveCredentialStore.save(context, request.venue(), credentials);
-            if (request.action() == LiveAction.REMOVE_KEY) LiveCredentialStore.remove(context, request.venue());
+            try {
+                if (request.action() == LiveAction.SAVE_KEY) LiveCredentialStore.save(context, request.venue(), credentials);
+                if (request.action() == LiveAction.REMOVE_KEY) LiveCredentialStore.remove(context, request.venue());
+            } catch (Exception storageError) {
+                Log.w(TAG, "Bybit credential storage failed: " + request.venue() + "/" + request.action());
+                return new ResearchResult(null, "Magazyn Androida nie zdołał " + (request.action() == LiveAction.SAVE_KEY
+                    ? "zapisać klucza." : "usunąć klucza."));
+            }
+            if (request.action() == LiveAction.SAVE_KEY || request.action() == LiveAction.REMOVE_KEY) {
+                EXCHANGE_CHECKS.keySet().removeIf(target -> target.venue() == request.venue());
+                if (request.demo()) demoError = ""; else liveError = "";
+            }
             JSONObject report = reply.getJSONObject("report");
             report.put("credentialsConfigured", LiveCredentialStore.configured(context, request.venue()));
             report.put("operationError", request.demo() ? demoError : liveError);
+            report.put("connectionCheck", EXCHANGE_CHECKS.get(request.target()));
             return new ResearchResult(report, null);
         } catch (Exception | LinkageError error) {
             return exchangeFailure(context, request);
@@ -849,6 +919,15 @@ public final class PaperService extends Service {
                 trainingOutcome = new TrainingOutcome("error", getString(R.string.poloq_failed));
             }
         }
+        for (var target : active.exchangeChecks) {
+            var check = EXCHANGE_CHECKS.get(target);
+            if (check == null || !"checking".equals(check.optString("status"))) continue;
+            try {
+                check.put("status", "interrupted").put("checkedAt", System.currentTimeMillis());
+            } catch (JSONException error) {
+                EXCHANGE_CHECKS.remove(target);
+            }
+        }
         cancelRisk(active);
         boolean hadError = failed;
         Report finalReport = stopped;
@@ -919,7 +998,7 @@ public final class PaperService extends Service {
                 nextTick = now + TICK_INTERVAL_MS;
             }
             advanceTraining(runtime, active);
-            advanceExchange(runtime, active);
+            advanceExchange(runtime, active, now);
             advanceScalp(runtime, active);
             advanceIntelligence(runtime, active);
             synchronized (active) {
@@ -965,7 +1044,7 @@ public final class PaperService extends Service {
         return null;
     }
 
-    private void advanceExchange(NodeRuntime runtime, Session active) throws Exception {
+    private void advanceExchange(NodeRuntime runtime, Session active, long now) throws Exception {
         if (active.stopExchange) {
             active.stopExchange = false;
             runtime.getExecutor("""
@@ -977,6 +1056,16 @@ public final class PaperService extends Service {
         if (request != null) {
             var result = applyExchange(this, runtime, request);
             completeExchange(request, result);
+            if (request.action() == LiveAction.REFRESH) {
+                if (result.error() == null) {
+                    EXCHANGE_CHECKS.put(request.target(), new JSONObject().put("status", "checking"));
+                    active.exchangeChecks.add(request.target());
+                    active.nextExchangeCheck = 0;
+                } else {
+                    EXCHANGE_CHECKS.remove(request.target());
+                    active.exchangeChecks.remove(request.target());
+                }
+            }
             if (result.error() == null) {
                 if (request.demo()) active.demo = true;
                 else active.live = true;
@@ -984,6 +1073,33 @@ public final class PaperService extends Service {
         }
         if (active.live) active.live = runtime.getExecutor("paperRuntime.liveActive()").executeBoolean();
         if (active.demo) active.demo = runtime.getExecutor("paperRuntime.demoScalpActive()").executeBoolean();
+        if (!active.exchangeChecks.isEmpty() && (now >= active.nextExchangeCheck || !active.live && !active.demo)) {
+            active.nextExchangeCheck = now + STATUS_INTERVAL_MS;
+            var checks = active.exchangeChecks.iterator();
+            while (checks.hasNext()) {
+                ExchangeTarget target = checks.next();
+                JSONObject saved = EXCHANGE_CHECKS.get(target);
+                if (saved != null && "checking".equals(saved.optString("status"))) {
+                    var method = target.demo() ? "demoScalpSnapshot" : "liveSnapshot";
+                    var marketName = marketName(target.market());
+                    var report = new JSONObject(runtime.getExecutor(
+                        "JSON.stringify(paperRuntime." + method + "('" + marketName + "'))").executeString());
+                    String reason = report.optString("reasonCode");
+                    boolean checking = "checking".equals(reason);
+                    if (checking && (target.demo() ? active.demo : active.live)) continue;
+                    var failure = report.optJSONObject("lastReadFailure");
+                    boolean connected = report.optJSONObject("account") != null && report.getJSONObject("account").optBoolean("connected");
+                    boolean readError = "error".equals(report.optString("status")) || "exchange-error".equals(reason)
+                        || "rate-limit".equals(reason) || "quote-stale".equals(reason) || "order-mismatch".equals(reason);
+                    String status = checking ? "interrupted" : failure != null || !connected || readError ? "error" : "ready";
+                    EXCHANGE_CHECKS.put(target, new JSONObject().put("status", status).put("reason", reason)
+                        .put("failure", failure).put("checkedAt", System.currentTimeMillis()));
+                    if (failure != null) Log.w(TAG, "Bybit read check failed: " + target.venue() + "/" + marketName
+                        + " " + failure.optString("code") + " " + failure.optString("readStage"));
+                }
+                checks.remove();
+            }
+        }
     }
 
     private void advanceScalp(NodeRuntime runtime, Session active) {

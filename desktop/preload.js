@@ -27,6 +27,7 @@ if (process.isMainFrame) {
     futuresAutoStop: () => invoke("futuresAutoStop"),
     futuresAutoNewRiskSession: confirmed => invoke("futuresAutoNewRiskSession", confirmed),
     diagnosticsStatus: () => invoke("diagnosticsStatus"),
+    activitySnapshot: () => invoke("activitySnapshot"),
     openDiagnosticLogs: () => invoke("openDiagnosticLogs"),
     appSettings: () => invoke("appSettings"),
     saveAppSettings: patch => invoke("saveAppSettings", patch),

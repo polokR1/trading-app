@@ -198,6 +198,10 @@ class PoloqFlow {
     this.updateDesired(market);
   }
   watching(market) { return this.channels.get(market)?.desired.slice() ?? []; }
+  subscriptionStatus(market) {
+    const channel = this.channels.get(market);
+    return { requested: channel.desired.length, connected: channel.connected ? channel.ack.size : 0 };
+  }
   updateDesired(market) {
     const ch = this.channels.get(market);
     const requested = new Set([...ch.protected, ...[...ch.owners.values()].flatMap(info => info.symbols)]);

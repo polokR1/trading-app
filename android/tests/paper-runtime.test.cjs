@@ -16,6 +16,29 @@ const { MODEL_VERSION } = require("../../backend/poloq-history");
 const { figures, initialize, openPosition, validate } = require("../../backend/futures-portfolio");
 const backend = join(__dirname, "../../backend");
 
+test("Android activity reports confirmed Scalping Paper changes without accessing Bybit", t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-activity-"));
+  const calls = [];
+  const runtime = createPaperRuntime(root, { backend, fetch: async input => {
+    calls.push(input);
+    throw new Error("Snapshot should use local state");
+  } });
+  t.after(() => { runtime.close(); rmSync(root, { recursive: true, force: true }); });
+  const getActivity = () => Object.fromEntries(runtime.activitySnapshot().rows.map(row => [row.id, row]));
+  assert.equal(getActivity()["paper-scalp"].canStop, false);
+  runtime.scalpConfigure({ enabled: true, market: "spot" });
+  const rows = getActivity();
+  assert.equal(rows["paper-scalp"].canStop, true);
+  assert.equal(rows["paper-scalp"].group, "paper");
+  assert.match(rows["paper-scalp"].message, /Symulacja Spot/);
+  assert.equal(rows["demo-spot"].canStop, false);
+  assert.equal(rows["live-spot"].canStop, false);
+  assert.equal(rows["demo-manual"], undefined);
+  runtime.scalpConfigure({ enabled: false });
+  assert.equal(getActivity()["paper-scalp"].canStop, false);
+  assert.deepEqual(calls, []);
+});
+
 test("Android restores legacy partial IOC orders and settles only the matching signed Demo or Live ticket", async t => {
   for (const [profile, market] of [["live", "spot"], ["demo", "futures"]]) {
     const root = mkdtempSync(join(tmpdir(), "poloqp-android-ioc-"));
@@ -379,6 +402,30 @@ test("Android Live read-only refresh uses scoped signed API calls without starti
   assert.ok(requests.every(({ url, method }) => method === "GET" && url.origin === "https://api.bybit.com"));
   paper.clearLiveCredentials();
   assert.equal(paper.liveSnapshot("spot").account, null);
+});
+
+test("Android Demo reports the API check separately from local credential storage", async t => {
+  const root = mkdtempSync(join(tmpdir(), "poloqp-android-demo-feedback-"));
+  const requests = [];
+  const runtime = createPaperRuntime(root, { backend, fetch: async (input, options) => {
+    const url = new URL(input);
+    requests.push({ origin: url.origin, path: url.pathname, method: options.method });
+    return Response.json({ retCode: 10003, retMsg: "private diagnostic discarded", result: {}, time: Date.now() });
+  } });
+  t.after(() => { runtime.close(); rmSync(root, { recursive: true, force: true }); });
+  runtime.setDemoCredentials("test-demo-key", "test-demo-secret");
+  assert.equal(runtime.demoScalpSnapshot("spot").credentialsConfigured, true);
+  assert.deepEqual(requests, [], "saving the key is local");
+  assert.equal(runtime.demoScalpRefresh("spot").reasonCode, "checking");
+  runtime.tick();
+  for (let i = 0; i < 30 && runtime.demoScalpActive(); i++) await new Promise(resolve => setImmediate(resolve));
+  const current = runtime.demoScalpSnapshot("spot");
+  assert.equal(current.credentialsConfigured, true);
+  assert.equal(current.running, false);
+  assert.equal(current.reasonCode, "key-error");
+  assert.deepEqual(current.lastReadFailure, { code: "DEMO_KEY_ENVIRONMENT", readStage: "identity", exchangeCode: 10003 });
+  assert.deepEqual(requests, [{ origin: "https://api-demo.bybit.com", path: "/v5/user/query-api", method: "GET" }]);
+  assert.doesNotMatch(JSON.stringify(current), /test-demo-key|test-demo-secret|private diagnostic/);
 });
 
 test("the Android bridge persists strategy choices in the matching Paper market only", t => {

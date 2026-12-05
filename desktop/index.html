@@ -34,12 +34,18 @@
       <div class="home-grid">
         <button id="home-models" type="button" class="home-action"><strong>Modele aplikacji</strong><span>Wybór strategii i filtrów</span></button>
         <button id="home-trained-models" type="button" class="home-action"><strong>Wytrenowane modele</strong><span>Biblioteka, trening i udostępnianie</span></button>
-        <button id="home-spot" type="button" class="home-action"><strong>Uruchom handel Spot</strong><span>Paper · Bybit Demo · Live</span></button>
-        <button id="home-futures" type="button" class="home-action"><strong>Uruchom handel Futures</strong><span>Paper · Bybit Demo · Live</span></button>
-        <button id="home-scalping" type="button" class="home-action"><strong>Uruchom scalping</strong><span>Paper · Bybit Demo</span></button>
+        <button id="home-spot" type="button" class="home-action" data-i18n-skip disabled><strong>Uruchom handel Spot</strong><span>Paper · Bybit Demo · Live</span></button>
+        <button id="home-futures" type="button" class="home-action" data-i18n-skip disabled><strong>Uruchom handel Futures</strong><span>Paper · Bybit Demo · Live</span></button>
+        <button id="home-scalping" type="button" class="home-action" data-i18n-skip disabled><strong>Uruchom scalping</strong><span>Paper · Bybit Demo</span></button>
         <button id="home-activity" type="button" class="home-action"><strong>Podgląd działań</strong><span>Decyzje, sygnały i dziennik</span></button>
       </div>
+      <p id="home-trading-feedback" class="muted hint" role="status" aria-live="polite" data-i18n-skip hidden></p>
     </section>
+    <dialog id="home-stop-dialog" aria-labelledby="home-stop-heading" aria-describedby="home-stop-note">
+      <div class="panel-head"><h2 id="home-stop-heading">Wybierz automat do wstrzymania</h2><button id="home-stop-back" type="button" autofocus>Wróć</button></div>
+      <p id="home-stop-note" class="muted">Wybierz jeden aktywny automat. W Bybit zatrzymanie nowych wejść pozostawia ochronę pozycji.</p>
+      <div id="home-stop-choices" class="actions" data-i18n-skip></div>
+    </dialog>
     <dialog id="workspace-dialog" class="workspace-dialog" aria-labelledby="workspace-heading">
       <div class="workspace-head">
         <div><h2 id="workspace-heading">Szczegóły i ustawienia</h2><p id="workspace-engine-status" class="muted hint" role="status"></p></div>
@@ -1000,60 +1006,9 @@
       </section>
     </section>
 
-    <section id="research-center" hidden aria-labelledby="research-center-heading" data-i18n-skip>
-      <div class="panel research-summary">
-        <div class="panel-head"><div><h2 id="research-center-heading">Centrum Poloq</h2><p class="muted hint">Monitoring, modele, decyzje oraz bezpieczne badania na danych publicznych.</p></div><button type="button" id="research-refresh">Odśwież stan</button></div>
-        <p id="research-status" class="connection-state" role="status" aria-live="polite">Oczekiwanie na dane silnika…</p>
-        <p class="muted hint">Ta zakładka nie uruchamia handlu Live. Aby sterować rzeczywistym automatem, wróć do zakładki Automat Bybit.</p>
-        <div class="actions"><button id="research-open-spot" type="button">Sterowanie Spot Paper</button><button id="research-open-futures" type="button">Sterowanie Futures Paper</button><button id="research-open-exchange" type="button">Sterowanie Demo / Live</button></div>
-      </div>
-      <section class="panel research-section" data-research-section="monitor" aria-labelledby="research-monitor-heading">
-        <h3 id="research-monitor-heading">Stała i dynamiczna grupa obserwacji</h3>
-        <p class="muted hint">W osobnej konfiguracji Spot i Futures wybierz od zera do pięciu stałych par. Skaner może dobierać do trzech dodatkowych płynnych par; otwarte pozycje mają pierwszeństwo monitorowania. Stała lista nie omija warunków wejścia.</p>
-        <form id="research-monitor-form">
-          <div class="fields research-fields"><label>Rynek<select id="research-monitor-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label><label>Stałe pary USDT (rozdziel przecinkami)<input id="research-fixed" type="text" maxlength="190" autocomplete="off" placeholder="BTCUSDT, ETHUSDT, SOLUSDT"></label></div>
-          <button type="submit" class="primary" id="research-monitor-save">Zapisz listę monitorowania</button>
-        </form>
-        <div class="actions"><button type="button" id="research-monitor-start">Włącz sam monitoring</button><button type="button" id="research-monitor-stop">Wstrzymaj monitoring</button></div>
-        <p id="research-monitor-feedback" class="action-status" role="status"></p>
-        <p id="research-monitor-summary" class="muted hint">—</p>
-        <div class="table-wrap research-table"><table aria-labelledby="research-monitor-heading"><thead><tr><th>Para</th><th>Grupa</th><th>Stan</th><th>Transakcje</th><th>Kupno (USDT)</th><th>Sprzedaż (USDT)</th><th>Agresja</th><th>Wiek danych</th><th>Czas zbierania / powód</th></tr></thead><tbody id="research-monitor-list"></tbody></table></div>
-        <p class="muted footnote">Brak połączenia lub pełnego okresu pomiaru oznacza brak podstaw do decyzji. Stała lista nie oznacza, że dane są dostępne po wyłączeniu procesu.</p>
-      </section>
-      <section class="panel research-section" data-research-section="models" aria-labelledby="research-model-heading">
-        <h3 id="research-model-heading">Biblioteka modeli i wybór źródła</h3>
-        <p class="muted hint">Model zapisany po treningu nie musi być używany. Sprawdź daty, wynik późniejszego testu i identyfikator rzeczywistego źródła w zakładce Decyzje. Model bez potwierdzonej grupy nie uzasadnia otwarcia pozycji.</p>
-        <form id="research-model-form">
-          <div class="fields research-fields">
-            <label>Rynek<select id="research-model-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
-            <label>Tryb wyboru do badań Paper<select id="research-model-mode"><option value="auto">Automatycznie</option><option value="pinned">Konkretny model</option><option value="realtime">Obserwacje na żywo</option></select></label>
-            <label>Konkretny model<select id="research-model-pin"><option value="">Wybierz model</option></select></label>
-          </div>
-          <button type="submit" id="research-model-save" class="primary">Zapisz wybór modelu</button>
-        </form>
-        <p id="research-model-feedback" class="action-status" role="status"></p><p id="research-active-model" class="muted hint">Nie ma jeszcze zarejestrowanej decyzji.</p>
-        <div class="actions save-actions"><button type="button" id="research-train-spot">Otwórz trening Spot</button><button type="button" id="research-train-futures">Otwórz trening Futures</button><button type="button" id="research-model-import" disabled>Importuj plik modelu</button></div>
-        <p class="muted hint">Zapisz plik wybranego modelu, aby przekazać go innemu użytkownikowi. Importowane modele mogą być używane w Paper i Demo. Live wymaga lokalnie wytrenowanego modelu.</p>
-        <p id="research-model-transfer-status" class="action-status" role="status" aria-live="polite" data-i18n-skip></p>
-        <div class="table-wrap research-table"><table aria-labelledby="research-model-heading"><thead><tr><th>Para / rynek</th><th>Zakres UTC</th><th>Horyzont</th><th>Trening</th><th>Próbki</th><th>Test netto (%)</th><th>Wygrane testu</th><th>Profile</th><th>Gotowość</th><th>Pochodzenie</th><th>Plik modelu</th><th>Identyfikator</th></tr></thead><tbody id="research-model-list"></tbody></table></div>
-      </section>
-      <section class="panel research-section" data-research-section="decisions" aria-labelledby="research-decisions-heading">
-        <h3 id="research-decisions-heading">Decyzje i przyczyny odrzuceń</h3>
-        <div class="metrics financial-metrics research-metrics"><div><small>Zarejestrowane oceny</small><strong id="research-evaluated">—</strong></div><div><small>Zakwalifikowane</small><strong id="research-eligible">—</strong></div><div><small>Odrzucone</small><strong id="research-rejected">—</strong></div></div>
-        <p class="muted hint">Oceny sygnałów to nie liczba transakcji ani gwarancja wykonania zlecenia. Dane są ograniczone do zachowanego dziennika.</p>
-        <div class="fields research-fields"><label>Rynek<select id="research-decision-market"><option value="all">Wszystkie</option><option value="spot">Spot</option><option value="futures">Futures</option></select></label><label>Środowisko<select id="research-decision-environment"><option value="all">Wszystkie</option><option value="paper-auto">Spot Paper</option><option value="paper-futures">Futures Paper</option><option value="demo-trading">Bybit Demo</option><option value="live-trading">Bybit Live</option></select></label><label>Decyzja<select id="research-decision-filter"><option value="all">Wszystkie</option><option value="rejected">Odrzucenia</option><option value="eligible">Zakwalifikowane</option></select></label><label>Statystyka wszystkich ocen<select id="research-decision-period"><option value="hour">Godzina</option><option value="day" selected>Doba</option><option value="week">Tydzień</option><option value="month">30 dni</option><option value="all">Cały zachowany dziennik</option></select></label></div>
-        <p id="research-decision-coverage" class="muted hint"></p>
-        <div class="table-wrap research-table"><table aria-labelledby="research-decisions-heading"><thead><tr><th>Czas</th><th>Środowisko / rynek</th><th>Para</th><th>Kierunek</th><th>Ocena</th><th>Wybrane źródło / model</th><th>Netto / koszt (%)</th><th>Uzasadnienie</th></tr></thead><tbody id="research-decision-list"></tbody></table></div>
-        <h4>Najczęstsze zarejestrowane przyczyny</h4><ul id="research-reasons" class="research-reasons"></ul>
-      </section>
-      <section class="panel research-section" data-research-section="outcomes" aria-labelledby="research-outcomes-heading">
-        <h3 id="research-outcomes-heading">Co stało się po odrzuceniu?</h3>
-        <p class="muted hint">Badanie późniejszego przebiegu ceny po odrzuconym sygnale, nie historia prawdziwych zleceń. Brak późniejszej wiarygodnej ceny nie jest wynikiem zerowym.</p>
-        <div class="table-wrap research-table"><table aria-labelledby="research-outcomes-heading"><thead><tr><th>Obserwacja</th><th>Rynek / para</th><th>Kierunek</th><th>Horyzont</th><th>Powód odmowy</th><th>Wynik netto (%) / stan</th></tr></thead><tbody id="research-outcome-list"></tbody></table></div>
-      </section>
-      <section class="panel research-section" data-research-section="scalp" aria-labelledby="research-scalp-heading">
-        <h3 id="research-scalp-heading">Poloq Scalping</h3>
-        <label class="scalp-mode-selector">Tryb<select id="research-scalp-environment"><option value="paper">Paper · symulacja lokalna</option><option value="demo">Bybit Demo · środki demonstracyjne</option></select></label>
+      <section class="panel research-section" id="scalp-workspace" hidden data-i18n-skip aria-labelledby="research-scalp-heading">
+        <h3 id="research-scalp-heading">Scalping Paper</h3>
+
         <div id="research-scalp-paper-panel">
         <p class="environment-notice">Eksperymentalna symulacja lokalna korzysta z publicznych transakcji i arkusza zleceń.</p>
         <p id="research-scalp-status" class="connection-state" role="status">Oczekiwanie na stan…</p>
@@ -1102,6 +1057,62 @@
           <h4>Historia wspólnego rachunku Demo</h4>
           <div class="table-wrap research-table"><table aria-label="Zlecenia automatu Bybit Demo dla wybranego rynku"><thead><tr><th>Czas</th><th>Para</th><th>Operacja</th><th>Stan</th><th>Wykonana ilość</th><th>Śr. cena</th><th>Opłata (USDT)</th><th>Netto (USDT)</th></tr></thead><tbody id="scalp-demo-orders"></tbody></table></div>
         </div>
+      </section>
+    <section id="research-center" hidden aria-labelledby="research-center-heading" data-i18n-skip>
+      <div class="panel research-summary">
+        <div class="panel-head"><div><h2 id="research-center-heading">Centrum Poloq</h2><p class="muted hint">Monitoring, modele, decyzje oraz bezpieczne badania na danych publicznych.</p></div><button type="button" id="research-refresh">Odśwież stan</button></div>
+        <p id="research-status" class="connection-state" role="status" aria-live="polite">Oczekiwanie na dane silnika…</p>
+        <p class="muted hint">Ta zakładka nie uruchamia handlu Live. Aby sterować rzeczywistym automatem, wróć do zakładki Automat Bybit.</p>
+        <div class="actions"><button id="research-open-spot" type="button">Sterowanie Spot Paper</button><button id="research-open-futures" type="button">Sterowanie Futures Paper</button><button id="research-open-exchange" type="button">Sterowanie Demo / Live</button></div>
+      </div>
+      <section class="panel research-section" data-research-section="monitor" aria-labelledby="research-monitor-heading">
+        <h3 id="research-monitor-heading">Stała i dynamiczna grupa obserwacji</h3>
+        <p class="muted hint">W osobnej konfiguracji Spot i Futures wybierz od zera do pięciu stałych par. Skaner może dobierać do trzech dodatkowych płynnych par; otwarte pozycje mają pierwszeństwo monitorowania. Stała lista nie omija warunków wejścia.</p>
+        <form id="research-monitor-form">
+          <div class="fields research-fields"><label>Rynek<select id="research-monitor-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label><label>Stałe pary USDT (rozdziel przecinkami)<input id="research-fixed" type="text" maxlength="190" autocomplete="off" placeholder="BTCUSDT, ETHUSDT, SOLUSDT"></label></div>
+          <button type="submit" class="primary" id="research-monitor-save">Zapisz listę monitorowania</button>
+        </form>
+        <div class="actions"><button type="button" id="research-monitor-start">Włącz sam monitoring</button><button type="button" id="research-monitor-stop">Wstrzymaj monitoring</button></div>
+        <p id="research-monitor-feedback" class="action-status" role="status"></p>
+        <p id="research-monitor-summary" class="muted hint">—</p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-monitor-heading"><thead><tr><th>Para</th><th>Grupa</th><th>Stan</th><th>Transakcje</th><th>Kupno (USDT)</th><th>Sprzedaż (USDT)</th><th>Agresja</th><th>Wiek danych</th><th>Czas zbierania / powód</th></tr></thead><tbody id="research-monitor-list"></tbody></table></div>
+        <p class="muted footnote">Brak połączenia lub pełnego okresu pomiaru oznacza brak podstaw do decyzji. Stała lista nie oznacza, że dane są dostępne po wyłączeniu procesu.</p>
+      </section>
+      <section class="panel research-section" data-research-section="models" aria-labelledby="research-model-heading">
+        <h3 id="research-model-heading">Biblioteka modeli i wybór źródła</h3>
+        <p class="muted hint">Model zapisany po treningu nie musi być używany. Sprawdź daty, wynik późniejszego testu i identyfikator rzeczywistego źródła w zakładce Decyzje. Model bez potwierdzonej grupy nie uzasadnia otwarcia pozycji.</p>
+        <form id="research-model-form">
+          <div class="fields research-fields">
+            <label>Rynek<select id="research-model-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
+            <label>Tryb wyboru do badań Paper<select id="research-model-mode"><option value="auto">Automatycznie</option><option value="pinned">Konkretny model</option><option value="realtime">Obserwacje na żywo</option></select></label>
+            <label>Konkretny model<select id="research-model-pin"><option value="">Wybierz model</option></select></label>
+          </div>
+          <button type="submit" id="research-model-save" class="primary">Zapisz wybór modelu</button>
+        </form>
+        <p id="research-model-feedback" class="action-status" role="status"></p><p id="research-active-model" class="muted hint">Nie ma jeszcze zarejestrowanej decyzji.</p>
+        <div class="actions save-actions"><button type="button" id="research-train-spot">Otwórz trening Spot</button><button type="button" id="research-train-futures">Otwórz trening Futures</button><button type="button" id="research-model-import" disabled>Importuj plik modelu</button></div>
+        <p class="muted hint">Zapisz plik wybranego modelu, aby przekazać go innemu użytkownikowi. Importowane modele mogą być używane w Paper i Demo. Live wymaga lokalnie wytrenowanego modelu.</p>
+        <p id="research-model-transfer-status" class="action-status" role="status" aria-live="polite" data-i18n-skip></p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-model-heading"><thead><tr><th>Para / rynek</th><th>Zakres UTC</th><th>Horyzont</th><th>Trening</th><th>Próbki</th><th>Test netto (%)</th><th>Wygrane testu</th><th>Profile</th><th>Gotowość</th><th>Pochodzenie</th><th>Plik modelu</th><th>Identyfikator</th></tr></thead><tbody id="research-model-list"></tbody></table></div>
+      </section>
+      <section class="panel research-section" data-research-section="activity" aria-labelledby="research-activity-heading">
+        <div class="panel-head"><h3 id="research-activity-heading">Bieżąca aktywność</h3><time id="research-activity-time" class="muted hint" hidden></time></div>
+        <p id="research-activity-feedback" class="muted hint" role="status">Oczekiwanie na stan funkcji aplikacji…</p>
+        <div id="research-activity-groups" class="research-activity-groups"></div>
+      </section>
+      <section class="panel research-section" data-research-section="decisions" aria-labelledby="research-decisions-heading">
+        <h3 id="research-decisions-heading">Decyzje i przyczyny odrzuceń</h3>
+        <div class="metrics financial-metrics research-metrics"><div><small>Zarejestrowane oceny</small><strong id="research-evaluated">—</strong></div><div><small>Zakwalifikowane</small><strong id="research-eligible">—</strong></div><div><small>Odrzucone</small><strong id="research-rejected">—</strong></div></div>
+        <p class="muted hint">Oceny sygnałów to nie liczba transakcji ani gwarancja wykonania zlecenia. Dane są ograniczone do zachowanego dziennika.</p>
+        <div class="fields research-fields"><label>Rynek<select id="research-decision-market"><option value="all">Wszystkie</option><option value="spot">Spot</option><option value="futures">Futures</option></select></label><label>Środowisko<select id="research-decision-environment"><option value="all">Wszystkie</option><option value="paper-auto">Spot Paper</option><option value="paper-futures">Futures Paper</option><option value="demo-trading">Bybit Demo</option><option value="live-trading">Bybit Live</option></select></label><label>Decyzja<select id="research-decision-filter"><option value="all">Wszystkie</option><option value="rejected">Odrzucenia</option><option value="eligible">Zakwalifikowane</option></select></label><label>Statystyka wszystkich ocen<select id="research-decision-period"><option value="hour">Godzina</option><option value="day" selected>Doba</option><option value="week">Tydzień</option><option value="month">30 dni</option><option value="all">Cały zachowany dziennik</option></select></label></div>
+        <p id="research-decision-coverage" class="muted hint"></p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-decisions-heading"><thead><tr><th>Czas</th><th>Środowisko / rynek</th><th>Para</th><th>Kierunek</th><th>Ocena</th><th>Wybrane źródło / model</th><th>Netto / koszt (%)</th><th>Uzasadnienie</th></tr></thead><tbody id="research-decision-list"></tbody></table></div>
+        <h4>Najczęstsze zarejestrowane przyczyny</h4><ul id="research-reasons" class="research-reasons"></ul>
+      </section>
+      <section class="panel research-section" data-research-section="outcomes" aria-labelledby="research-outcomes-heading">
+        <h3 id="research-outcomes-heading">Co stało się po odrzuceniu?</h3>
+        <p class="muted hint">Badanie późniejszego przebiegu ceny po odrzuconym sygnale, nie historia prawdziwych zleceń. Brak późniejszej wiarygodnej ceny nie jest wynikiem zerowym.</p>
+        <div class="table-wrap research-table"><table aria-labelledby="research-outcomes-heading"><thead><tr><th>Obserwacja</th><th>Rynek / para</th><th>Kierunek</th><th>Horyzont</th><th>Powód odmowy</th><th>Wynik netto (%) / stan</th></tr></thead><tbody id="research-outcome-list"></tbody></table></div>
       </section>
       <section class="panel research-section" data-research-section="risk" aria-labelledby="research-risk-heading">
         <h3 id="research-risk-heading">Kalkulator Futures USDT · depozyt izolowany</h3>

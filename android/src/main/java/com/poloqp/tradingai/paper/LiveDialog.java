@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.InputType;
+import android.text.format.DateFormat;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -29,6 +30,7 @@ import org.json.JSONObject;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Date;
 
 final class LiveDialog {
     private record Limit(String field, String label) {}
@@ -57,7 +59,7 @@ final class LiveDialog {
     private final Spinner horizon;
     private final TextView state;
     private final TextView demoOrders;
-    private final Button start, stop, refreshExchange, close, configure, removeKey;
+    private final Button start, stop, refreshExchange, checkConnection, close, configure, removeKey;
     private boolean reading;
     private long busyUntil;
     private int shownMarket = -1;
@@ -89,6 +91,7 @@ final class LiveDialog {
         label(form, "Spot bez pożyczki. Futures USDT: One-Way lub Hedge (oba sloty muszą być początkowo wolne od zewnętrznej ekspozycji), izolowany depozyt i dźwignia 1×.");
         market = select(form, "Rynek", PoloqTrainingDialog.MARKETS);
         state = label(form, "Odczytywanie stanu " + venueName + "…");
+        state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         stop = button(form, "Wstrzymaj nowe wejścia", () -> command(PaperService.LiveAction.STOP, currentMarket()));
         controlGroup = section(form);
         settingsGroup = section(form);
@@ -96,12 +99,14 @@ final class LiveDialog {
         horizon = demo ? select(controlGroup, "Horyzont pozycji Scalp (min)", new String[]{"1", "3", "5"}) : null;
         start = button(controlGroup, demo ? "Sprawdź start Scalp Demo" : "Sprawdź start Live", this::confirmStart);
         button(settingsGroup, demo ? "Dodaj lub zmień API Bybit Demo" : "Dodaj lub zmień API Bybit Global", this::editKey);
+        checkConnection = button(settingsGroup, "Sprawdź połączenie z " + venueName,
+            () -> command(PaperService.LiveAction.REFRESH, currentMarket()));
         removeKey = button(settingsGroup, "Usuń klucz z telefonu", this::confirmKeyRemoval);
         configure = button(settingsGroup, "Ustaw limity " + venueName, this::editLimits);
         refreshExchange = button(positionsGroup, "Odśwież stan giełdy", () -> command(PaperService.LiveAction.REFRESH, currentMarket()));
         close = button(positionsGroup, "Zamknij pozycję automatu", this::confirmClose);
         demoOrders = demo ? label(positionsGroup, "Historia rozliczonych zleceń Scalping Demo") : null;
-        for (Button button : new Button[]{start, stop, refreshExchange, close, configure, removeKey}) button.setEnabled(false);
+        for (Button button : new Button[]{start, stop, refreshExchange, checkConnection, close, configure, removeKey}) button.setEnabled(false);
         if (parent == null) {
             dialog = new AlertDialog.Builder(activity).setTitle(demo ? R.string.scalp_demo_panel : R.string.live_panel).setView(scroll(form))
                 .setPositiveButton("Zamknij", null).create();
@@ -190,18 +195,21 @@ final class LiveDialog {
         boolean pending = available && snapshot.optJSONObject("pending") != null;
         boolean active = running() || protecting || closing;
         JSONObject position = available ? snapshot.optJSONObject("position") : null;
+        JSONObject connection = available ? snapshot.optJSONObject("connectionCheck") : null;
+        boolean checking = connection != null && "checking".equals(connection.optString("status"));
         start.setEnabled(credentials && !changing && !active && !pending && snapshot.optJSONObject("config") != null);
         if (demo) horizon.setEnabled(available && !changing && !active && !pending);
         stop.setEnabled(available && (running() || closing));
         close.setEnabled(credentials && !changing && !closing && !pending && position != null);
-        refreshExchange.setEnabled(credentials && !changing && !closing);
+        refreshExchange.setEnabled(credentials && !changing && !checking && !closing);
+        checkConnection.setEnabled(refreshExchange.isEnabled());
         configure.setEnabled(available && !changing && !active);
         removeKey.setEnabled(credentials && !changing && !active && !pending && position == null && !snapshot.optBoolean("fundingPending"));
         if (!available) { state.setText("Odczytywanie stanu " + venueName + "…"); return; }
         String text = (running() ? venueName + " włączony" : protecting ? "Wejścia wstrzymane · ochrona pozycji działa" : venueName + " wstrzymany")
             + (credentials ? " · klucz zapisany" : " · dodaj klucz handlowy " + venueName)
             + (snapshot.optJSONObject("config") == null ? "\nZapisz limity dla tego rynku." : "")
-            + "\n" + snapshot.optString("message");
+            + "\n" + (credentials ? describeConnection(connection) + "\n" : "") + snapshot.optString("message");
         if (demo && snapshot.optBoolean("scalpDemo")) text += "\nSesja Scalping Demo · " + snapshot.optInt("scalpMinutes") + " min";
         if (pending) {
             JSONObject order = snapshot.optJSONObject("pending");
@@ -219,8 +227,60 @@ final class LiveDialog {
         }
         String error = snapshot.optString("operationError");
         if (!error.isBlank()) text += "\n" + error;
+        JSONObject activeFailure = snapshot.optJSONObject("lastReadFailure");
+        if (activeFailure != null && (connection == null || connection.optJSONObject("failure") == null)) {
+            text += "\n" + describeReadFailure(activeFailure);
+        }
         if (!text.contentEquals(state.getText())) state.setText(text);
         if (demo) renderDemoOrders();
+    }
+
+    private String describeConnection(JSONObject connection) {
+        if (connection == null) return "Klucz jest zapisany lokalnie. Sprawdź połączenie, aby potwierdzić dostęp do rachunku.";
+        long checkedAt = connection.optLong("checkedAt");
+        String time = checkedAt > 0 ? " · " + DateFormat.getTimeFormat(activity).format(new Date(checkedAt)) : "";
+        return switch (connection.optString("status")) {
+            case "checking" -> "Sprawdzam połączenie z " + venueName + "…";
+            case "ready" -> "Odczyt rachunku " + venueName + " potwierdzony" + time;
+            case "interrupted" -> "Sprawdzenie połączenia przerwano" + time;
+            default -> {
+                JSONObject failure = connection.optJSONObject("failure");
+                yield (failure != null ? describeReadFailure(failure) : switch (connection.optString("reason")) {
+                    case "account-mismatch" -> "Zapisane zlecenie lub pozycja należy do innego rachunku. Przywróć jego klucz.";
+                    case "no-key" -> "Brakuje klucza handlowego dla tego środowiska.";
+                    case "quote-stale" -> "Nie otrzymano świeżego notowania Bybit.";
+                    case "rate-limit" -> "Bybit ograniczył zapytania. Spróbuj ponownie za chwilę.";
+                    default -> "Nie udało się potwierdzić połączenia z " + venueName + ".";
+                }) + time;
+            }
+        };
+    }
+
+    private String describeReadFailure(JSONObject failure) {
+        String stage = switch (failure.optString("readStage")) {
+            case "identity" -> "Sprawdzenie klucza";
+            case "wallet" -> "Odczyt salda";
+            case "open-orders" -> "Odczyt zleceń";
+            case "account-info" -> "Odczyt ustawień rachunku";
+            case "position" -> "Odczyt pozycji";
+            case "instrument" -> "Odczyt reguł instrumentu";
+            case "quote" -> "Odczyt notowania";
+            default -> "Połączenie z Bybit";
+        };
+        String code = failure.optString("code");
+        String detail = switch (code) {
+            case "DEMO_KEY_ENVIRONMENT" -> "Bybit odrzucił klucz. Utwórz klucz HMAC w Bybit Global po przełączeniu na Demo Trading.";
+            case "LIVE_KEY_ENVIRONMENT" -> "Bybit odrzucił klucz. Sprawdź klucz Live i region konta.";
+            case "DEMO_AUTH", "LIVE_AUTH" -> "Sprawdź klucz, sekret, ograniczenia adresów IP i automatyczną datę telefonu.";
+            case "BYBIT_TRADE_PERMISSION_REQUIRED", "DEMO_TRADE_PERMISSION_REQUIRED" ->
+                "Klucz nie ma uprawnień handlowych dla wybranego rynku.";
+            case "BYBIT_RATE_LIMITED" -> "Bybit ograniczył zapytania. Spróbuj ponownie za chwilę.";
+            case "BYBIT_UNAVAILABLE" -> "Brak odpowiedzi Bybit. Sprawdź sieć i ponów odczyt.";
+            case "BYBIT_INVALID_RESPONSE" -> "Bybit zwrócił niepełne dane wymagane do sprawdzenia.";
+            default -> "Odczyt Bybit zakończył się błędem.";
+        };
+        int exchangeCode = failure.optInt("exchangeCode", 0);
+        return stage + " · " + detail + (exchangeCode != 0 ? " Kod Bybit " + exchangeCode + "." : "");
     }
 
     private void renderDemoOrders() {
@@ -339,7 +399,7 @@ final class LiveDialog {
         key.setSaveEnabled(false);
         secret.setSaveEnabled(false);
         var feedback = label(form, "");
-        var editor = new AlertDialog.Builder(activity).setTitle(demo ? "Klucz Bybit Demo Trading" : "Klucz Bybit Global Live").setView(form)
+        var editor = new AlertDialog.Builder(activity).setTitle(demo ? "Klucz Bybit Demo Trading" : "Klucz Bybit Global Live").setView(scroll(form))
             .setNegativeButton("Wróć", null).setPositiveButton("Zapisz klucz", null).create();
         if (editor.getWindow() != null) editor.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         editor.show();
@@ -350,11 +410,18 @@ final class LiveDialog {
                 feedback.setText(demo ? "Wpisz klucz i sekret z Bybit Demo Trading." : "Wpisz klucz i sekret z Bybit Global."); return;
             }
             save.setEnabled(false);
+            feedback.setText("Zapisywanie klucza w magazynie Androida…");
             PaperService.exchangeSettings(activity, venue, PaperService.LiveAction.SAVE_KEY, currentMarket(), null,
                 new LiveCredentialStore.Credentials(enteredKey, enteredSecret), (report, error) -> {
                     if (!editor.isShowing()) return;
                     if (error == null) {
-                        key.getText().clear(); secret.getText().clear(); editor.dismiss(); refresh();
+                        key.getText().clear(); secret.getText().clear(); editor.dismiss();
+                        if (report != null && report.optString("market").equals(currentMarket() == PaperService.FUTURES ? "futures" : "spot")) {
+                            snapshot = report;
+                            shownMarket = currentMarket();
+                            render();
+                        }
+                        refresh();
                     } else { feedback.setText(error); save.setEnabled(true); }
                 });
         });

@@ -1,6 +1,6 @@
 # PoloqP Trading AI
 
-Windows 0.14.0 i Android 0.7.0 otwierają się na uproszczonym ekranie handlu i podglądu. **Wytrenowane modele** pozwalają zapisać do pliku lub zaimportować model Poloq wraz z wynikami jego późniejszej próby. Szczegóły są w dodatkowym oknie. [Przenoszenie modeli](docs/POLOQ-STRATEGY.md#przenoszenie-wytrenowanych-modeli)
+Windows 0.14.1 i Android 0.7.1 otwierają się na ekranie handlu i podglądu. Przyciski Start i Stop pokazują stan sesji, a **Podgląd działań** przedstawia pracę poszczególnych funkcji i zgłoszone błędy. Scalping symulacyjny jest w sekcji **Paper**. **Wytrenowane modele** pozwalają zapisać do pliku lub zaimportować model Poloq wraz z wynikami jego późniejszej próby. [Przenoszenie modeli](docs/POLOQ-STRATEGY.md#przenoszenie-wytrenowanych-modeli)
 
 Windows 0.13.1 i Android 0.6.1 pokazują potwierdzoną część zlecenia. Po przerwie silnik sprawdza jego parametry i wykonania przed rozliczeniem. Odświeżanie panelu pozwala już wykonywać aktywną ochronę pozycji w tym samym cyklu. [Struktura i rozliczanie zleceń](docs/BYBIT-AUTOMATION.md#rozliczanie-zlecenia)
 

@@ -17,6 +17,7 @@
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/launcher_heading" android:textColor="#F2F6F7" android:textStyle="bold" android:textSize="24sp" />
                 <TextView android:id="@+id/home_summary" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#C5D2D7" android:textSize="15sp" android:lineSpacingExtra="4dp" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:id="@+id/launcher_actions" android:layout_marginTop="12dp" />
+                <TextView android:id="@+id/home_trading_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFC984" android:accessibilityLiveRegion="polite" android:visibility="gone" />
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/launcher_notice" android:textColor="#90E2C2" android:layout_marginTop="8dp" />
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:id="@+id/page_paper" android:visibility="gone">
@@ -72,6 +73,7 @@
                 <Button android:id="@+id/poloq_training" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:text="@string/poloq_training" android:textAllCaps="false" />
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:id="@+id/page_research" android:visibility="gone" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:id="@+id/page_activity" android:visibility="gone" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:id="@+id/page_intelligence" android:visibility="gone" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:id="@+id/page_more" android:visibility="gone">
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/navigation_settings" android:textColor="#F2F6F7" android:textStyle="bold" android:textSize="22sp" />

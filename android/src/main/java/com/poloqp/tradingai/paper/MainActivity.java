@@ -71,15 +71,19 @@ public final class MainActivity extends Activity {
     private PaperService.State lastState;
     private ResearchCenter researchCenter;
     private MarketIntelligencePanel intelligencePanel;
+    private ActivityOverviewPanel activityOverview;
+    private HomeTradingControls homeTrading;
     private TextView homeSummary, spotHistory, futuresHistory;
     private int mainPage, subPage, paperPage;
-    private final int[] lastSubpages = new int[6];
+    private final int[] lastSubpages = new int[7];
     private final int[] paperSubpages = new int[2];
-    private static final String[] MAIN_TABS = {"Pulpit", "Paper", "Live", "Centrum Poloq", "Ustawienia", "Market Intelligence"};
-    private static final String[] PAPER_TABS = {"Spot", "Futures", "Porównanie"};
+    private static final String[] MAIN_TABS = {"Pulpit", "Paper", "Live", "Centrum Poloq", "Ustawienia", "Market Intelligence", "Podgląd działań"};
+    private static final String[] PAPER_TABS = {"Spot", "Futures", "Porównanie", "Scalping"};
+    private static final int PAPER_SCALPING = 3;
     private static final String[] PAPER_SECTIONS = {"Przegląd", "Pozycje i historia", "Ustawienia"};
     private static final String[] LIVE_TABS = {"Sterowanie", "Pozycja i zlecenia", "Limity i API"};
-    private static final String[] RESEARCH_TABS = {"Monitoring", "Modele", "Decyzje", "Trening", "Scalping", "Kalkulator Futures"};
+    private static final String[] RESEARCH_TABS = {"Monitoring", "Modele", "Decyzje", "Trening", "Kalkulator Futures"};
+    private static final String[] ACTIVITY_TABS = {"Aktywne moduły", "Decyzje i odrzucenia"};
     private static final String[] INTELLIGENCE_TABS = {"Przegląd", "Wiadomości", "Kalendarz", "Reakcje", "Badanie", "Źródła"};
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
@@ -134,6 +138,7 @@ public final class MainActivity extends Activity {
         findViewById(R.id.live_panel).setVisibility(View.GONE);
         researchCenter = new ResearchCenter(this, findViewById(R.id.page_research));
         intelligencePanel = new MarketIntelligencePanel(this, findViewById(R.id.page_intelligence));
+        activityOverview = new ActivityOverviewPanel(this, findViewById(R.id.page_activity));
         homeSummary = findViewById(R.id.home_summary);
         modelTransfer = new ModelFileTransfer(this, researchCenter);
         setupLauncher();
@@ -164,10 +169,13 @@ public final class MainActivity extends Activity {
         LinearLayout actions = findViewById(R.id.launcher_actions);
         PoloqTrainingDialog.button(actions, "Modele aplikacji", this::showApplicationModels);
         PoloqTrainingDialog.button(actions, "Wytrenowane modele", () -> openDetail(3, 1));
-        PoloqTrainingDialog.button(actions, "Uruchom handel Spot", () -> chooseTradingEnvironment(PaperService.SPOT));
-        PoloqTrainingDialog.button(actions, "Uruchom handel Futures", () -> chooseTradingEnvironment(PaperService.FUTURES));
-        PoloqTrainingDialog.button(actions, "Uruchom scalping", this::chooseScalpingEnvironment);
-        PoloqTrainingDialog.button(actions, "Podgląd działań", () -> openDetail(3, 2));
+        Button launchSpot = PoloqTrainingDialog.button(actions, "Uruchom handel Spot", () -> {});
+        Button launchFutures = PoloqTrainingDialog.button(actions, "Uruchom handel Futures", () -> {});
+        Button launchScalp = PoloqTrainingDialog.button(actions, "Uruchom scalping", () -> {});
+        homeTrading = new HomeTradingControls(this, findViewById(R.id.home_trading_status),
+            launchSpot, () -> chooseTradingEnvironment(PaperService.SPOT),
+            launchFutures, () -> chooseTradingEnvironment(PaperService.FUTURES), launchScalp, this::chooseScalpingEnvironment);
+        PoloqTrainingDialog.button(actions, "Podgląd działań", () -> openDetail(6, 0));
         PoloqTrainingDialog.button(actions, "Więcej informacji i ustawień", () -> openDetail(4, 0));
         for (int i = 0; i < actions.getChildCount(); i++) {
             Button action = (Button) actions.getChildAt(i);
@@ -186,7 +194,7 @@ public final class MainActivity extends Activity {
         PoloqTrainingDialog.button(page, "Wybierz strategie Paper Spot/Futures", () -> {
             details.dismiss(); PoloqTrainingDialog.showStrategies(this);
         });
-        PoloqTrainingDialog.button(page, "Zobacz ustawienia scalpingu", () -> { details.dismiss(); openDetail(3, 4); });
+        PoloqTrainingDialog.button(page, "Zobacz ustawienia scalpingu", () -> { details.dismiss(); openDetail(1, PAPER_SCALPING); });
         PoloqTrainingDialog.button(page, "Biblioteka wytrenowanych modeli", () -> { details.dismiss(); openDetail(3, 1); });
         details.show();
     }
@@ -200,7 +208,6 @@ public final class MainActivity extends Activity {
                     paperSubpages[index] = 0;
                     openDetail(1, index);
                 } else if (which == 1) {
-                    openDetail(3, 4);
                     researchCenter.openDemo(market);
                 } else {
                     openDetail(2, 0);
@@ -211,12 +218,9 @@ public final class MainActivity extends Activity {
 
     private void chooseScalpingEnvironment() {
         new AlertDialog.Builder(this).setTitle("Uruchom scalping")
-            .setItems(new String[]{"Paper Spot – lokalna symulacja", "Paper Futures – lokalna symulacja",
-                    "Bybit Demo Spot – test giełdowy", "Bybit Demo Futures – test giełdowy"}, (dialog, which) -> {
-                openDetail(3, 4);
-                int market = which % 2 == 0 ? PaperService.SPOT : PaperService.FUTURES;
-                if (which < 2) researchCenter.selectScalpMarket(market);
-                else researchCenter.openDemo(market);
+            .setItems(new String[]{"Paper Spot – lokalna symulacja", "Paper Futures – lokalna symulacja"}, (dialog, which) -> {
+                openDetail(1, PAPER_SCALPING);
+                researchCenter.selectScalpMarket(which == 0 ? PaperService.SPOT : PaperService.FUTURES);
             }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
@@ -287,6 +291,7 @@ public final class MainActivity extends Activity {
             case 2 -> LIVE_TABS;
             case 3 -> RESEARCH_TABS;
             case 5 -> INTELLIGENCE_TABS;
+            case 6 -> ACTIVITY_TABS;
             default -> new String[0];
         };
         subPage = clampPage(lastSubpages[mainPage], subs.length);
@@ -301,15 +306,16 @@ public final class MainActivity extends Activity {
         });
         int visible = switch (mainPage) {
             case 0 -> 0;
-            case 1 -> 1;
+            case 1 -> subPage == PAPER_SCALPING ? 4 : 1;
             case 2 -> 2;
             case 3 -> subPage == 3 ? 3 : 4;
             case 5 -> 6;
+            case 6 -> subPage == 0 ? 7 : 4;
             default -> 5;
         };
         showOnly(visible, R.id.page_home, R.id.page_paper, R.id.page_live, R.id.page_poloq,
-            R.id.page_research, R.id.page_more, R.id.page_intelligence);
-        if (mainPage == 1) {
+            R.id.page_research, R.id.page_more, R.id.page_intelligence, R.id.page_activity);
+        if (visible == 1) {
             showOnly(paperPage, R.id.page_spot, R.id.page_futures, R.id.page_compare);
             if (paperPage < 2) {
                 int section = clampPage(paperSubpages[paperPage], PAPER_SECTIONS.length);
@@ -323,8 +329,17 @@ public final class MainActivity extends Activity {
         if (visible == 2) liveDialog.setSection(subPage);
         liveDialog.setActive(resumed && visible == 2);
         trainingDialog.setActive(resumed && visible == 3);
-        if (visible == 4) researchCenter.setSection(subPage);
+        if (visible == 4) {
+            int section = switch (mainPage) {
+                case 1 -> ResearchCenter.SCALPING_SECTION;
+                case 6 -> ResearchCenter.DECISIONS_SECTION;
+                default -> subPage == 4 ? ResearchCenter.CALCULATOR_SECTION : subPage;
+            };
+            researchCenter.setSection(section);
+        }
         researchCenter.setActive(resumed && visible == 4);
+        activityOverview.setActive(resumed && visible == 7);
+        homeTrading.setActive(resumed && visible == 0);
         if (visible == 6) intelligencePanel.setSection(subPage);
         intelligencePanel.setActive(resumed && visible == 6);
         if (scrollToTop) ((ScrollView) findViewById(R.id.content_scroll)).scrollTo(0, 0);
@@ -343,6 +358,7 @@ public final class MainActivity extends Activity {
         lastState = null;
         if (PaperService.state().report() == null) readSettings(null);
         applyNavigation(false);
+        researchCenter.setDemoActive(true);
         refresh.run();
     }
 
@@ -352,6 +368,9 @@ public final class MainActivity extends Activity {
         liveDialog.setActive(false);
         trainingDialog.setActive(false);
         researchCenter.setActive(false);
+        researchCenter.setDemoActive(false);
+        activityOverview.setActive(false);
+        homeTrading.setActive(false);
         intelligencePanel.setActive(false);
         super.onPause();
     }

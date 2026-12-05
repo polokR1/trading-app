@@ -9,6 +9,9 @@
   const intelligence = $("market-intelligence");
   const intelligenceTab = $("market-intelligence-tab");
   const workspace = $("workspace-dialog");
+  const scalp = $("scalp-workspace");
+  const stopDialog = $("home-stop-dialog");
+  const bridge = window.poloqp;
   const mainTabs = [...main.querySelectorAll(".mode-tabs button")];
   const groups = [];
   const remembered = new Map();
@@ -17,7 +20,7 @@
     positions: ["Pozycje i zlecenia", "Positions & orders"], history: ["Historia i wyniki", "History & results"],
     compare: ["Porównanie", "Comparison"], strategies: ["Strategie", "Strategies"], training: ["Trening i dane", "Training & data"],
     settings: ["Ustawienia i ryzyko", "Settings & risk"], account: ["Połączenie API", "API connection"],
-    journal: ["Dziennik", "Journal"], monitor: ["Monitoring", "Monitoring"], models: ["Modele", "Models"],
+    journal: ["Dziennik", "Journal"], activity: ["Bieżąca aktywność", "Current activity"], monitor: ["Monitoring", "Monitoring"], models: ["Modele", "Models"],
     decisions: ["Decyzje", "Decisions"], outcomes: ["Odrzucone okazje", "Rejected signals"],
     scalp: ["Scalping", "Scalping"], risk: ["Kalkulator Futures", "Futures calculator"],
     "intel-news": ["Wiadomości", "News"], "intel-calendar": ["Kalendarz", "Calendar"],
@@ -27,18 +30,25 @@
   const sections = {
     paper: ["overview", "positions", "history", "journal"],
     "paper-market": ["overview", "positions", "history", "journal"],
-    "paper-auto": ["overview", "market", "positions", "history", "compare", "strategies", "training", "settings", "journal"],
-    "paper-futures": ["overview", "market", "positions", "history", "strategies", "training", "settings", "journal"],
-    "bybit-demo": ["overview", "positions", "journal"],
+    "paper-auto": ["overview", "market", "positions", "history", "scalp", "compare", "strategies", "training", "settings", "journal"],
+    "paper-futures": ["overview", "market", "positions", "history", "scalp", "strategies", "training", "settings", "journal"],
+    "bybit-demo": ["overview", "positions", "scalp", "journal"],
     live: ["overview", "journal"],
     "exchange-auto": ["overview", "market", "positions", "history", "strategies", "training", "settings", "account", "journal"],
-    research: ["monitor", "models", "decisions", "outcomes", "scalp", "risk", "journal"],
+    research: ["monitor", "activity", "models", "decisions", "outcomes", "risk", "journal"],
     intelligence: ["overview", "intel-news", "intel-calendar", "intel-reactions", "intel-study", "intel-sources"]
   };
   const standard = ["paper", "paper-market", "bybit-demo", "live"];
   let environment = "paper-auto", researchOpen = false, intelligenceOpen = false, ready = false, busy = false;
   let signature = "";
   let shortcut = null, shortcutMarket = "spot", shortcutVenue = "paper", routingShortcut = false;
+  let homeRows = null, homeRead = null, lastHomeRead = 0, homeBusy = false, choosingStop = null;
+  const tradeActions = Object.freeze({
+    spot: { start: "Uruchom handel Spot", stop: "Zatrzymaj handel Spot", modes: "Paper · Bybit Demo · Live" },
+    futures: { start: "Uruchom handel Futures", stop: "Zatrzymaj handel Futures", modes: "Paper · Bybit Demo · Live" },
+    scalp: { start: "Uruchom scalping", stop: "Zatrzymaj scalping", modes: "Paper · Bybit Demo" }
+  });
+  const translate = value => window.poloqpI18n?.text(value) ?? value;
 
   function group(owner, tabs, target) {
     const elements = typeof target === "string" ? [...document.querySelectorAll(target)] : [...target];
@@ -96,6 +106,7 @@
   function render() {
     const owner = current();
     const active = selected();
+    const scalpVenue = active === "scalp" ? owner === "bybit-demo" ? "demo" : "paper" : null;
     const nextSignature = owner + ":" + (window.poloqpI18n?.locale ?? "pl-PL");
     if (signature !== nextSignature) {
       signature = nextSignature;
@@ -121,6 +132,8 @@
     }
     // Pending orders and Live session status remain visible above all exchange subtabs.
     main.classList.toggle("research-open", researchOpen || intelligenceOpen);
+    workspace.classList.toggle("scalp-open", Boolean(scalpVenue));
+    scalp.hidden = !scalpVenue;
     center.hidden = !researchOpen;
     intelligence.hidden = !intelligenceOpen;
     centerTab.classList.toggle("active", researchOpen);
@@ -134,13 +147,113 @@
       button.classList.remove("active");
       button.setAttribute("aria-pressed", "false");
     }
-    window.poloqpResearchCenter?.update({ visible: workspace.open && researchOpen, section: active, ready });
+    window.poloqpResearchCenter?.update({ visible: workspace.open && (researchOpen || Boolean(scalpVenue)), section: active, scalpVenue, ready });
     window.poloqpMarketIntelligence?.update({ visible: workspace.open && intelligenceOpen, section: active, ready });
     for (const venue of ["paper", "demo", "live"]) {
       const button = $("workspace-" + venue);
       button.disabled = busy;
       button.setAttribute("aria-pressed", String(shortcutVenue === venue));
     }
+    if (!ready) homeRows = null;
+    renderHome();
+    if (!workspace.open) void refreshHome();
+  }
+
+  function targets(kind, rows = homeRows ?? []) {
+    return rows.filter(row => row.canStop === true && (kind === "scalp"
+      ? row.id === "paper-scalp" || (["demo-spot", "demo-futures"].includes(row.id) && row.scalping)
+      : !row.scalping && ["paper-", "demo-", "live-"].some(prefix => row.id === prefix + kind)));
+  }
+
+  function renderHome() {
+    for (const [kind, labels] of Object.entries(tradeActions)) {
+      const current = targets(kind), button = $(kind === "scalp" ? "home-scalping" : "home-" + kind);
+      const active = current.length > 0;
+      button.dataset.action = active ? "stop" : "start";
+      button.disabled = !ready || !homeRows || busy || homeBusy;
+      button.querySelector("strong").textContent = translate(active ? labels.stop : labels.start);
+      button.querySelector("span").textContent = current.length
+        ? current.map(row => translate(row.label)).join(" · ")
+        : translate(ready && !homeRows ? "Oczekiwanie na stan funkcji aplikacji…" : labels.modes);
+    }
+  }
+
+  function homeNotice(message = "", failed = false) {
+    const feedback = $("home-trading-feedback");
+    feedback.hidden = !message;
+    feedback.textContent = translate(message);
+    feedback.classList.toggle("negative", failed);
+  }
+
+  function refreshHome(force = false) {
+    if (homeRead) return homeRead;
+    if (!ready || typeof bridge?.activitySnapshot !== "function" || (!force && Date.now() - lastHomeRead < 3000)) return Promise.resolve(null);
+    lastHomeRead = Date.now();
+    homeRead = Promise.resolve().then(() => bridge.activitySnapshot()).then(response => {
+      homeRows = ready && response?.ok === true && Array.isArray(response.snapshot?.rows) ? response.snapshot.rows : null;
+      return homeRows;
+    }, () => { homeRows = null; return null; }).finally(() => { homeRead = null; renderHome(); });
+    return homeRead;
+  }
+
+  function chooseStop(kind, current) {
+    choosingStop = kind;
+    const options = $("home-stop-choices");
+    options.replaceChildren();
+    for (const target of current) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.stopId = target.id;
+      button.textContent = translate(target.label);
+      button.addEventListener("click", () => { if (choosingStop === kind) void useTradeAction(kind, target.id); });
+      options.append(button);
+    }
+    if (!stopDialog.open) stopDialog.showModal();
+  }
+
+  function stopTrading(target) {
+    switch (target.id) {
+      case "paper-spot": return bridge.autoStop();
+      case "paper-futures": return bridge.futuresAutoStop();
+      case "paper-scalp": return bridge.scalpConfigure({ enabled: false });
+      default: {
+        const [venue, market] = target.id.split("-");
+        return bridge.exchangeStop(venue + "-trading", market);
+      }
+    }
+  }
+
+  async function useTradeAction(kind, chosenId = null) {
+    if (homeBusy || busy || !ready || !homeRows) return;
+    const expected = targets(kind).map(item => item.id);
+    if (chosenId && stopDialog.open) stopDialog.close();
+    homeBusy = true; renderHome();
+    homeNotice("Sprawdzanie stanu automatu…");
+    try {
+      const rows = await refreshHome(true);
+      if (!rows) throw new Error("Nie można odczytać bieżącego stanu automatu.");
+      const current = targets(kind, rows);
+      if (!chosenId && expected.length === 0) {
+        if (current.length) homeNotice("Stan automatu się zmienił. Sprawdź aktualny przycisk.");
+        else { homeNotice(); openShortcut(kind, tradeActions[kind].start); }
+        return;
+      }
+      if (!chosenId && current.length > 1) {
+        homeNotice();
+        chooseStop(kind, current);
+        return;
+      }
+      const target = current.find(row => row.id === (chosenId ?? expected[0]));
+      if (stopDialog.open) stopDialog.close();
+      if (!target) { homeNotice("Stan automatu się zmienił. Sprawdź aktualny przycisk."); return; }
+      homeNotice("Wstrzymywanie automatu…");
+      const result = await stopTrading(target);
+      if (result?.ok !== true) throw new Error(result?.error?.message || "Nie udało się wstrzymać automatu.");
+      if (target.group === "demo" || target.group === "live") homeNotice("Wstrzymano nowe wejścia. Ochrona otwartej pozycji może nadal działać.");
+      else homeNotice("Wstrzymano automat.");
+      await refreshHome(true);
+    } catch (error) { homeNotice(error.message || "Nie udało się zmienić stanu automatu.", true); }
+    finally { homeBusy = false; renderHome(); }
   }
 
   function go(owner, tab) {
@@ -191,18 +304,22 @@
       shortcutMarket = kind === "models" ? $("workspace-model-market").value : kind;
       selectVenue("paper");
     } else if (kind === "trained") openSection("research", "models");
-    else if (kind === "scalp") openSection("research", "scalp");
-    else if (kind === "activity") openSection("research", "decisions");
+    else if (kind === "scalp") openSection("paper-auto", "scalp");
+    else if (kind === "activity") openSection("research", "activity");
     else if (kind === "details") openSection("paper", "overview");
     window.poloqpI18n?.apply(workspace);
   }
 
   for (const [id, kind, title] of [
     ["home-models", "models", "Modele aplikacji"], ["home-trained-models", "trained", "Wytrenowane modele"],
-    ["home-spot", "spot", "Uruchom handel Spot"], ["home-futures", "futures", "Uruchom handel Futures"],
-    ["home-scalping", "scalp", "Uruchom scalping"], ["home-activity", "activity", "Podgląd działań"],
+    ["home-activity", "activity", "Podgląd działań"],
     ["home-details", "details", "Szczegóły i ustawienia"]
   ]) $(id).addEventListener("click", () => openShortcut(kind, title));
+  for (const [kind, id] of [["spot", "home-spot"], ["futures", "home-futures"], ["scalp", "home-scalping"]]) {
+    $(id).addEventListener("click", () => void useTradeAction(kind));
+  }
+  $("home-stop-back").addEventListener("click", () => stopDialog.close());
+  stopDialog.addEventListener("close", () => { choosingStop = null; });
   for (const venue of ["paper", "demo", "live"]) $("workspace-" + venue).addEventListener("click", () => selectVenue(venue));
   $("workspace-model-market").addEventListener("change", event => { shortcutMarket = event.target.value; selectVenue(shortcutVenue); });
   $("workspace-close").addEventListener("click", () => workspace.close());

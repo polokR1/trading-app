@@ -1,5 +1,7 @@
 # PoloqP Trading AI na Androidzie
 
+W wersji 0.7.1 panel Demo i Live rozróżnia zapis klucza w telefonie od wyniku sprawdzenia połączenia. Po zapisaniu klucza wybierz **Sprawdź połączenie**. Panel pokazuje etap, przyczynę, kod Bybit, gdy został zwrócony, i godzinę sprawdzenia.
+
 Wersja 0.6.0 dodaje **Market Intelligence**: wiadomości, kalendarz makroekonomiczny, niezależny obserwator do pięciu par Spot/Futures i lokalne badanie reakcji. Można go uruchomić bez uruchamiania automatów. Po zatrzymaniu procesu wymaga ręcznego wznowienia. [Instrukcja i ograniczenia](../docs/MARKET-INTELLIGENCE.md).
 
 Wersja 0.4.1 naprawia obsługę jednoliterowych par USDT w treningu i pamięci strategii. Panel strategii pokazuje też błędy zapisu lokalnych danych.
@@ -33,7 +35,9 @@ Set-Location ..
 node --test android/tests/paper-runtime.test.cjs
 ```
 
-Wynik kompilacji trafia do `android/build/outputs/apk/debug/`. Paczka testowa wersji 0.4.1 ma nazwę `PoloqP-Trading-AI-0.4.1-debug.apk` w `dist/android/0.4.1/`. APK jest podpisany kluczem debugowania. [Podział paczek według platformy](../docs/RELEASES.md)
+Kompilacja deweloperska trafia do `android/build/outputs/apk/debug/`. Do aktualizacji telefonu służy jeden plik `PoloqP-Trading-AI-<wersja>.apk` w `dist/android/<wersja>/`.
+
+Uruchom `./scripts/package-android.ps1` z katalogu repozytorium. Skrypt używa stałego klucza aktualizacji w `%USERPROFILE%/.android/poloqp-trading-ai.keystore`. Hasła przekazuje się lokalnie w zmiennych `POLOQP_ANDROID_STORE_PASSWORD` i `POLOQP_ANDROID_KEY_PASSWORD`. Skrypt porównuje podpis APK z certyfikatem aktualizowanej aplikacji przed skopiowaniem pliku. Gotowe, podpisane APK można zweryfikować i zapisać pod nazwą wydania za pomocą parametru `-InputApk`. [Wydania według platformy](../docs/RELEASES.md)
 
 Informacje licencyjne Javet, Node.js i V8 w `src/main/assets/notices/javet` pochodzą z archiwum Javet Android Node i18n w wersji 6.0.4.
 

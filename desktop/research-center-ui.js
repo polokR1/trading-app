@@ -20,10 +20,21 @@
   const modeLabel = value => ({ auto: "Automatycznie", pinned: "Przypięty model", realtime: "Obserwacje bieżące" }[value] ?? text(value));
   const toText = value => value && typeof value === "object" ? JSON.stringify(value) : text(value);
   const modelLabel = model => model.symbol + " / " + model.days + " dni / " + model.horizonMinutes + " min / do " + model.endDate;
+  const translate = value => window.poloqpI18n?.text(value) ?? value;
+  const activityGroups = Object.freeze({ paper: "Paper", demo: "Bybit Demo", live: "Bybit Live", research: "Badania i monitoring" });
+  const activityStates = Object.freeze({
+    running: "Działa", scanning: "Skanowanie", refreshing: "Odświeżanie", checking: "Sprawdzanie", waiting: "Oczekiwanie",
+    protecting: "Ochrona pozycji", closing: "Zamykanie pozycji", pending: "Oczekujące zlecenie", reconciling: "Rozliczanie zlecenia",
+    active: "Działa", enabled: "Włączone", ready: "Gotowe", complete: "Zakończone", partial: "Częściowy wynik",
+    halted: "Zablokowane", error: "Błąd", unavailable: "Niedostępne", stopped: "Wstrzymane", idle: "Bezczynne",
+    disabled: "Wyłączone", cancelled: "Anulowane", canceled: "Anulowane"
+  });
   const tableSignatures = new Map();
   const monitorDrafts = new Map(), modelDrafts = new Map();
   let visible = false, ready = false, activeSection = "monitor", state = null, polling = false, pending = false, epoch = 0;
   let lastPoll = 0, loadedScalp = false, riskPending = false, riskSequence = 0, pollError = "";
+  let activity = null, activityFailed = false, activitySignature = "";
+  let scalpVenue = null;
   let instrument = null, instrumentPending = false, instrumentSequence = 0;
   const methods = ["researchSnapshot", "researchConfigure", "riskQuote", "scalpConfigure"];
   const supported = methods.every(method => typeof bridge?.[method] === "function");
@@ -168,6 +179,72 @@
       details.append(gates); row.cells[7].append(details);
     });
     itemList("research-reasons", list(counts?.reasons).map(r => text(r.reason) + " · " + format(r.count)));
+  }
+  function renderActivity() {
+    const feedback = $("research-activity-feedback");
+    const rendered = activity?.rows ?? [];
+    const reported = $("research-activity-time");
+    const updated = time(activity?.at);
+    reported.hidden = updated === "—" || activityFailed;
+    if (!reported.hidden) {
+      reported.dateTime = new Date(activity.at).toISOString();
+      reported.textContent = translate("Ostatni odczyt") + " · " + updated;
+    }
+    const notice = activityFailed ? "Nie udało się odczytać bieżącej aktywności." : !activity ? "Oczekiwanie na stan funkcji aplikacji…"
+      : !rendered.length ? "Brak informacji o funkcjach aplikacji." : "";
+    const nextNotice = translate(notice);
+    if (feedback.textContent !== nextNotice) feedback.textContent = nextNotice;
+    feedback.hidden = !notice;
+    feedback.classList.toggle("negative", activityFailed);
+    const signature = JSON.stringify([window.poloqpI18n?.locale, activityFailed ? [] : rendered]);
+    if (activitySignature === signature) return;
+    activitySignature = signature;
+    const container = $("research-activity-groups");
+    container.replaceChildren();
+    if (activityFailed) return;
+    for (const [group, label] of Object.entries(activityGroups)) {
+      const members = rendered.filter(row => row.group === group);
+      if (!members.length) continue;
+      const section = document.createElement("section"), heading = document.createElement("h4"), count = document.createElement("span");
+      section.className = "research-activity-group";
+      section.dataset.activityGroup = group;
+      heading.textContent = translate(label);
+      count.textContent = members.filter(row => row.active).length + " / " + members.length + " " + translate("aktywnych");
+      heading.append(count);
+      const items = document.createElement("ul");
+      members.sort((a, b) => Number(b.active) - Number(a.active));
+      for (const row of members) {
+        const item = document.createElement("li"), header = document.createElement("div");
+        const name = document.createElement("strong"), status = document.createElement("span");
+        item.className = "research-activity-item";
+        item.dataset.activityId = row.id;
+        item.dataset.active = String(row.active);
+        name.textContent = translate(row.label ?? row.id);
+        status.textContent = translate(activityStates[row.state] ?? (row.active ? "Działa" : "Bezczynne"));
+        status.className = row.error || ["error", "unavailable", "halted"].includes(row.state) ? "negative" : row.active ? "positive" : "muted";
+        header.append(name, status);
+        item.append(header);
+        const message = [row.message, typeof row.error === "string" && row.error !== row.message ? row.error : null]
+          .filter(value => typeof value === "string" && value).map(translate).join(" · ");
+        if (message) {
+          const detail = document.createElement("p");
+          detail.className = "muted";
+          detail.textContent = message;
+          item.append(detail);
+        }
+        const stamp = time(row.updatedAt);
+        if (stamp !== "—") {
+          const lastAction = document.createElement("time");
+          lastAction.className = "muted";
+          lastAction.dateTime = new Date(row.updatedAt).toISOString();
+          lastAction.textContent = translate("Ostatnia aktualizacja") + " · " + stamp;
+          item.append(lastAction);
+        }
+        items.append(item);
+      }
+      section.append(heading, items);
+      container.append(section);
+    }
   }
   function renderOutcomes() {
     const results = list(state?.rejectedOutcomes).flatMap(sample => list(sample.returns).length
@@ -384,7 +461,8 @@
   }
 
   function renderScalpMode() {
-    const onDemo = $("research-scalp-environment").value === "demo";
+    const onDemo = scalpVenue === "demo";
+    $("research-scalp-heading").textContent = translate(onDemo ? "Scalping Bybit Demo" : "Scalping Paper");
     $("research-scalp-paper-panel").hidden = onDemo;
     $("research-scalp-demo-panel").hidden = !onDemo;
     demo.setActive(onDemo && activeSection === "scalp" && visible && ready);
@@ -410,6 +488,14 @@
   }
   function render() {
     if (!visible) return;
+    if (activeSection === "activity") {
+      $("research-status").textContent = translate(ready ? "Odczyt stanu funkcji aplikacji" : "Oczekiwanie na silnik…");
+      $("research-status").dataset.status = activityFailed ? "unavailable" : activity ? "ready" : "loading";
+      renderActivity();
+      renderScalpMode();
+      controls();
+      return;
+    }
     $("research-status").textContent = pollError || (!ready ? "Oczekiwanie na silnik…" : !supported ? "Silnik nie obsługuje Centrum Poloq."
       : state ? "Aktualny stan · " + text(state.status) : "Pobieranie stanu Centrum Poloq…");
     $("research-status").dataset.status = pollError ? "unavailable" : state ? "ready" : "loading";
@@ -429,10 +515,24 @@
     if (!visible || !ready || !supported || polling || pending || (!force && Date.now() - lastPoll < 2000)) return;
     polling = true; lastPoll = Date.now();
     const generation = epoch;
+    const readingActivity = activeSection === "activity";
     try {
-      const response = await bridge.researchSnapshot();
-      if (generation === epoch) { accept(response); pollError = ""; }
-    } catch (error) { if (generation === epoch) pollError = error.message || "Nie udało się pobrać stanu Centrum Poloq."; }
+      if (readingActivity) {
+        const response = await bridge.activitySnapshot?.();
+        if (generation === epoch) {
+          activityFailed = response?.ok !== true || !Array.isArray(response.snapshot?.rows);
+          if (!activityFailed) activity = response.snapshot;
+        }
+      } else {
+        const response = await bridge.researchSnapshot();
+        if (generation === epoch) { accept(response); pollError = ""; }
+      }
+    } catch (error) {
+      if (generation === epoch) {
+        if (readingActivity) activityFailed = true;
+        else pollError = error.message || "Nie udało się pobrać stanu Centrum Poloq.";
+      }
+    }
     finally { polling = false; render(); }
   }
   async function action(method, patch, id, after) {
@@ -464,7 +564,6 @@
     finally { pending = false; lastPoll = 0; render(); void poll(true); }
   }
   $("research-refresh").addEventListener("click", () => { void poll(true); });
-  $("research-scalp-environment").addEventListener("change", renderScalpMode);
   $("research-monitor-market").addEventListener("change", () => render());
   $("research-monitor-start").addEventListener("click", () => void action("scalpConfigure",
     { enabled: true, observationOnly: true, market: $("research-monitor-market").value }, "research-monitor-feedback"));
@@ -582,8 +681,10 @@
   });
   window.poloqpResearchCenter = Object.freeze({
     update(context) {
-      const changed = visible !== context.visible || activeSection !== context.section || ready !== context.ready;
-      visible = context.visible; activeSection = context.section; ready = context.ready;
+      const changed = visible !== context.visible || activeSection !== context.section || ready !== context.ready || scalpVenue !== context.scalpVenue;
+      if (changed) { epoch++; lastPoll = 0; }
+      visible = context.visible; activeSection = context.section; ready = context.ready; scalpVenue = context.scalpVenue;
+      if (!ready) { activity = null; activityFailed = false; }
       if (!visible) { demo.setActive(false); return; }
       if (changed) { render(); void poll(true); }
       else void poll();

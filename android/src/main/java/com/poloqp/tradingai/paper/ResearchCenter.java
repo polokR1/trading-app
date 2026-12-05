@@ -33,6 +33,9 @@ import java.util.Locale;
 
 /** Native research screens with a separate Bybit Demo session panel. */
 final class ResearchCenter {
+    static final int DECISIONS_SECTION = 2;
+    static final int SCALPING_SECTION = 4;
+    static final int CALCULATOR_SECTION = 5;
     private static final String[] MARKETS = PoloqTrainingDialog.MARKETS;
     private static final int TEXT = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS;
     private static final int NUMBER = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
@@ -126,9 +129,6 @@ final class ResearchCenter {
         listen(decisionPeriod, this::render);
 
         LinearLayout scalp = pages[4];
-        heading(scalp, "Poloq Scalping · Bybit Demo");
-        label(scalp, "Zlecenia testowe i wykonania trafiają na konto Bybit Demo Trading. Ustaw klucz Demo i limity przed sesją.");
-        button(scalp, "Otwórz Poloq Scalping Demo", this::openDemo);
         heading(scalp, "Poloq Scalping · eksperymentalny Paper");
         label(scalp, "Symulacja obserwuje faktyczny przepływ publicznych transakcji i publiczny arkusz zleceń. Nie używa "
             + "historycznego modelu scalpingu; nie wysyła zleceń do Bybit. Wyniki uwzględniają szacowane koszty.");
@@ -176,17 +176,18 @@ final class ResearchCenter {
     void setActive(boolean enabled) {
         if (active == enabled) return;
         active = enabled;
-        if (demoDialog != null) demoDialog.setActive(enabled);
         handler.removeCallbacks(poll);
         if (enabled) { refresh(); poll.run(); }
+    }
+
+    void setDemoActive(boolean enabled) {
+        if (demoDialog != null) demoDialog.setActive(enabled);
     }
 
     void dismiss() {
         setActive(false);
         if (demoDialog != null) demoDialog.dismiss();
     }
-
-    private void openDemo() { openDemo(PaperService.SPOT); }
 
     void openDemo(int market) {
         if (demoDialog != null) demoDialog.dismiss();

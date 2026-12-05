@@ -18,6 +18,7 @@ const { StrategyMemory } = require("./strategy-memory");
 const { PoloqEngine, PoloqFlow } = require("./poloq-flow");
 const { PoloqTrainer } = require("./poloq-trainer");
 const { PoloqInsights } = require("./poloq-insights");
+const { activitySnapshot } = require("./activity");
 const { riskQuote, ScalpResearch } = require("./research-tools");
 const { MarketIntelligence } = require("./market-intelligence");
 const { studyIntelligence } = require("./market-intelligence-study");
@@ -557,6 +558,10 @@ class TradingService {
       if (Reflect.ownKeys(command).length !== 1) throw error("VALIDATION_ERROR", "Nieprawidłowy odczyt dziennika.");
       return this.diagnostics.status();
     }
+    if (command?.type === "activitySnapshot") {
+      if (Reflect.ownKeys(command).length !== 1) throw error("VALIDATION_ERROR", "Nieprawidłowy odczyt działań.");
+      return this.activitySnapshot();
+    }
     if (FUTURES_COMMANDS.includes(command?.type)) return this.dispatchFutures(command);
     if (MODEL_COMMANDS.includes(command?.type)) return this.dispatchModelSettings(command);
     if (STRATEGY_COMMANDS.includes(command?.type)) return this.dispatchStrategySettings(command);
@@ -753,6 +758,8 @@ class TradingService {
     return command.type === "poloqTrainCancel"
       ? this.poloqTrainer.cancel() : this.poloqTrainer.snapshot();
   }
+
+  activitySnapshot(options) { return activitySnapshot(this, options); }
 
   dispatchStrategySettings(command) {
     if (!command || !STRATEGY_COMMANDS.includes(command.type)

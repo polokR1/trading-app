@@ -45,7 +45,7 @@ try {
     try {
       const snapshot = await service.dispatch(data.command);
       if (!["snapshot", "autoSnapshot", "futuresAutoSnapshot", "appSettings", "connectionStatus", "marketHistory", "demoOrdersSnapshot",
-        "exchangeSnapshot", "exchangeRiskAdvice", "modelSettings", "suggestModelSettings", "strategySnapshot", "poloqTrainStatus", "diagnosticsStatus", "researchSnapshot", "riskQuote", "riskInstrument", "intelligenceSnapshot", "intelligenceStudy"].includes(data.command?.type)) {
+        "exchangeSnapshot", "exchangeRiskAdvice", "modelSettings", "suggestModelSettings", "strategySnapshot", "poloqTrainStatus", "diagnosticsStatus", "activitySnapshot", "researchSnapshot", "riskQuote", "riskInstrument", "intelligenceSnapshot", "intelligenceStudy"].includes(data.command?.type)) {
         const { type, environment, market } = data.command;
         diagnosticLog.record("operation-complete", { operation: type, environment, market, status: "ready",
           running: market && typeof snapshot?.running === "object" ? snapshot.running[market] : snapshot?.running });

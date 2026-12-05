@@ -361,6 +361,9 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     researchSnapshot() {
       return service.dispatch({ type: "researchSnapshot" });
     },
+    activitySnapshot() {
+      return service.activitySnapshot({ manualDemo: false });
+    },
     intelligenceSnapshot: intelligenceView("intelligenceSnapshot"),
     intelligenceConfigure: intelligenceView("intelligenceConfigure"),
     intelligenceRefresh: intelligenceView("intelligenceRefresh"),

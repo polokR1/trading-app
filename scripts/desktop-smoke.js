@@ -117,12 +117,14 @@ if (!process.versions.electron) {
       assert.equal(await visible(window, "#" + id), true, id + " is available in the main menu");
     }
     await capture(window, "desktop-home-smoke.png");
+    await until(window, "!document.getElementById('home-spot').disabled", "dashboard reads current automation");
     for (const [id, selector] of [
       ["home-models", "#paper-spot-model-strategy-panel"], ["home-trained-models", "#research-model-list"],
-      ["home-spot", "#auto-start"], ["home-futures", "#futures-start"], ["home-scalping", "#research-scalp-environment"],
-      ["home-activity", "#research-decision-list"]
+      ["home-spot", "#auto-start"], ["home-futures", "#futures-start"], ["home-scalping", "#research-scalp-paper-panel"],
+      ["home-activity", "#research-activity-groups"]
     ]) {
       await page(window, `document.getElementById(${JSON.stringify(id)}).click()`);
+      await until(window, "document.getElementById('workspace-dialog').open", id + " opens workspace");
       assert.equal(await page(window, "document.getElementById('workspace-dialog').open"), true);
       assert.equal(await visible(window, selector), true, id + " navigates to its workspace");
       if (id === "home-futures") {
@@ -135,16 +137,76 @@ if (!process.versions.electron) {
       if (id === "home-trained-models") {
         await until(window, "!document.getElementById('research-model-import').disabled", "model import control ready");
       }
-      if (id === "home-activity") await subtab(window, "monitor");
+      if (id === "home-scalping") {
+        assert.equal(await visible(window, "#research-center"), false);
+        assert.equal(await page(window, "document.getElementById('paper-auto-tab').getAttribute('aria-pressed')"), "true");
+        assert.equal(await visible(window, "#research-scalp-demo-panel"), false);
+      }
+      if (id === "home-activity") {
+        await until(window, "document.querySelectorAll('#research-activity-groups [data-activity-group]').length === 4", "grouped activity loaded");
+        for (const name of ["paper-spot", "paper-futures", "paper-scalp", "demo-spot", "demo-futures", "live-spot", "live-futures", "poloq-observer", "poloq-training", "market-intelligence"]) {
+          assert.ok(await visible(window, `[data-activity-id=${name}]`), name + " appears in activity");
+        }
+        await subtab(window, "decisions");
+        assert.equal(await visible(window, "#research-decision-list"), true);
+        await subtab(window, "monitor");
+      }
       await page(window, "document.getElementById('workspace-close').click()");
       assert.equal(await page(window, "document.getElementById('workspace-dialog').open"), false);
     }
     assert.equal((await autoSnapshot(window)).running, false);
     assert.equal((await page(window, "window.poloqp.futuresAutoSnapshot()")).snapshot.running, false);
     assert.equal((await page(window, "window.poloqp.researchSnapshot()")).snapshot.scalp.active, false);
-    await page(window, "document.getElementById('home-spot').click(); document.getElementById('workspace-demo').click(); document.getElementById('workspace-close').click()");
+    await page(window, "document.getElementById('home-spot').click()");
+    await until(window, "document.getElementById('workspace-dialog').open", "Spot launcher restored");
+    await page(window, "document.getElementById('workspace-demo').click(); document.getElementById('workspace-close').click()");
     await page(window, "document.getElementById('home-details').click()");
     assert.equal(await visible(window, ".mode-tabs"), true);
+  }
+  async function exerciseHomeToggle(window) {
+    const sample = (await page(window, "window.poloqp.activitySnapshot()")).snapshot;
+    const stops = [], active = new Set(["paper-spot", "paper-futures", "live-futures", "paper-scalp", "demo-spot"]);
+    const original = runtime.client.command;
+    runtime.client.command = function (request) {
+      if (request.type === "activitySnapshot") return Promise.resolve({ ok: true, snapshot: { at: Date.now(),
+        rows: sample.rows.map(row => ({ ...row, active: active.has(row.id), canStop: active.has(row.id), scalping: row.id === "demo-spot" })) } });
+      let stopped = null;
+      if (request.type === "autoStop") stopped = "paper-spot";
+      if (request.type === "futuresAutoStop") stopped = "paper-futures";
+      if (request.type === "scalpConfigure" && request.options.enabled === false) stopped = "paper-scalp";
+      if (request.type === "exchangeStop") stopped = request.environment.split("-")[0] + "-" + request.market;
+      if (!stopped) return original.call(this, request);
+      stops.push(stopped);
+      active.delete(stopped);
+      return Promise.resolve({ ok: true, snapshot: {} });
+    };
+    const click = id => page(window, `document.getElementById(${JSON.stringify(id)}).click()`);
+    const action = (id, value) => until(window, `document.getElementById(${JSON.stringify(id)}).dataset.action === ${JSON.stringify(value)}`, id + " is " + value);
+    try {
+      await click("workspace-close");
+      await action("home-spot", "stop");
+      await click("home-spot");
+      await action("home-spot", "start");
+      assert.deepEqual(stops, ["paper-spot"], "regular Spot toggle does not stop Demo scalp");
+      await click("home-futures");
+      await until(window, "document.getElementById('home-stop-dialog').open", "two Futures modes require a choice");
+      assert.deepEqual(await page(window, "[...document.querySelectorAll('#home-stop-choices button')].map(button => button.dataset.stopId)"), ["paper-futures", "live-futures"]);
+      assert.deepEqual(stops, ["paper-spot"], "chooser does not act before user selection");
+      await page(window, "document.querySelector('[data-stop-id=paper-futures]').click()");
+      await until(window, "!document.getElementById('home-futures').disabled && !document.getElementById('home-stop-dialog').open", "Futures Paper paused");
+      assert.equal(await page(window, "document.getElementById('home-futures').querySelector('span').textContent"), "Bybit Live Futures");
+      await click("home-futures");
+      await action("home-futures", "start");
+      assert.deepEqual(stops, ["paper-spot", "paper-futures", "live-futures"]);
+      await click("home-scalping");
+      await until(window, "document.getElementById('home-stop-dialog').open", "two scalp modes require a choice");
+      await page(window, "document.querySelector('[data-stop-id=paper-scalp]').click()");
+      await until(window, "!document.getElementById('home-scalping').disabled && !document.getElementById('home-stop-dialog').open", "Paper scalp paused");
+      await click("home-scalping");
+      await action("home-scalping", "start");
+      assert.deepEqual(stops, ["paper-spot", "paper-futures", "live-futures", "paper-scalp", "demo-spot"]);
+    } finally { runtime.client.command = original; }
+    await click("home-details");
   }
   async function exerciseResearchCenter(window) {
     await page(window, "document.getElementById('paper-tab').click()");
@@ -217,9 +279,16 @@ if (!process.versions.electron) {
     const risk = await page(window, "window.poloqp.riskQuote({side:'long',notionalUsdt:100,leverage:2,entry:100,stop:99,take:102,feeBps:6,slippageBps:2,maintenanceMarginPct:.5})");
     assert.equal(risk.ok, true);
     assert.equal(risk.snapshot.marginUsdt, 50);
+    await page(window, "document.getElementById('paper-auto-tab').click()");
     await subtab(window, "scalp");
+    await until(window, "!document.getElementById('research-scalp-start').disabled", "Scalping Paper ready");
     await page(window, "document.getElementById('research-scalp-form').requestSubmit()");
     await until(window, "window.poloqp.researchSnapshot().then(r => r.snapshot?.scalp.active === true)", "Scalping Paper started");
+    await page(window, "document.getElementById('research-center-tab').click()");
+    await subtab(window, "activity");
+    await until(window, "document.querySelector('[data-activity-group=paper] [data-activity-id=paper-scalp]')?.dataset.active === 'true'", "running Paper scalp displayed");
+    await page(window, "document.getElementById('paper-auto-tab').click()");
+    await subtab(window, "scalp");
     await until(window, "!document.getElementById('research-scalp-stop').disabled", "Scalping stop enabled");
     await page(window, "document.getElementById('research-scalp-stop').click()");
     await until(window, "window.poloqp.researchSnapshot().then(r => r.snapshot?.scalp.active === false)", "Scalping stopped");
@@ -229,6 +298,7 @@ if (!process.versions.electron) {
       assert.equal(snapshot.poloqArmed, false);
     }
     await exerciseScalpDemo(window);
+    await page(window, "document.getElementById('research-center-tab').click()");
     await subtab(window, "monitor");
     await capture(window, "desktop-research-smoke.png");
     await page(window, "document.getElementById('paper-tab').click()");
@@ -363,7 +433,8 @@ if (!process.versions.electron) {
       el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('change'));
     }`);
     try {
-      await change("research-scalp-environment", "demo");
+      await click("bybit-demo-tab");
+      await subtab(window, "scalp");
       await until(window, "document.getElementById('scalp-demo-key').textContent.includes('Dodaj klucz')", "Demo scalp displays a missing key");
       assert.equal(await visible(window, "#research-scalp-demo-panel"), true);
       assert.equal(await visible(window, "#research-scalp-paper-panel"), false);
@@ -391,7 +462,7 @@ if (!process.versions.electron) {
       assert.deepEqual(commands.map(request => request.type), ["scalpDemoStart", "exchangeStop", "exchangeClose"]);
       assert.equal((await exchangeSnapshot(window, "live-trading", "spot")).running, false);
     } finally {
-      await change("research-scalp-environment", "paper");
+      await subtab(window, "overview");
       runtime.client.command = original;
     }
   }
@@ -791,7 +862,7 @@ if (!process.versions.electron) {
     assert.equal(isolation.process, "undefined");
     assert.equal(isolation.Buffer, "undefined");
     assert.equal(isolation.frozen, true);
-    assert.deepEqual(isolation.methods, ["appSettings", "arm", "autoConfigure", "autoSnapshot", "autoStart", "autoStop",
+    assert.deepEqual(isolation.methods, ["activitySnapshot", "appSettings", "arm", "autoConfigure", "autoSnapshot", "autoStart", "autoStop",
       "close", "configure", "connectionStatus", "demoCancelOrder", "demoOrderConnection", "demoOrdersSnapshot",
       "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "exchangeClose", "exchangeConfigure",
       "exchangeConnection", "exchangeRefresh", "exchangeRiskAdvice", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoNewRiskSession", "futuresAutoSnapshot",
@@ -809,6 +880,7 @@ if (!process.versions.electron) {
     assert.equal(starting.environment, "paper");
     assert.equal(starting.running.spot, false);
     await exerciseLauncher(window);
+    await exerciseHomeToggle(window);
     await page(window, "document.getElementById('paper-tab').click()");
     await until(window, `!document.getElementById('settings-fields').disabled`, "Paper loaded");
     window.setSize(1280, 1100);
