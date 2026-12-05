@@ -89,3 +89,19 @@ test("Bybit diagnostics show local errors without inventing an exchange code", a
   await settle();
   assert.equal($("exchange-read-failure").textContent, "Ostatni błąd odczytu · Notowanie rynkowe · BYBIT_UNAVAILABLE");
 });
+
+test("the pending panel shows the confirmed quantity and explains missing fill details in both languages", async t => {
+  const { $, window } = fixture();
+  i18n.setLanguage("pl");
+  t.after(() => i18n.setLanguage("pl"));
+  window.poloqp.exchangeSnapshot = async (environment, market) => ({ ok: true, snapshot: { environment, market, running: false,
+    pending: { symbol: "ETHUSDT", kind: "open", side: "Buy", qty: "2", filledQty: 1, price: "100", status: "awaiting-fills" } } });
+  window.poloqpExchange.selectEnvironment("live-trading");
+  await settle();
+  assert.match($("exchange-pending").textContent, /Potwierdzona ilość.*1.*\/.*2/);
+  assert.match($("exchange-pending").textContent, /Oczekiwanie na wykonania i prowizje/);
+  i18n.setLanguage("en");
+  window.poloqpExchange.update(true, { state: "ready" });
+  assert.match($("exchange-pending").textContent, /Confirmed quantity.*1.*\/.*2/);
+  assert.match($("exchange-pending").textContent, /Waiting for fills and fees/);
+});

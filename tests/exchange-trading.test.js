@@ -1,13 +1,14 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { mkdtempSync, rmSync } = require("node:fs");
+const { mkdtempSync, rmSync, readFileSync, readdirSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 const { ExchangeBook } = require("../backend/exchange-trading");
 const { ExchangeScanner } = require("../backend/exchange-scan");
 const { Store } = require("../backend/store");
+const { DiagnosticLog } = require("../backend/diagnostic-log");
 const { buildTicket, riskAdvice } = require("../backend/exchange-order-policy");
 const { initialProtection, advanceProtection, validProtection } = require("../backend/exchange-protection");
 
@@ -43,7 +44,8 @@ test("a quote exactly at a decimal target activates the trailing stop", () => {
   assert.ok(validProtection(next, "long"));
 });
 
-function setup(t, { market = "spot", environment = "live-trading", patch = {} } = {}) {
+function setup(t, { market = "spot", environment = "live-trading", strategy, poloqFlow,
+  symbol = "EXAMPLEUSDT", patch = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), "poloqp-exchange-"));
   const books = [];
   let now = Date.UTC(2026, 10, 26, 10);
@@ -55,13 +57,13 @@ function setup(t, { market = "spot", environment = "live-trading", patch = {} } 
   const sent = [];
   const profiles = [];
   const scanner = { scan: async () => ({ time: now, checked: 1, candidates: [
-    { symbol: "EXAMPLEUSDT", side: market === "futures" ? "short" : "long", score: 2, costPct: 0.25, bid: price, ask: price }
+    { symbol, side: market === "futures" ? "short" : "long", score: 2, costPct: 0.25, bid: price, ask: price, strategy }
   ] }) };
   const bybit = {
     tradingIdentity: async () => ({ uid }),
-    tradingInstrument: async () => ({ base: "EXAMPLE", tickSize: "0.01", qtyStep: "0.001", minQty: "0.001",
+    tradingInstrument: async () => ({ base: symbol.slice(0, -4), tickSize: "0.01", qtyStep: "0.001", minQty: "0.001",
       maxQty: "10000", minNotional: "5", maxNotional: null, minPrice: null, maxPrice: null }),
-    tradingQuote: async () => ({ symbol: "EXAMPLEUSDT", bid: price, ask: price, mark: price, time: now,
+    tradingQuote: async () => ({ symbol, bid: price, ask: price, mark: price, time: now,
       nextFundingAt: market === "futures" ? now + 7_200_000 : null }),
     tradingAccount: async () => ({ availableQuote: 1000, baseBalance, hasOpenOrders: false, marginMode: "ISOLATED_MARGIN",
       position: market === "spot" ? null : { qty: 0, side: null, positionIdx: 0, leverage: 1, autoAddMargin: false, ...hold } }),
@@ -76,7 +78,8 @@ function setup(t, { market = "spot", environment = "live-trading", patch = {} } 
     tradingFind: async () => remote,
     tradingFunding: async () => []
   };
-  const dependencies = { environment, market, bybit: () => bybit, now: () => now, monotonicNow: () => now, scanner,
+  const dependencies = { environment, market, bybit: () => bybit, now: () => now, monotonicNow: () => now, scanner, poloqFlow,
+    strategySelection: () => [strategy ?? "model"],
     readCredentials: async profile => { profiles.push(profile); return { key: "mock-key", secret: "mock-secret" }; } };
   const create = () => { const book = new ExchangeBook(root, dependencies); books.push(book); return book; };
   const book = create();
@@ -130,6 +133,212 @@ test("a definitive clock failure clears the submit intent and defers the next at
   assert.notEqual(f.sent[0].linkId, f.sent[1].linkId);
 });
 
+test("a definitive clock failure keeps the protective exit after pausing an open position", async t => {
+  const patch = {};
+  const f = setup(t, { patch });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const qty = Number(f.sent[0].qty);
+  f.fill({ qty });
+  f.setFunds({ spot: qty });
+  await f.step();
+  assert.equal(f.book.stop().protecting, true);
+  patch.submitError = "BYBIT_TIME_SYNC";
+  f.setPrice(24);
+  const failed = await f.step();
+  assert.equal(failed.reasonCode, "clock-sync");
+  assert.equal(failed.protecting, true);
+  assert.equal(failed.running, false);
+  assert.equal(failed.pending, null);
+  assert.equal(failed.position.qty, qty);
+  const rejected = f.sent[1].linkId;
+  patch.submitError = null;
+  assert.equal((await f.step(f.book, 5000)).pending, null);
+  assert.equal(f.sent.length, 2);
+  f.setPrice(25);
+  const retry = await f.step();
+  assert.equal(retry.pending.kind, "close");
+  assert.equal(retry.pending.reason, "stop-loss");
+  assert.equal(retry.protecting, true);
+  assert.notEqual(f.sent[2].linkId, rejected);
+});
+
+test("the saved IOC ticket is sent to reconciliation and partial progress survives restart and older snapshots", async t => {
+  const f = setup(t, { market: "futures" });
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const sent = f.sent[0];
+  const find = f.bybit.tradingFind;
+  let lookup;
+  f.bybit.tradingFind = (...args) => { lookup = args[3]; return find(...args); };
+  f.fill({ status: "PartiallyFilled", qty: 1 });
+  let state = await f.step();
+  assert.equal(state.pending.filledQty, 1);
+  for (const field of ["side", "qty", "price", "reduceOnly"]) assert.equal(lookup.expected[field], sent[field]);
+  assert.equal(lookup.expected.orderId, "order-1");
+  f.book.close();
+  const book = f.create();
+  assert.equal(book.snapshot().pending.filledQty, 1);
+  for (const [status, qty] of [["New", 0], ["Cancelled", 0.5], ["Rejected", 1]]) {
+    f.fill({ status, qty });
+    state = await f.step(book);
+    assert.equal(state.pending?.status, "PartiallyFilled");
+    assert.equal(state.pending.filledQty, 1);
+  }
+  f.fill({ status: "Cancelled", qty: 1.5 });
+  state = await f.step(book);
+  assert.equal(state.orders[0].filledQty, 1.5);
+  assert.equal(state.position.qty, 1.5);
+  assert.equal(f.sent.length, 1);
+});
+
+test("refresh cannot defer an armed protective exit on either side", async t => {
+  for (const market of ["spot", "futures"]) {
+    const f = setup(t, { market });
+    f.book.configure({ ...config, slippageBps: 0 });
+    f.book.start(true);
+    await f.book.tick();
+    const qty = Number(f.sent[0].qty);
+    f.fill({ qty });
+    f.setFunds(market === "spot" ? { spot: qty } : { futures: { qty, side: "short" } });
+    await f.step();
+    assert.equal(f.book.stop().protecting, true);
+    f.setPrice(market === "spot" ? 24 : 26);
+    f.book.refresh();
+    const state = await f.step();
+    assert.equal(state.pending?.kind, "close");
+    assert.equal(f.sent[1].reduceOnly, market === "futures");
+    assert.equal(f.sent[1].side, market === "spot" ? "Sell" : "Buy");
+  }
+});
+
+test("a terminal report survives restart while individual executions and fees are still missing", async t => {
+  const f = setup(t);
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  const qty = Number(f.sent[0].qty);
+  f.setRemote({ orderId: "order-1", status: "Filled", filledQty: qty, fills: null });
+  let state = await f.step();
+  assert.equal(state.pending.filledQty, qty);
+  assert.equal(state.position, null);
+  f.book.close();
+  const book = f.create();
+  f.fill({ status: "Cancelled", qty: 0 });
+  state = await f.step(book);
+  assert.equal(state.pending.filledQty, qty);
+  assert.equal(state.orders.length, 0);
+  f.fill({ qty, fee: 0.02 });
+  state = await f.step(book);
+  assert.equal(state.orders[0].feeUsdt, 0.02);
+  assert.equal(state.position.qty, qty);
+  assert.equal(f.sent.length, 1);
+});
+
+test("a fresh quote after slow account reads cannot revive an expired scan", async t => {
+  const f = setup(t);
+  f.book.configure(config);
+  f.book.start(true);
+  const quote = f.bybit.tradingQuote;
+  f.bybit.tradingQuote = async (...args) => {
+    f.book.now = () => f.now() + 60_000;
+    return { ...await quote(...args), time: f.book.now() };
+  };
+  await f.book.tick();
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.book.snapshot().reasonCode, "quote-stale");
+});
+
+test("a definite create rejection stays visible as the reason and ends the current scan", async t => {
+  const entries = [];
+  const f = setup(t, { poloqFlow: { recordEntry: (...args) => entries.push(args) } });
+  f.book.configure(config);
+  f.book.start(true);
+  const scan = f.book.scanner.scan;
+  f.book.scanner.scan = async options => {
+    const result = await scan(options);
+    return { ...result, candidates: [...result.candidates, ...result.candidates], reviewed: [{ ...result.candidates[0], eligible: true }] };
+  };
+  f.bybit.tradingSubmit = async () => { throw Object.assign(new Error(), { code: "BYBIT_ORDER_REJECTED", exchangeCode: 110007 }); };
+  await f.book.tick();
+  const state = f.book.snapshot();
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0][5], "blocked");
+  assert.equal(state.lastScan.reviewed[0].eligible, false);
+  assert.match(state.lastScan.reviewed[0].reason, /110007/);
+  assert.equal(state.reasonCode, "order-rejected");
+});
+
+function demoScalpFixture(t, market) {
+  let imbalance = market === "spot" ? .5 : -.5;
+  const symbol = "EXAMPLEUSDT", subscriptions = [];
+  const poloqFlow = {
+    watchCandidates: (_market, eligible, _symbols, owner) => { subscriptions.push(owner); return eligible; },
+    flow: { shortSnapshot: () => ({ ready: true, trades: 50, imbalance, lastPrice: 25, buyUsdt: 3000, sellUsdt: 1000 }) }
+  };
+  const f = setup(t, { market, environment: "demo-trading", poloqFlow });
+  const quotes = async () => ({ time: f.now(), tickers: [{ symbol, bid: 25, ask: 25, mark: 25, turnover: 20_000_000 }] });
+  const instruments = async () => ({ time: f.now(), instruments: [{ symbol, base: "EXAMPLE", quote: "USDT", settle: "USDT" }] });
+  Object.assign(f.bybit, {
+    spotTickers: quotes, linearTickers: quotes, spotInstruments: instruments, linearInstruments: instruments,
+    spotNews: async () => ({ time: f.now(), news: [] }),
+    publicOrderbook: async () => ({ market, symbol, time: f.now(), bid: 25, ask: 25, spreadPct: 0,
+      imbalance: market === "spot" ? .5 : -.5, bidTopUsdt: 10000, askTopUsdt: 10000 })
+  });
+  return { ...f, subscriptions, changeImbalance: value => { imbalance = value; } };
+}
+
+test("Scalping can start only in Demo after explicit consent, submits Spot only to Demo and retains a one-minute exit while paused", async t => {
+  const live = setup(t); live.book.configure(config);
+  assert.throws(() => live.book.start(true, false, 1), { code: "VALIDATION_ERROR" });
+  assert.equal(live.sent.length, 0);
+  const f = demoScalpFixture(t, "spot"); f.book.configure({ ...config, slippageBps: 0 });
+  assert.throws(() => f.book.start(false, false, 1), { code: "VALIDATION_ERROR" });
+  assert.throws(() => f.book.start(true, false, 2), { code: "VALIDATION_ERROR" });
+  assert.equal(f.book.start(true, false, 1).scalpMinutes, 1);
+  assert.throws(() => f.book.start(true), { code: "VALIDATION_ERROR" });
+  await f.book.tick();
+  assert.equal(f.sent.length, 1);
+  assert.deepEqual(f.profiles, ["demo-trading"]);
+  assert.deepEqual(f.subscriptions, ["scalp-demo/spot"]);
+  assert.equal(f.sent[0].target, "demo-trading");
+  assert.equal(f.sent[0].side, "Buy");
+  const qty = Number(f.sent[0].qty);
+  f.fill({ qty }); f.setFunds({ spot: qty });
+  const opened = await f.step(f.book, 5000);
+  assert.equal(opened.position.maxHoldMinutes, 1);
+  assert.equal(opened.orders[0].scalpMinutes, 1);
+  assert.equal(f.book.stop().protecting, true);
+  await f.step(f.book, 60_000);
+  assert.equal(f.sent[1].target, "demo-trading");
+  assert.equal(f.sent[1].side, "Sell");
+  assert.equal(f.book.snapshot().pending.reason, "time-limit");
+  f.fill({ qty }); f.setFunds({ spot: 0 });
+  const settled = await f.step(f.book, 5000);
+  assert.equal(settled.position, null);
+  assert.equal(settled.running, false);
+  f.book.close();
+  assert.equal(f.create().snapshot().running, false);
+});
+
+test("Scalping Futures blocks stale flow on the final check and may short only the Demo book when flow returns", async t => {
+  const f = demoScalpFixture(t, "futures"); f.book.configure({ ...config, slippageBps: 0 });
+  const quote = f.bybit.tradingQuote;
+  f.bybit.tradingQuote = async (...args) => { f.changeImbalance(.5); return quote(...args); };
+  f.book.start(true, false, 3);
+  await f.book.tick();
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.book.snapshot().reasonCode, "scalp-flow-stale");
+  f.changeImbalance(-.5); f.bybit.tradingQuote = quote;
+  await f.step(f.book, 10_000);
+  assert.equal(f.sent[0].target, "demo-trading");
+  assert.equal(f.sent[0].side, "Sell");
+  assert.equal(f.sent[0].reduceOnly, false);
+  assert.equal(f.book.snapshot().pending.scalpMinutes, 3);
+});
+
 test("Live Spot persists its intent, observes fills and reconciles a fee paid in the base coin", async t => {
   const f = setup(t);
   assert.equal(f.book.snapshot().config, null);
@@ -164,6 +373,126 @@ test("Live Spot persists its intent, observes fills and reconciles a fee paid in
   assert.deepEqual(new Set(f.profiles), new Set(["live-trading"]));
   await f.step();
   assert.equal(f.sent.length, 2, "does not re-enter the same symbol during the same bar");
+});
+
+test("unarmed Live order handling refuses Poloq even if the scanner passes it as an entry candidate", async t => {
+  for (const market of ["spot", "futures"]) {
+    const f = setup(t, { market, strategy: "poloq" });
+    const instrument = t.mock.method(f.bybit, "tradingInstrument");
+    f.book.configure(config);
+    f.book.start(true);
+    await f.book.tick();
+    const view = f.book.snapshot();
+    assert.equal(view.pending, null, market);
+    assert.deepEqual(f.sent, [], market);
+    assert.equal(instrument.mock.callCount(), 0, market);
+    assert.match(view.lastScan.reason, /Live tylko do podglądu/);
+  }
+});
+
+test("manually armed Live Poloq submits only in that session and never re-arms after restart", async t => {
+  for (const market of ["spot", "futures"]) {
+    const f = setup(t, { market, strategy: "poloq", poloqFlow: { isFresh: () => true } });
+    f.book.configure(config);
+    assert.equal(f.book.snapshot().poloqSelected, true);
+    assert.equal(f.book.snapshot().poloqArmed, false);
+    f.book.start(true);
+    assert.equal(f.book.start(true, true).poloqArmed, false, "another start cannot upgrade a running session");
+    await f.book.tick();
+    assert.equal(f.sent.length, 0, "legacy start remains observational");
+    f.book.stop();
+    assert.equal(f.book.start(true, true).poloqArmed, true, market);
+    await f.book.tick();
+    assert.equal(f.sent.length, 1, market);
+    assert.equal(f.sent[0].target, "live-trading");
+    assert.equal(f.sent[0].category, market);
+    assert.equal(f.book.stop().poloqArmed, false);
+    f.book.close();
+    const reopened = f.create();
+    assert.equal(reopened.snapshot().poloqArmed, false);
+    assert.equal(reopened.snapshot().running, false);
+    assert.equal(reopened.snapshot().pending.linkId, f.sent[0].linkId);
+    await f.step(reopened);
+    assert.equal(f.sent.length, 1, "restart reconciles without resending");
+  }
+});
+
+test("armed Live Poloq journals and reconciles OUSDT before applying protective exits", async t => {
+  for (const market of ["spot", "futures"]) {
+    const f = setup(t, { market, symbol: "OUSDT", strategy: "poloq", poloqFlow: { isFresh: () => true } });
+    f.book.configure(config);
+    f.book.start(true, true);
+    await f.book.tick();
+    const entry = f.sent[0];
+    assert.equal(entry.symbol, "OUSDT");
+    assert.equal(entry.side, market === "spot" ? "Buy" : "Sell");
+    const qty = Number(entry.qty);
+    const entryFee = market === "spot" ? .001 : .05;
+    f.fill({ qty, fee: entryFee, feeCurrency: market === "spot" ? "O" : "USDT" });
+    f.setFunds(market === "spot" ? { spot: qty - entryFee } : { futures: { qty, side: "short" } });
+    const entered = await f.step();
+    assert.equal(entered.position.symbol, "OUSDT");
+    assert.equal(entered.pending, null);
+    assert.equal(entered.orders[0].symbol, "OUSDT");
+    f.book.stop();
+    assert.equal(f.book.snapshot().poloqArmed, false);
+    f.setPrice(market === "spot" ? 24 : 26);
+    await f.step();
+    const closing = f.sent[1];
+    assert.equal(closing.symbol, "OUSDT");
+    assert.equal(closing.side, market === "spot" ? "Sell" : "Buy");
+    assert.equal(closing.reduceOnly, market === "futures");
+    f.fill({ qty: Number(closing.qty), fee: .05 });
+    f.setFunds({});
+    const closed = await f.step();
+    assert.equal(closed.position, null);
+    assert.equal(closed.pending, null);
+    assert.equal(closed.orders[0].symbol, "OUSDT");
+    assert.ok(closed.orders[0].netPnl < 0);
+    assert.equal(f.sent.length, 2);
+    f.book.close();
+    const reopened = f.create();
+    assert.equal(reopened.snapshot().poloqArmed, false);
+    assert.equal(reopened.snapshot().orders[0].symbol, "OUSDT");
+    assert.equal(reopened.snapshot().position, null);
+  }
+});
+
+test("armed Live Poloq blocks a signal that expires during preflight", async t => {
+  let fresh = true;
+  const f = setup(t, { strategy: "poloq", poloqFlow: { isFresh: () => fresh } });
+  const quote = f.bybit.tradingQuote;
+  f.bybit.tradingQuote = async (...args) => {
+    fresh = false;
+    return quote(...args);
+  };
+  f.book.configure(config);
+  f.book.start(true, true);
+  await f.book.tick();
+  assert.deepEqual(f.sent, []);
+  assert.equal(f.book.snapshot().pending, null);
+  assert.equal(f.book.snapshot().reasonCode, "poloq-flow-stale");
+});
+
+test("Demo rechecks Poloq flow after refreshing the execution quote", async t => {
+  let fresh = true;
+  const poloqFlow = { isFresh: () => fresh };
+  const f = setup(t, { environment: "demo-trading", market: "futures", strategy: "poloq", poloqFlow });
+  const quote = f.bybit.tradingQuote;
+  f.bybit.tradingQuote = async (...args) => {
+    fresh = false;
+    return quote(...args);
+  };
+  f.book.configure(config);
+  f.book.start(true);
+  await f.book.tick();
+  assert.equal(f.book.snapshot().pending, null);
+  assert.deepEqual(f.sent, []);
+  f.bybit.tradingQuote = quote;
+  fresh = true;
+  await f.step();
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.sent[0].target, "demo-trading");
 });
 
 test("a lost POST response is reconciled after restarting without replaying or automatically arming", async t => {
@@ -447,6 +776,45 @@ test("Futures explains why an eligible pair in Hedge mode is skipped and submits
     && event.symbol === "EXAMPLEUSDT"));
 });
 
+test("isolated Futures Hedge short pins the correct slot through entry, restart and reduce-only exit", async t => {
+  const f = setup(t, { market: "futures", environment: "demo-trading" });
+  const flat = idx => ({ qty: 0, side: null, positionIdx: idx, leverage: 1, autoAddMargin: false, averagePrice: null, seq: null });
+  let positions = [flat(1), flat(2)];
+  f.bybit.tradingAccount = async () => ({ availableQuote: 1000, hasOpenOrders: false,
+    marginMode: "ISOLATED_MARGIN", positionMode: "hedge", position: null, positions });
+  const find = f.bybit.tradingFind, expected = [];
+  f.bybit.tradingFind = (...args) => { expected.push(args[3].expected); return find(...args); };
+  f.book.configure({ ...config, slippageBps: 0 });
+  f.book.start(true);
+  await f.book.tick();
+  assert.equal(f.sent[0].side, "Sell");
+  assert.equal(f.sent[0].positionIdx, 2);
+  const qty = Number(f.sent[0].qty);
+  f.fill({ qty });
+  positions = [flat(1), { ...flat(2), qty, side: "short", averagePrice: 25, seq: "1" }];
+  await f.step();
+  assert.equal(expected[0].positionIdx, 2);
+  assert.equal(f.book.snapshot().position.positionIdx, 2);
+  f.book.close();
+  const restored = f.create();
+  assert.equal(restored.snapshot().position.positionIdx, 2);
+  // External exposure in the opposite slot blocks automatic operation.
+  positions = [{ ...flat(1), side: "long", qty: 1, averagePrice: 25, seq: "10" }, positions[1]];
+  restored.requestClose(true);
+  await f.step(restored);
+  assert.equal(f.sent.length, 1);
+  positions[0] = flat(1);
+  await f.step(restored);
+  assert.equal(f.sent[1].positionIdx, 2);
+  assert.equal(f.sent[1].side, "Buy");
+  assert.equal(f.sent[1].reduceOnly, true);
+  f.fill({ qty });
+  positions = [flat(1), flat(2)];
+  const final = await f.step(restored);
+  assert.equal(expected.at(-1).positionIdx, 2);
+  assert.equal(final.position, null);
+});
+
 test("a throttled market scan records the real error and waits before another scan", async t => {
   const f = setup(t, { environment: "demo-trading" });
   const events = [];
@@ -487,6 +855,35 @@ test("failed quote reads are excluded from exchange scan completion logs", async
   assert.equal(complete.length, 1);
   assert.equal(complete[0].eligible, 0);
   assert.equal(complete[0].complete, true);
+});
+
+test("Live scan logs record fixed Poloq rejection reasons without leaking arbitrary response fields", async t => {
+  const f = setup(t, { market: "futures", strategy: "poloq" });
+  const directory = mkdtempSync(join(tmpdir(), "poloqp-short-symbol-diagnostic-"));
+  const log = new DiagnosticLog(directory, { now: f.now });
+  t.after(() => { log.close(); rmSync(directory, { recursive: true, force: true }); });
+  f.book.log = (type, details) => log.record(type, details);
+  f.book.scanner.scan = async () => ({ time: f.now(), checked: 2, candidates: [], reason: "unknown content",
+    reviewed: [
+      { symbol: "OUSDT", side: "short", eligible: false, costPct: .3, strategy: "poloq",
+        reason: "Poloq strategy: zbieranie pełnego 3-minutowego okna transakcji WebSocket.",
+        secret: "mock-private-diagnostic-secret" },
+      { symbol: "AAAUSDT", side: "long", eligible: false, costPct: .3, strategy: "poloq",
+        reason: "Poloq strategy: uczę się skuteczności w tej porze tygodnia (minimum 30 historycznych pomiarów)." }
+    ] });
+  f.book.configure(config);
+  f.book.start(true, true);
+  await f.book.tick();
+  const text = readFileSync(join(directory, readdirSync(directory).find(name => name.endsWith(".jsonl"))), "utf8");
+  assert.doesNotMatch(text, /mock-private-diagnostic-secret|unknown content/);
+  const event = text.trim().split("\n").map(line => JSON.parse(line)).find(line => line.type === "scan-complete");
+  assert.equal(event.details.analyzed, 2);
+  assert.equal(event.details.eligible, 0);
+  assert.deepEqual(event.details.candidates?.map(({ symbol, side, eligible, reasonCode }) => ({ symbol, side, eligible, reasonCode })), [
+    { symbol: "OUSDT", side: "short", eligible: false, reasonCode: "poloq-window-incomplete" },
+    { symbol: "AAAUSDT", side: "long", eligible: false, reasonCode: "poloq-insufficient-research" }
+  ]);
+  assert.deepEqual(f.sent, []);
 });
 
 

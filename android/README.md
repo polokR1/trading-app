@@ -1,5 +1,15 @@
 # PoloqP Trading AI na Androidzie
 
+W wersji 0.7.2 panel Demo i Live uzgadnia czas podpisu z Bybit. Przy błędzie czasu sprawdź połączenie oraz automatyczną datę i godzinę w ustawieniach urządzenia. Panel rozróżnia zapis klucza od wyniku sprawdzenia połączenia. Po zapisaniu klucza wybierz **Sprawdź połączenie**. Panel pokazuje etap, przyczynę, kod Bybit, gdy został zwrócony, i godzinę sprawdzenia.
+
+Wersja 0.6.0 dodaje **Market Intelligence**: wiadomości, kalendarz makroekonomiczny, niezależny obserwator do pięciu par Spot/Futures i lokalne badanie reakcji. Można go uruchomić bez uruchamiania automatów. Po zatrzymaniu procesu wymaga ręcznego wznowienia. [Instrukcja i ograniczenia](../docs/MARKET-INTELLIGENCE.md).
+
+Wersja 0.4.1 naprawia obsługę jednoliterowych par USDT w treningu i pamięci strategii. Panel strategii pokazuje też błędy zapisu lokalnych danych.
+
+Wersja 0.4.0 dodaje wybór strategii Paper oraz **Trening Poloq** z publicznych transakcji Bybit. Możesz wybrać Spot lub Futures, 1, 3, 7 albo 30 pełnych dni UTC oraz ruch po 15, 30 lub 60 minutach. Wyniki pozostają w SQLite i można przeglądać je według godzin i dni tygodnia UTC.
+
+Panel **Bybit Global Live** ma osobne od Paper limity i klucz handlowy zapisany z użyciem Android Keystore. Wybierz rynek, zapisz limity i ręcznie potwierdź zgodę na Poloq przy rozpoczęciu sesji. Automat po restarcie wymaga ponownego potwierdzenia. Wstrzymanie odcina nowe wejścia. Stop-loss i trailing-stop wymagają działającej aplikacji i połączenia z internetem. [Zasady działania Poloq](../docs/POLOQ-STRATEGY.md)
+
 Wersja testowa uruchamia automaty papierowe Spot i Futures na urządzeniu. Każdy rynek można włączyć i zatrzymać oddzielnie. Powiadomienie zawiera przycisk zatrzymujący wszystkie symulacje. Po uruchomieniu silnika ekran pokazuje ostatnie notowanie, symulowany kapitał, dostępne saldo, zrealizowany wynik oraz liczbę pozycji i transakcji.
 
 Ekran pokazuje zapisany poziom ryzyka, minimalny obrót, maksymalny spread, liczbę par do analizy oraz limit czasu nowych pozycji dla każdego rynku. Spot ma też opcjonalny cel zysku w ciągu 24 godzin. Aby zmienić ustawienia, wystarczy zatrzymać wybrany automat. Poziom ryzyka i parametry mają osobne przyciski zapisu. Obie zmiany są zapisywane lokalnie przez wspólny silnik.
@@ -25,7 +35,9 @@ Set-Location ..
 node --test android/tests/paper-runtime.test.cjs
 ```
 
-Wynik kompilacji to `android/build/outputs/apk/debug/PoloqP-Trading-AI-Paper-debug.apk`. Gotową paczkę z numerem wersji przechowuj w `dist/android-paper/0.3.0/`. APK jest podpisany kluczem debugowania. [Podział paczek według platformy](../docs/RELEASES.md)
+Kompilacja deweloperska trafia do `android/build/outputs/apk/debug/`. Do aktualizacji telefonu służy jeden plik `PoloqP-Trading-AI-<wersja>.apk` w `dist/android/<wersja>/`.
+
+Uruchom `./scripts/package-android.ps1` z katalogu repozytorium. Skrypt używa stałego klucza aktualizacji w `%USERPROFILE%/.android/poloqp-trading-ai.keystore`. Hasła przekazuje się lokalnie w zmiennych `POLOQP_ANDROID_STORE_PASSWORD` i `POLOQP_ANDROID_KEY_PASSWORD`. Skrypt porównuje podpis APK z certyfikatem aktualizowanej aplikacji przed skopiowaniem pliku. Gotowe, podpisane APK można zweryfikować i zapisać pod nazwą wydania za pomocą parametru `-InputApk`. [Wydania według platformy](../docs/RELEASES.md)
 
 Informacje licencyjne Javet, Node.js i V8 w `src/main/assets/notices/javet` pochodzą z archiwum Javet Android Node i18n w wersji 6.0.4.
 

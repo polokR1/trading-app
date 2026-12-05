@@ -42,6 +42,18 @@ final class PaperResultsDialog {
             .show();
     }
 
+    String preview() {
+        List<String> rows = new ArrayList<>();
+        rows.add(summary());
+        rows.add(context.getString(R.string.results_positions, market.positions().size()));
+        for (var position : market.positions()) rows.add(positionRow(position));
+        rows.add(context.getString(R.string.results_trades, market.trades().size()));
+        int end = Math.min(20, market.trades().size());
+        for (int i = 0; i < end; i++) rows.add(tradeRow(market.trades().get(i)));
+        if (market.trades().size() > end) rows.add("Pełna historia po naciśnięciu przycisku wyników.");
+        return String.join("\n\n", rows);
+    }
+
     private String summary() {
         String drawdown = Double.isFinite(market.drawdownPct())
             ? context.getString(R.string.results_percent, amounts.format(market.drawdownPct()))

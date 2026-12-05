@@ -127,7 +127,7 @@ function orderAcknowledgement(result, linkId) {
   return { orderId: result.orderId };
 }
 
-function demoOrder(result, linkId, time) {
+function demoOrder(result, linkId, time, expected) {
   requireResponse(result.category === "spot" && Array.isArray(result.list) && result.list.length <= 1);
   requireResponse(result.nextPageCursor === undefined || result.nextPageCursor === "");
   if (result.list.length === 0) return null;
@@ -136,6 +136,10 @@ function demoOrder(result, linkId, time) {
     && typeof item.orderId === "string" && ORDER_ID.test(item.orderId) && ORDER_STATUSES.has(item.orderStatus));
   const filledQty = decimal(item.cumExecQty);
   requireResponse(Number.isFinite(Number(filledQty)) && Number(filledQty) >= 0 && !filledQty.startsWith("-"));
+  if (expected) {
+    verifyTicket(item, expected, "spot", "GTC");
+    verifyExecutedQty(item.orderStatus, decimalUnits(filledQty), decimalUnits(expected.qty), "spot");
+  }
   let avgPrice = null;
   if (item.avgPrice !== "" && item.avgPrice != null) {
     decimal(item.avgPrice);
@@ -147,7 +151,15 @@ function demoOrder(result, linkId, time) {
   requireResponse(typeof item.updatedTime === "string" && /^\d{1,16}$/.test(item.updatedTime));
   const updatedAt = Number(item.updatedTime);
   requireResponse(validTimestamp(updatedAt) && updatedAt <= time + 2000);
-  return { orderId: item.orderId, status: item.orderStatus, filledQty, avgPrice, updatedAt };
+  if (expected) {
+    const created = stringTimestamp(item.createdTime);
+    requireResponse(created >= expected.createdAt - IOC_CLOCK_TOLERANCE_MS && created <= updatedAt);
+    if (avgPrice !== null) {
+      const average = decimalUnits(avgPrice), limit = decimalUnits(expected.price);
+      requireResponse(expected.side === "Buy" ? average <= limit : average >= limit);
+    }
+  }
+  return { orderId: item.orderId, status: item.orderStatus, filledQty: Number(filledQty) === 0 ? "0" : exactDecimal(filledQty), avgPrice, updatedAt };
 }
 
 function decimal(value) {
@@ -317,26 +329,31 @@ function tradingSequence(value) {
   return seq;
 }
 
-function tradingPositionState(result, symbol, marginMode) {
-  const rows = responseList(result, "linear", 2);
-  const cursor = pageCursor(result.nextPageCursor);
-  if (rows.length === 2 && rows.every(row => row?.symbol === symbol)
-      && rows.some(row => row.positionIdx === 1) && rows.some(row => row.positionIdx === 2)) {
-    return { positionMode: "hedge", position: null };
-  }
-  const [item] = rows;
-  requireResponse(rows.length === 1 && cursor === "" && item?.symbol === symbol && [0, 1, 2].includes(item.positionIdx)
+function readTradingPosition(item, symbol, marginMode) {
+  requireResponse(item?.symbol === symbol && [0, 1, 2].includes(item.positionIdx)
     && [0, 1].includes(item.autoAddMargin));
   const qty = strictNumber(item.size);
   requireResponse(Number.isFinite(qty) && (qty === 0 ? item.side === "" : ["Buy", "Sell"].includes(item.side)));
   const side = qty === 0 ? null : item.side === "Buy" ? "long" : "short";
+  requireResponse(qty === 0 || item.positionIdx === 0 || side === (item.positionIdx === 1 ? "long" : "short"));
   const exactLeverage = marginMode === "PORTFOLIO_MARGIN" && item.leverage === "" ? null : exactDecimal(item.leverage);
   const leverage = exactLeverage === null ? null : Number(exactLeverage);
   requireResponse(leverage === null || (leverage >= 1 && (leverage !== 1 || exactLeverage === "1")));
   const averagePrice = qty === 0 ? null : strictNumber(item.avgPrice);
   requireResponse(averagePrice === null || averagePrice > 0);
   const seq = qty === 0 && (item.seq === -1 || item.seq === "-1") ? null : tradingSequence(item.seq);
-  return { position: { qty, side, positionIdx: item.positionIdx, leverage, autoAddMargin: item.autoAddMargin === 1, averagePrice, seq } };
+  return { qty, side, positionIdx: item.positionIdx, leverage, autoAddMargin: item.autoAddMargin === 1, averagePrice, seq };
+}
+
+function tradingPositionState(result, symbol, marginMode) {
+  const rows = responseList(result, "linear", 2);
+  const cursor = pageCursor(result.nextPageCursor);
+  if (rows.length === 2 && rows.some(row => row.positionIdx === 1) && rows.some(row => row.positionIdx === 2)) {
+    const positions = rows.map(row => readTradingPosition(row, symbol, marginMode)).sort((a, b) => a.positionIdx - b.positionIdx);
+    return { positionMode: "hedge", position: null, positions };
+  }
+  requireResponse(rows.length === 1 && cursor === "");
+  return { position: readTradingPosition(rows[0], symbol, marginMode) };
 }
 
 function tradingFeeDetail(value) {
@@ -350,7 +367,28 @@ function tradingFeeDetail(value) {
   return totals;
 }
 
-function tradingOrder(rows, category, symbol, linkId, time) {
+function verifyTicket(item, expected, category, timeInForce) {
+  requireResponse(item.orderType === "Limit" && item.timeInForce === timeInForce && item.side === expected.side
+    && (!expected.orderId || item.orderId === expected.orderId)
+    && exactDecimal(item.qty) === exactDecimal(expected.qty) && exactDecimal(item.price) === exactDecimal(expected.price)
+    && (category === "spot" ? item.isLeverage === "0" : item.positionIdx === (expected.positionIdx ?? 0) && item.reduceOnly === expected.reduceOnly)
+    && !["Untriggered", "Triggered"].includes(item.orderStatus));
+}
+
+function verifyExecutedQty(status, filled, requested, category) {
+  requireResponse(filled <= requested && (status !== "Filled" || filled === requested)
+    && (status !== "PartiallyFilled" || (filled > 0n && filled < requested))
+    && (status !== "PartiallyFilledCanceled" || (category === "spot" && filled > 0n && filled < requested))
+    && (!["New", "Rejected", "Deactivated"].includes(status) || filled === 0n));
+}
+
+function historyStatuses(category) {
+  // Bybit excludes cancellations, deactivations and rejections from unfiltered history.
+  return category === "spot" ? "New,PartiallyFilled,Filled,PartiallyFilledCanceled,Cancelled,Rejected,Deactivated"
+    : "New,PartiallyFilled,Filled,Cancelled,Rejected";
+}
+
+function tradingOrder(rows, category, symbol, linkId, time, expected) {
   requireResponse(rows.length <= 1);
   if (rows.length === 0) return null;
   const [item] = rows;
@@ -363,9 +401,8 @@ function tradingOrder(rows, category, symbol, linkId, time) {
   requireResponse(filledQty >= 0 && createdTime <= time + 2000 && positiveDecimal(item.qty));
   const filled = decimalUnits(cumExecQty);
   const requested = decimalUnits(item.qty);
-  requireResponse(filled <= requested && (status !== "Filled" || filled === requested)
-    && (status !== "PartiallyFilledCanceled" || (category === "spot" && filled > 0n && filled < requested))
-    && (!["Rejected", "Deactivated"].includes(status) || filled === 0n));
+  if (expected) verifyTicket(item, expected, category, "IOC");
+  verifyExecutedQty(status, filled, requested, category);
   const feeTotals = TERMINAL_STATUSES.has(status) ? tradingFeeDetail(item.cumFeeDetail) : null;
   return { orderId, status, side, createdTime, filledQty, filled, feeTotals };
 }
@@ -658,7 +695,12 @@ class BybitClient {
       const nextFundingAt = stringTimestamp(row.nextFundingTime);
       if (price > 0 && bid > 0 && ask >= bid && mark > 0 && turnover >= 0 && Number.isFinite(fundingRate)
           && nextFundingAt >= time && nextFundingAt <= time + DAY_MS) {
-        tickers.push({ symbol: row.symbol, price, bid, ask, mark, turnover, fundingRate, nextFundingAt });
+        // Optional public metrics for Market Intelligence; an absent field is
+        // not zero and does not affect the existing trading eligibility rules.
+        const openInterest = strictNumber(row.openInterest), openInterestValue = strictNumber(row.openInterestValue);
+        tickers.push({ symbol: row.symbol, price, bid, ask, mark, turnover, fundingRate, nextFundingAt,
+          ...(openInterest >= 0 && openInterest <= 1e15 ? { openInterest } : {}),
+          ...(openInterestValue >= 0 && openInterestValue <= 1e15 ? { openInterestValue } : {}) });
       }
     }
     return { time, tickers };
@@ -689,6 +731,75 @@ class BybitClient {
       cursor = nextPageCursor;
     }
     throw new BybitError("BYBIT_INVALID_RESPONSE");
+  }
+
+  // Public risk information for the calculator only. No account or leverage
+  // setting is changed by this request. Select the tier by nominal USDT size.
+  async linearRiskSpec(symbol, notionalUsdt, { signal } = {}) {
+    if (typeof symbol !== "string" || !USDT_SYMBOL.test(symbol) || typeof notionalUsdt !== "number"
+        || !Number.isFinite(notionalUsdt) || notionalUsdt <= 0 || notionalUsdt > 1e9) throw new BybitError("VALIDATION_ERROR");
+    const instrumentReply = await this.#linearGet(`${PUBLIC_ORIGIN}/v5/market/instruments-info?category=linear&symbol=${symbol}`, signal);
+    const instruments = linearList(instrumentReply.result, 1), instrument = instruments[0];
+    requireResponse(instruments.length === 1 && instrument?.symbol === symbol && linearInstrument(instrument));
+    const filter = instrument.leverageFilter;
+    const minLeverage = strictNumber(filter?.minLeverage), instrumentMaxLeverage = strictNumber(filter?.maxLeverage);
+    const leverageStep = strictNumber(filter?.leverageStep);
+    requireResponse(minLeverage >= 1 && instrumentMaxLeverage >= minLeverage && leverageStep > 0);
+    let cursor = "", time = instrumentReply.time;
+    const tiers = [], cursors = new Set();
+    const numeric = value => typeof value === "number" && Number.isFinite(value) ? value : strictNumber(value);
+    for (let page = 0; page < 8; page++) {
+      const suffix = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
+      const reply = await this.#linearGet(`${PUBLIC_ORIGIN}/v5/market/risk-limit?category=linear&symbol=${symbol}${suffix}`, signal);
+      time = Math.min(time, reply.time);
+      for (const row of linearList(reply.result, 200)) {
+        const riskLimitValue = numeric(row?.riskLimitValue), rate = numeric(row?.maintenanceMargin), initial = numeric(row?.initialMargin);
+        const maxLeverage = numeric(row?.maxLeverage);
+        // Bybit returns an empty deduction string on the lowest tier.
+        const deduction = row?.isLowestRisk === 1 && row.mmDeduction === "" ? 0 : numeric(row?.mmDeduction ?? 0);
+        requireResponse(row?.symbol === symbol && riskLimitValue > 0 && rate > 0 && rate < 1 && initial >= rate
+          && initial <= 1 && maxLeverage >= 1 && deduction >= 0);
+        tiers.push({ riskLimitValue, maintenanceMarginPct: 100 * rate, initialMarginPct: 100 * initial,
+          maxLeverage, maintenanceDeductionUsdt: deduction });
+      }
+      const next = pageCursor(reply.result.nextPageCursor ?? "");
+      requireResponse(!cursors.has(next));
+      if (!next) break;
+      requireResponse(page < 7);
+      cursors.add(next); cursor = next;
+    }
+    const tier = tiers.sort((a, b) => a.riskLimitValue - b.riskLimitValue).find(t => t.riskLimitValue >= notionalUsdt);
+    if (!tier) throw new BybitError("VALIDATION_ERROR");
+    const maxLeverage = Math.min(instrumentMaxLeverage, tier.maxLeverage);
+    requireResponse(maxLeverage >= minLeverage);
+    return { symbol, time, ...tier, minLeverage, instrumentMaxLeverage, maxLeverage, leverageStep,
+      source: "public-bybit-v5", notionalUsdt, estimateOnly: true };
+  }
+
+  async publicOrderbook(market, symbol, { signal } = {}) {
+    const category = tradingCategory(market);
+    tradingBase(symbol);
+    const { result, time } = await this.#get(`${PUBLIC_ORIGIN}/v5/market/orderbook?category=${category}&symbol=${symbol}&limit=5`, signal);
+    const side = (rows, bid) => {
+      requireResponse(Array.isArray(rows) && rows.length > 0 && rows.length <= 5);
+      const levels = rows.map(pair => {
+        requireResponse(Array.isArray(pair) && pair.length === 2);
+        const price = strictNumber(pair[0]), size = strictNumber(pair[1]);
+        requireResponse(price > 0 && size > 0 && Number.isFinite(price * size));
+        return { price, size };
+      });
+      requireResponse(levels.every((level, i) => i === 0 || (bid ? level.price < levels[i - 1].price : level.price > levels[i - 1].price)));
+      return { best: levels[0].price, topUsdt: levels[0].price * levels[0].size,
+        totalUsdt: levels.reduce((sum, level) => sum + level.price * level.size, 0) };
+    };
+    requireResponse(result.s === symbol && validTimestamp(result.ts) && validTimestamp(time)
+      && result.ts <= time + 2000 && time - result.ts <= 10_000);
+    const bids = side(result.b, true), asks = side(result.a, false);
+    requireResponse(asks.best >= bids.best && Number.isFinite(bids.totalUsdt + asks.totalUsdt));
+    const mid = (asks.best + bids.best) / 2;
+    return { symbol, market, time: result.ts, bid: bids.best, ask: asks.best, bidTopUsdt: bids.topUsdt, askTopUsdt: asks.topUsdt,
+      spreadPct: 100 * (asks.best - bids.best) / mid,
+      imbalance: (bids.totalUsdt - asks.totalUsdt) / (bids.totalUsdt + asks.totalUsdt) };
   }
 
   async linearCandles(symbol, { signal } = {}) {
@@ -722,16 +833,8 @@ class BybitClient {
   }
 
   async spotOrderRules({ signal } = {}) {
-    const { result } = await this.#get(PUBLIC_ORIGIN + "/v5/market/instruments-info?category=spot&symbol=" + SYMBOL, signal);
-    const list = spotList(result);
-    requireResponse(list.length === 1);
-    const item = list[0];
-    requireResponse(item?.symbol === SYMBOL && item.status === "Trading" && item.baseCoin === "BTC" && item.quoteCoin === "USDT");
-    const { tickSize } = item.priceFilter ?? {};
-    const { basePrecision, minOrderAmt, maxOrderAmt } = item.lotSizeFilter ?? {};
-    requireResponse([tickSize, basePrecision, minOrderAmt].every(positiveDecimal));
-    if (maxOrderAmt != null) requireResponse(positiveDecimal(maxOrderAmt) && Number(maxOrderAmt) >= Number(minOrderAmt));
-    return { tickSize, basePrecision, minOrderAmt, ...(maxOrderAmt == null ? {} : { maxOrderAmt }) };
+    const { tickSize, qtyStep, minNotional, maxQty } = await this.tradingInstrument("spot", SYMBOL, { signal });
+    return { tickSize, basePrecision: qtyStep, minOrderAmt: minNotional, maxLimitOrderQty: maxQty };
   }
 
   async tradingIdentity(environment, market, credentials, { signal } = {}) {
@@ -799,23 +902,27 @@ class BybitClient {
     ]);
     if (!futures) return { ...balances, hasOpenOrders, position: null };
     const positionState = await tradingRead("position", () => tradingPositionState(position.result, symbol, marginMode));
-    // Futures entries require isolated cash and a one-way position.
-    if (marginMode !== "ISOLATED_MARGIN" || positionState.positionMode === "hedge") balances.availableQuote = 0;
+    // Futures entries require isolated cash. The book separately checks the
+    // leverage, ownership, and all position slots before submitting.
+    if (marginMode !== "ISOLATED_MARGIN") balances.availableQuote = 0;
     return { ...balances, hasOpenOrders, marginMode, ...positionState };
   }
 
   async tradingSubmit(environment, market, credentials, order, { signal } = {}) {
     const category = tradingCategory(market);
     const connection = tradingConnection(environment, credentials);
-    const keys = ["symbol", "side", "qty", "price", "linkId", "reduceOnly"];
+    const keys = ["symbol", "side", "qty", "price", "linkId", "reduceOnly",
+      ...(category === "linear" && Object.hasOwn(order ?? {}, "positionIdx") ? ["positionIdx"] : [])];
     if (!order || typeof order !== "object" || Array.isArray(order) || Reflect.ownKeys(order).length !== keys.length
         || !keys.every(key => Object.hasOwn(order, key))) throw new BybitError("VALIDATION_ERROR");
-    const { symbol, side, qty, price, linkId, reduceOnly } = order;
+    const { symbol, side, qty, price, linkId, reduceOnly, positionIdx = 0 } = order;
     tradingBase(symbol);
     if (!["Buy", "Sell"].includes(side) || !positiveDecimal(qty) || !positiveDecimal(price) || !validLinkId(linkId)
-        || typeof reduceOnly !== "boolean" || (category === "spot" && reduceOnly)) throw new BybitError("VALIDATION_ERROR");
+        || typeof reduceOnly !== "boolean" || (category === "spot" && reduceOnly)
+        || ![0, 1, 2].includes(positionIdx) || (positionIdx !== 0
+          && (side === "Buy") !== (positionIdx === 1 ? !reduceOnly : reduceOnly))) throw new BybitError("VALIDATION_ERROR");
 
-    const specific = category === "spot" ? { isLeverage: 0, orderFilter: "Order" } : { positionIdx: 0, reduceOnly };
+    const specific = category === "spot" ? { isLeverage: 0, orderFilter: "Order" } : { positionIdx, reduceOnly };
     const body = JSON.stringify({ category, symbol, side, orderType: "Limit", qty, price, timeInForce: "IOC",
       orderLinkId: linkId, ...specific });
     const rejection = { code: "BYBIT_ORDER_REJECTED", codes: category === "spot" ? CREATE_REJECTION_CODES : FUTURES_CREATE_REJECTION_CODES };
@@ -826,7 +933,7 @@ class BybitClient {
   async tradingFind(environment, market, credentials, lookup, { signal } = {}) {
     const category = tradingCategory(market);
     const connection = tradingConnection(environment, credentials);
-    const { symbol, linkId, time: sentAt } = lookup ?? {};
+    const { symbol, linkId, time: sentAt, expected } = lookup ?? {};
     tradingBase(symbol);
     const now = this.#now();
     if (!validLinkId(linkId) || (sentAt !== undefined && (!validTimestamp(sentAt) || !validTimestamp(now) || sentAt > now + 2000))) {
@@ -841,11 +948,11 @@ class BybitClient {
       endTime: Math.min(realtime.time, now, sentAt + IOC_HISTORY_AFTER_MS)
     };
     requireResponse(window.startTime === undefined || window.startTime <= window.endTime);
-    let order = tradingOrder(realtime.rows, category, symbol, linkId, realtime.time);
+    let order = tradingOrder(realtime.rows, category, symbol, linkId, realtime.time, expected);
     if (!order) {
-      const history = await this.#tradingPages(connection, "/v5/order/history", { ...params, ...window }, signal);
+      const history = await this.#tradingPages(connection, "/v5/order/history", { ...params, ...window, orderStatus: historyStatuses(category) }, signal);
       requireResponse(history);
-      order = tradingOrder(history.rows, category, symbol, linkId, history.time);
+      order = tradingOrder(history.rows, category, symbol, linkId, history.time, expected);
     }
     if (!order) return null;
     requireResponse(window.startTime === undefined || (order.createdTime >= window.startTime && order.createdTime <= window.endTime));
@@ -918,15 +1025,22 @@ class BybitClient {
     return orderAcknowledgement(result, linkId);
   }
 
-  async demoFindOrder(credentials, linkId, { signal } = {}) {
+  async demoFindOrder(credentials, linkId, { signal, expected } = {}) {
     const { key, secret } = requireCredentials(credentials);
-    if (!validLinkId(linkId)) throw new BybitError("VALIDATION_ERROR");
+    if (!validLinkId(linkId) || (expected && !validTimestamp(expected.createdAt))) throw new BybitError("VALIDATION_ERROR");
     const query = "?category=spot&symbol=" + SYMBOL + "&orderLinkId=" + encodeURIComponent(linkId) + "&orderFilter=Order&limit=2";
     const realtime = await this.#demoGet("/v5/order/realtime" + query, key, secret, signal);
-    const found = demoOrder(realtime.result, linkId, realtime.time);
+    const found = demoOrder(realtime.result, linkId, realtime.time, expected);
     if (found) return found;
-    const history = await this.#demoGet("/v5/order/history" + query, key, secret, signal);
-    return demoOrder(history.result, linkId, history.time);
+    let path = "/v5/order/history" + query + "&orderStatus=" + encodeURIComponent(historyStatuses("spot"));
+    if (expected) {
+      const end = realtime.time;
+      const start = Math.max(1, expected.createdAt - IOC_CLOCK_TOLERANCE_MS, end - 7 * DAY_MS);
+      requireResponse(start <= end);
+      path += "&startTime=" + start + "&endTime=" + end;
+    }
+    const history = await this.#demoGet(path, key, secret, signal);
+    return demoOrder(history.result, linkId, history.time, expected);
   }
 
   async demoAccount(credentials, { signal } = {}) {

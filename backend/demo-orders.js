@@ -14,6 +14,7 @@ const SYNC_INTERVAL = 15_000;
 const CANCEL_WAIT = 20_000;
 const RECOVERY_WAIT = 120_000;
 const ABSENCE_VALIDITY = 60_000;
+const CLOSED_HISTORY_WINDOW = 24 * 60 * 60_000;
 const UNIT = 100_000_000n;
 const MAX_NOTIONAL = 100n * UNIT * UNIT;
 const DECIMAL = /^(?:0|[1-9]\d{0,8})(?:\.\d{1,8})?$/;
@@ -89,8 +90,7 @@ function validateState(state) {
   }
 }
 function checkOrderRules(ticket, rules) {
-  const fields = [rules?.tickSize, rules?.basePrecision, rules?.minOrderAmt];
-  if (rules?.maxOrderAmt !== undefined) fields.push(rules.maxOrderAmt);
+  const fields = [rules?.tickSize, rules?.basePrecision, rules?.minOrderAmt, rules?.maxLimitOrderQty];
   if (!fields.every(value => decimal(value) && units(value) > 0n)) {
     throw failure("ORDER_RULES", "Nie udało się zweryfikować parametrów rynku BTCUSDT.");
   }
@@ -100,10 +100,13 @@ function checkOrderRules(ticket, rules) {
     throw failure("ORDER_RULES", "Skok ceny lub ilości jest nieprawidłowy dla BTCUSDT.");
   }
   const nominal = qty * price;
+  if (qty > units(rules.maxLimitOrderQty)) {
+    throw failure("ORDER_RULES", "Ilość przekracza bieżący limit zlecenia BTCUSDT na Bybit.");
+  }
   if (nominal < units(rules.minOrderAmt) * UNIT) {
     throw failure("ORDER_RULES", "Wartość zlecenia jest poniżej minimum Bybit.");
   }
-  if (nominal > MAX_NOTIONAL || (rules.maxOrderAmt !== undefined && nominal > units(rules.maxOrderAmt) * UNIT)) {
+  if (nominal > MAX_NOTIONAL) {
     throw failure("ORDER_RULES", "Wartość jednego zlecenia Demo nie może przekroczyć limitu 100 USDT.");
   }
 }
@@ -161,9 +164,11 @@ class DemoOrders {
   }
   canResolve(order) {
     const observed = this.absent.get(order.linkId);
-    return active(order) && order.status !== "sending" && observed !== undefined
-      && this.monotonicNow() - observed <= ABSENCE_VALIDITY && this.now() - order.createdAt >= RECOVERY_WAIT;
+    const age = this.now() - order.createdAt;
+    return order.status === "unknown" && order.orderId === null && units(order.filledQty) === 0n && observed !== undefined
+      && this.monotonicNow() - observed <= ABSENCE_VALIDITY && age >= RECOVERY_WAIT && age < CLOSED_HISTORY_WINDOW;
   }
+  hasActiveOrders() { return this.state.orders.some(active); }
   save(orders, type) {
     const next = { environment: BOOK, orders };
     try {
@@ -262,7 +267,7 @@ class DemoOrders {
       this.lastSyncAt = this.now();
       return "Połączenie z rachunkiem Demo działa. Brak zleceń do sprawdzenia.";
     }
-    const results = await Promise.allSettled(pending.map(order => this.bybit().demoFindOrder(credentials, order.linkId, { signal })));
+    const results = await Promise.allSettled(pending.map(order => this.bybit().demoFindOrder(credentials, order.linkId, { signal, expected: order })));
     signal.throwIfAborted();
     const now = this.now();
     const updates = new Map();
@@ -279,17 +284,20 @@ class DemoOrders {
       if (JSON.stringify(orders) !== JSON.stringify(this.state.orders)) this.save(orders, "demo-reconcile");
       this.lastSyncAt = now;
     }
-    const connectionFailure = results.find(result => result.status === "rejected" && CONNECTION_ERRORS.has(result.reason?.code));
+    const connectionFailure = results.find(result => result.status === "rejected" &&
+      (CONNECTION_ERRORS.has(result.reason?.code) || result.reason?.code === "BYBIT_TIME_SYNC"));
     if (connectionFailure) throw connectionFailure.reason;
     return updates.size === pending.length ? "Zaktualizowano stan zleceń Bybit Demo."
       : "Bybit Demo nie potwierdził części stanów. Zapisane zlecenia oczekują na uzgodnienie.";
   }
   async resolveUnknown(order, signal) {
     const { credentials } = await this.identity(signal);
-    const result = await this.bybit().demoFindOrder(credentials, order.linkId, { signal });
+    const result = await this.bybit().demoFindOrder(credentials, order.linkId, { signal, expected: order });
     signal.throwIfAborted();
+    const recoverable = this.canResolve(order);
     this.absent.delete(order.linkId);
     if (result === null) {
+      if (!recoverable) throw failure("QUOTE_WAIT", "Brakuje aktualnego potwierdzenia historii zlecenia.");
       this.update(order, { status: "Unresolved", cancelRequestedAt: null }, "demo-archive-unresolved");
       return "Zarchiwizowano zlecenie Demo z nieustalonym wynikiem. Sam zapis nie zmienia stanu na Bybit.";
     }
@@ -301,6 +309,7 @@ class DemoOrders {
   }
   manage(action) {
     if (this.operation.busy || this.credential.busy) throw failure("QUOTE_WAIT", "Poczekaj na zakończenie bieżącej operacji Demo.");
+    if (action === "remove" && this.hasActiveOrders()) throw failure("QUOTE_WAIT", "Rozlicz ręczne zlecenia Demo przed usunięciem klucza.");
     this.watch = false;
     this.absent.clear();
     this.credential.nextAt = 0;

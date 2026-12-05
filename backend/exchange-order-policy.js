@@ -30,8 +30,8 @@ const positive = value => number(value) && value > 0;
 const timestamp = value => Number.isSafeInteger(value) && value > 0 && value <= 4_102_444_800_000;
 const dayAt = time => Math.floor(time / DAY_MS) * DAY_MS;
 const approxEqual = (a, b) => Math.abs(a - b) <= Number.EPSILON * Math.max(Math.abs(a), Math.abs(b)) * 64;
-const liveQuote = (quote, symbol, now) => quote?.symbol === symbol && timestamp(quote.time)
-  && quote.time >= now - MAX_QUOTE_AGE && quote.time <= now + QUOTE_FUTURE_TOLERANCE
+const freshMarketTime = (time, now) => timestamp(time) && time >= now - MAX_QUOTE_AGE && time <= now + QUOTE_FUTURE_TOLERANCE;
+const liveQuote = (quote, symbol, now) => quote?.symbol === symbol && freshMarketTime(quote.time, now)
   && positive(quote.bid) && positive(quote.ask) && quote.bid <= quote.ask && positive(quote.mark);
 const decimal = value => typeof value === "string" && DECIMAL.test(value);
 
@@ -145,4 +145,4 @@ function riskAdvice(market, config) {
 
 module.exports = { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, LINK, ORDER_ID, ORDER_SIDES, SEQUENCE, BAR_MS,
   FUNDING_BUFFER, COST_BUFFER, MAX_QUOTE_AGE, fields, isPlain, number, nonnegative, positive, timestamp, dayAt,
-  approxEqual, liveQuote, decimal, validConfig, buildTicket, spotBelowMinimum, entryCapacity, riskAdvice };
+  approxEqual, freshMarketTime, liveQuote, decimal, validConfig, buildTicket, spotBelowMinimum, entryCapacity, riskAdvice };

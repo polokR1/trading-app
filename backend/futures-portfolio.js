@@ -9,6 +9,7 @@ const ENVIRONMENT = "paper-futures";
 const STARTING_CASH = 10_000;
 const HISTORY_LIMIT = 250;
 const MAINTENANCE_RATE = 0.005;
+const MAX_PAPER_LEVERAGE = 10;
 const LIMITS = Object.freeze({
   low: Object.freeze({ riskPct: 0.5, maxPositions: 1, exposurePct: 15, drawdownPct: 3 }),
   medium: Object.freeze({ riskPct: 1, maxPositions: 2, exposurePct: 35, drawdownPct: 5 }),
@@ -23,6 +24,7 @@ const timestamp = value => Number.isSafeInteger(value) && value > 0;
 const sideValid = side => side === "long" || side === "short";
 const direction = side => side === "long" ? 1 : -1;
 const isRisk = risk => typeof risk === "string" && Object.hasOwn(LIMITS, risk);
+const isLeverage = value => Number.isSafeInteger(value) && value >= 1 && value <= MAX_PAPER_LEVERAGE;
 const near = (a, b) => Math.abs(a - b) <= 1e-8 * Math.max(1, Math.abs(a), Math.abs(b));
 const shape = (object, keys) => object && typeof object === "object" && !Array.isArray(object)
   && Reflect.ownKeys(object).length === keys.length && keys.every(key => Object.hasOwn(object, key));
@@ -43,16 +45,19 @@ const TRADE_KEYS = ["symbol", "side", "qty", "entry", "exit", "openedAt", "close
   "funding", "fundingCheckedAt", "nextFundingAt", "settlementReserve", "liquidationShortfall", "reason"];
 const validNextFunding = p => p.nextFundingAt === null || (timestamp(p.nextFundingAt) && p.nextFundingAt > p.fundingCheckedAt);
 function validPosition(p) {
-  const keys = p && Object.hasOwn(p, "maxHoldMinutes") ? [...POSITION_KEYS, "maxHoldMinutes"] : POSITION_KEYS;
+  const keys = [...POSITION_KEYS, ...(p && Object.hasOwn(p, "maxHoldMinutes") ? ["maxHoldMinutes"] : []),
+    ...(p && Object.hasOwn(p, "leverage") ? ["leverage"] : [])];
   return shape(p, keys) && validSavedHold(p) && typeof p.symbol === "string" && USDT_SYMBOL.test(p.symbol) && sideValid(p.side)
+    && isLeverage(p.leverage ?? 1)
     && [p.qty, p.entry, p.stop, p.take, p.entryFee].every(positive)
     && [p.margin, p.fundingShortfall].every(nonnegative) && finite(p.funding)
     && timestamp(p.openedAt) && timestamp(p.fundingCheckedAt) && p.fundingCheckedAt >= p.openedAt && validNextFunding(p)
-    && near(p.entryFee, p.entry * p.qty * FEE) && near(p.margin, p.entry * p.qty + p.funding + p.fundingShortfall)
+    && near(p.entryFee, p.entry * p.qty * FEE) && near(p.margin, p.entry * p.qty / (p.leverage ?? 1) + p.funding + p.fundingShortfall)
     && (p.side === "long" ? p.stop < p.entry && p.entry < p.take : p.take < p.entry && p.entry < p.stop);
 }
 function validTrade(p) {
-  return shape(p, TRADE_KEYS) && typeof p.symbol === "string" && USDT_SYMBOL.test(p.symbol) && sideValid(p.side)
+  return shape(p, [...TRADE_KEYS, ...(p && Object.hasOwn(p, "leverage") ? ["leverage"] : [])])
+    && isLeverage(p.leverage ?? 1) && typeof p.symbol === "string" && USDT_SYMBOL.test(p.symbol) && sideValid(p.side)
     && [p.qty, p.entry, p.exit, p.fees].every(positive) && [p.pnl, p.grossPnl, p.funding].every(finite)
     && [p.settlementReserve, p.liquidationShortfall].every(nonnegative)
     && timestamp(p.openedAt) && timestamp(p.closedAt) && p.closedAt >= p.openedAt
@@ -64,7 +69,8 @@ function validTrade(p) {
     && Object.values(EXIT_REASONS).includes(p.reason);
 }
 function validate(state) {
-  if (!shape(state, Object.keys(initialize())) || state.environment !== ENVIRONMENT || !isRisk(state.risk)
+  if (!shape(state, [...Object.keys(initialize()), ...(state && Object.hasOwn(state, "leverage") ? ["leverage"] : [])])
+    || state.environment !== ENVIRONMENT || !isRisk(state.risk) || !isLeverage(state.leverage ?? 1)
     || ![state.cash, state.peak, state.fees, state.liquidationShortfall].every(nonnegative)
     || ![state.realized, state.funding].every(finite) || ![null, "drawdown", "emergency"].includes(state.halt)
     || !(state.lastEntryBar === null || timestamp(state.lastEntryBar))
@@ -84,12 +90,13 @@ function figures(state, tickers, time = null) {
     const mark = quoted ? ticker.mark : null, exit = quoted ? exitPrice(p, ticker) : null;
     const unrealized = quoted ? grossPnl(p, mark) : null;
     const closeValue = quoted ? Math.max(0, p.margin + grossPnl(p, exit) - p.qty * exit * FEE) : null;
-    // Simplified isolated 1x liquidation: maintenance 0.5% plus estimated closing commission.
+    // Simplified isolated Paper liquidation: maintenance 0.5% plus estimated closing commission.
     const d = direction(p.side), denominator = p.qty * (MAINTENANCE_RATE + FEE - d);
     const calculated = (p.margin - d * p.qty * p.entry) / denominator;
     const liquidationPrice = calculated > 0 ? calculated : 0;
-    return { ...p, leverage: 1, mark, exit, unrealized, collateral: p.margin, liquidationPrice,
-      fundingComplete: complete, closeValue, net: complete && quoted ? closeValue - p.qty * p.entry - p.entryFee : null };
+    const leverage = p.leverage ?? 1;
+    return { ...p, leverage, mark, exit, unrealized, collateral: p.margin, liquidationPrice,
+      fundingComplete: complete, closeValue, net: complete && quoted ? closeValue - p.qty * p.entry / leverage - p.entryFee : null };
   });
   const quoted = positions.every(p => p.mark !== null);
   const exposure = quoted ? positions.reduce((sum, p) => sum + p.qty * p.mark, 0) : null;
@@ -102,6 +109,7 @@ function figures(state, tickers, time = null) {
 function openPosition(state, ticker, view, bar, time, side, instrument, maxHoldMinutes = DEFAULT_HOLD_MINUTES,
   stopLossPct = DEFAULT_PAPER_RULES.stopLossPct) {
   const limit = LIMITS[state.risk];
+  const leverage = state.leverage ?? 1;
   if (!validHoldMinutes(maxHoldMinutes) || !validStopLossPct(stopLossPct) || !sideValid(side) || !executable(ticker)
     || !positive(ticker.mark) || !view.fundingComplete || view.equity === null
     || state.halt || state.positions.length >= limit.maxPositions || state.positions.some(p => p.symbol === ticker.symbol)
@@ -111,6 +119,10 @@ function openPosition(state, ticker, view, bar, time, side, instrument, maxHoldM
   const stop = entry * (1 - direction(side) * (stopLossPct / 100));
   const stopExit = stop * (1 - direction(side) * PRICE_BUFFER);
   const fundingAllowance = Math.max(0.0001, Math.abs(ticker.fundingRate ?? 0));
+  // Stop must precede the simulated isolated maintenance boundary, even with
+  // the existing execution buffer and estimated adverse funding allowance.
+  if (entry / leverage + direction(side) * (stopExit - entry) - entry * fundingAllowance
+      <= stopExit * (MAINTENANCE_RATE + FEE)) return false;
   const lossPerUnit = Math.abs(entry - stopExit) + (entry + stopExit) * FEE + entry * fundingAllowance;
   const existingRisk = view.positions.reduce((sum, p) => sum + Math.max(0,
     direction(p.side) * p.qty * (p.exit - p.stop * (1 - direction(p.side) * PRICE_BUFFER))) + p.qty * p.stop * FEE, 0);
@@ -119,11 +131,11 @@ function openPosition(state, ticker, view, bar, time, side, instrument, maxHoldM
   const maxExposure = limit.exposurePct / 100;
   const immediateLoss = entry * FEE + Math.abs(entry - exitPrice({ side }, ticker)) + exitPrice({ side }, ticker) * FEE;
   const capacity = maxExposure * view.equity - view.exposure;
-  const rawQty = Math.min(budget / lossPerUnit, state.cash / (entry * (1 + FEE)),
+  const rawQty = Math.min(budget / lossPerUnit, state.cash / (entry * (1 / leverage + FEE)),
     capacity / (Math.max(entry, ticker.mark) + maxExposure * immediateLoss));
   const qty = Number((Math.floor(rawQty / instrument.qtyStep) * instrument.qtyStep).toPrecision(14));
   if (!positive(qty) || qty < instrument.minOrderQty || qty * entry < Math.max(10, instrument.minNotional)) return false;
-  const margin = qty * entry, entryFee = margin * FEE;
+  const margin = qty * entry / leverage, entryFee = qty * entry * FEE;
   if (!positive(margin) || margin + entryFee > state.cash) return false;
   state.cash -= margin + entryFee;
   state.fees += entryFee;
@@ -131,6 +143,7 @@ function openPosition(state, ticker, view, bar, time, side, instrument, maxHoldM
   state.lastEntryBar = bar;
   state.positions.push({ symbol: ticker.symbol, side, qty, entry, stop, take: entry * (1 + direction(side) * TAKE_PCT),
     openedAt: time, margin, entryFee, funding: 0, fundingCheckedAt: time,
+    ...(leverage === 1 ? {} : { leverage }),
     ...(maxHoldMinutes === DEFAULT_HOLD_MINUTES ? {} : { maxHoldMinutes }),
     nextFundingAt: timestamp(ticker.nextFundingAt) && ticker.nextFundingAt > time ? ticker.nextFundingAt : null,
     fundingShortfall: 0 });
@@ -161,6 +174,7 @@ function closePositions(state, tickers, time) {
     const fees = p.entryFee + exitFee;
     state.trades.unshift({ symbol: p.symbol, side: p.side, qty: p.qty, entry: p.entry, exit, openedAt: p.openedAt,
       closedAt: time, fees, grossPnl: gross, funding: p.funding, fundingCheckedAt, nextFundingAt: pending ? p.nextFundingAt : null,
+      ...((p.leverage ?? 1) === 1 ? {} : { leverage: p.leverage }),
       settlementReserve: pending ? released : 0, liquidationShortfall: p.fundingShortfall + shortfall,
       pnl: gross - fees + p.funding + p.fundingShortfall + shortfall, reason });
     count++;
@@ -218,5 +232,5 @@ function settleFunding(state, symbol, history, through, reportedNextFundingAt) {
   return changed;
 }
 
-module.exports = { ENVIRONMENT, LIMITS, EXIT_REASONS, FEE, MAINTENANCE_RATE, isRisk, initialize, validate,
+module.exports = { ENVIRONMENT, LIMITS, EXIT_REASONS, FEE, MAINTENANCE_RATE, MAX_PAPER_LEVERAGE, isRisk, isLeverage, initialize, validate,
   figures, openPosition, closePositions, settleFunding };

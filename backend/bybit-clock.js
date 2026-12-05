@@ -4,7 +4,7 @@ const CLOCK_TTL_MS = 60_000;
 const MAX_ROUND_TRIP_MS = 1_200;
 const MAX_WALL_CHANGE_MS = 250;
 const MAX_OFFSET_MS = 10_000;
-const BYBIT_TIME_SYNC_MESSAGE = "Nie udało się uzgodnić czasu z Bybit. Sprawdź połączenie i synchronizację zegara Windows.";
+const BYBIT_TIME_SYNC_MESSAGE = "Nie udało się uzgodnić czasu z Bybit. Sprawdź połączenie i synchronizację zegara urządzenia.";
 
 async function waitForSample(promise, signal) {
   if (!signal) return promise;

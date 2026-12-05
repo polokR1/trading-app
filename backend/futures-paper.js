@@ -3,7 +3,8 @@
 const { Store } = require("./store");
 const { RequestSlot } = require("./request-slot");
 const { FEED_MAX_AGE_MS, recent, latestClosedBar, scan, rankCandidates } = require("./futures-scan");
-const { ENVIRONMENT, LIMITS, isRisk, initialize, validate, figures, openPosition, closePositions, settleFunding } = require("./futures-portfolio");
+const { ENVIRONMENT, LIMITS, isRisk, isLeverage, initialize, validate, figures, openPosition, closePositions, settleFunding } = require("./futures-portfolio");
+const { diagnosticReason } = require("./diagnostic-log");
 
 const QUOTE_INTERVAL_MS = 8000;
 const QUOTE_MAX_AGE_MS = 15000;
@@ -18,8 +19,8 @@ const errorCode = (error, fallback) => FIXED_CODES.has(error?.code) ? error.code
 const commandError = message => Object.assign(new Error(message), { code: "VALIDATION_ERROR" });
 
 class FuturesPaper {
-  constructor(root, { bybit, now, monotonicNow, scanSettings, analyze, log = () => {} }) {
-    Object.assign(this, { bybit, now, monotonicNow, scanSettings, analyze, log });
+  constructor(root, { bybit, now, monotonicNow, scanSettings, analyze, strategySelection, poloqFlow, log = () => {} }) {
+    Object.assign(this, { bybit, now, monotonicNow, scanSettings, analyze, strategySelection, poloqFlow, log });
     this.quotes = new RequestSlot();
     this.scanner = new RequestSlot();
     this.fundingReader = new RequestSlot();
@@ -63,6 +64,14 @@ class FuturesPaper {
     if (risk !== this.state.risk) this.commit({ ...this.state, risk }, "risk-profile");
     return this.snapshot();
   }
+  configureLeverage(leverage) {
+    if (!isLeverage(leverage)) throw commandError("Dźwignia Futures Paper musi być liczbą całkowitą 1–10×.");
+    if (this.running || this.state.positions.length || this.state.trades.some(t => t.fundingCheckedAt < t.closedAt)) {
+      throw commandError("Dźwignię Paper zmienisz po zatrzymaniu automatu, zamknięciu pozycji i rozliczeniu fundingu.");
+    }
+    if ((this.state.leverage ?? 1) !== leverage) this.commit({ ...this.state, leverage }, "paper-leverage");
+    return this.snapshot();
+  }
   start() {
     if (this.running) return this.snapshot();
     const { halt } = this.state;
@@ -76,6 +85,7 @@ class FuturesPaper {
     this.scanProblem = null;
     this.fundingProblem = null;
     this.quotes.nextAt = this.scanner.nextAt = this.fundingReader.nextAt = 0;
+    this.quotes.noteSuccess();
     this.running = true;
     this.emit("engine-start", { risk: this.state.risk });
     return this.snapshot();
@@ -95,6 +105,7 @@ class FuturesPaper {
   stop() {
     const wasRunning = this.running;
     this.running = false;
+    this.poloqFlow?.unwatch?.("futures", "paper-futures/futures");
     this.quotes.cancel(); this.scanner.cancel(); this.fundingReader.cancel();
     this.started.clear();
     this.market = null;
@@ -118,7 +129,7 @@ class FuturesPaper {
   snapshot() {
     const market = this.freshMarket(), view = figures(this.state, market?.tickers, market?.time ?? this.now());
     const current = this.freshAnalysis(market), analysis = this.analysis;
-    const candidates = analysis ? rankCandidates(analysis, current ? market : null, this.now()) : [];
+    const candidates = analysis ? rankCandidates(analysis, current ? market : null, this.now(), undefined, this.poloqFlow) : [];
     let status = "stopped", message = "Futures Paper wstrzymany. Pozycje i rozliczenia pozostają zapisane.";
     if (this.state.halt) {
       status = "halted";
@@ -133,16 +144,16 @@ class FuturesPaper {
     } else if (this.running && (!market || !current || !recent(current.newsTime, this.now(), FEED_MAX_AGE_MS))) {
       status = "waiting";
       message = !market ? this.quoteProblem ?? "Pobieranie świeżych notowań Futures Bybit…"
-        : this.scanProblem ?? "Analiza zamkniętych świec Futures i komunikatów…";
+        : this.scanProblem ?? "Analiza przepływu rynku Futures, wybranych strategii i komunikatów…";
     } else if (this.running) {
       status = "running";
       message = candidates.some(candidate => candidate.eligible)
-        ? "Skanowanie Futures long/short i obsługa izolowanych pozycji Paper 1x."
+        ? "Skanowanie Futures long/short i obsługa izolowanych pozycji Paper " + (this.state.leverage ?? 1) + "x."
         : "Żaden kontrakt Futures nie spełnia warunków wejścia. Automat czeka na kolejne dane.";
     }
     return structuredClone({ environment: ENVIRONMENT, revision: this.revision, running: this.running, status, message,
       halt: this.state.halt, canStartNewRiskSession: this.canStartNewRiskSession(),
-      risk: this.state.risk, limits: LIMITS[this.state.risk], leverage: 1, cash: this.state.cash, equity: view.equity,
+      risk: this.state.risk, limits: LIMITS[this.state.risk], leverage: this.state.leverage ?? 1, cash: this.state.cash, equity: view.equity,
       realized: this.state.realized, fees: this.state.fees, funding: this.state.funding,
       fundingComplete: view.fundingComplete, fundingBasis: "entry-notional-simulated", collateral: view.collateral,
       settlementReserve: view.settlementReserve, liquidationShortfall: this.state.liquidationShortfall,
@@ -158,9 +169,11 @@ class FuturesPaper {
       this.quoteProblem = "Brak nowych, aktualnych notowań Futures Bybit. Operacje czekają.";
       this.emit("quote-error", { errorCode: errorCode(result.error, "FUTURES_DATA_STALE") });
       if (result.error?.code === "BYBIT_RATE_LIMITED") this.rateLimitedUntil = this.monotonicNow() + 60000;
+      else if (!result.ok) this.quotes.noteFailure(this.monotonicNow(), QUOTE_INTERVAL_MS, this.state.positions.length ? 15_000 : 60_000);
       return;
     }
     const { time, tickers } = result.value;
+    this.quotes.noteSuccess();
     this.lastQuoteTime = time;
     this.market = { time, tickers: new Map(tickers.map(t => [t.symbol, t])),
       expires: this.monotonicNow() + Math.min(QUOTE_MAX_AGE_MS, time + QUOTE_MAX_AGE_MS - this.now()) };
@@ -178,12 +191,15 @@ class FuturesPaper {
     this.visitedSymbols = nextVisitedSymbols;
     this.analysis = { ...analysis, expires: this.monotonicNow() + FEED_MAX_AGE_MS };
     this.scanProblem = null;
-    const candidates = rankCandidates(this.analysis, this.freshMarket(), this.now());
+    const candidates = rankCandidates(this.analysis, this.freshMarket(), this.now(), undefined, this.poloqFlow);
+    const fresh = this.freshMarket();
+    if (fresh) this.poloqFlow?.record?.("paper-futures", "futures", candidates, fresh.time, fresh.tickers, this.analysis.settings);
     const qualified = candidates.filter(candidate => candidate.eligible).length;
     this.emit("scan-complete", { total: this.analysis.total, filtered: this.analysis.eligible,
       scanned: this.analysis.scanned, analyzed: this.analysis.analyzed,
       eligible: qualified, bar: this.analysis.bar, newsTime: this.analysis.newsTime,
-      ...(qualified === 0 ? { reasonCode: "no-eligible-candidates" } : {}), candidates });
+      ...(qualified === 0 ? { reasonCode: "no-eligible-candidates" } : {}),
+      candidates: candidates.map(candidate => ({ ...candidate, reasonCode: diagnosticReason(candidate.reason) })) });
   }
   fundingWindows(market) {
     const windows = new Map();
@@ -243,18 +259,27 @@ class FuturesPaper {
     const previousPositions = next.positions.length;
     const closed = closePositions(next, market.tickers, market.time);
     const analysis = this.freshAnalysis(market);
-    let opened = false;
+    let opened = false, entrySignal = null;
     if (!closed && !next.halt && view.fundingComplete && analysis && (next.lastEntryBar === null || next.lastEntryBar < analysis.bar)) {
-      const candidate = rankCandidates(analysis, market, this.now()).find(item => item.eligible
+      const candidate = rankCandidates(analysis, market, this.now(), undefined, this.poloqFlow).find(item => item.eligible
         && !next.positions.some(p => p.symbol === item.symbol));
       if (candidate) {
         const raw = analysis.candidates.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
         opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time, candidate.side, raw?.instrument,
           this.scanSettings?.()?.paperFuturesHoldMinutes);
+        if (!opened) this.poloqFlow?.recordEntry?.("paper-futures", "futures", candidate.symbol, candidate.side, market.time,
+          "blocked", "Nie spełnia limitów lub ryzyka portfela Paper.");
+        if (opened) entrySignal = { symbol: candidate.symbol, side: candidate.side,
+          openedAt: market.time, strategy: candidate.strategy ?? "model" };
       }
     }
     if (changed || closed || opened) {
       this.commit(next, next.halt ? "risk-limit" : closed ? "close-position" : opened ? "open-position" : "valuation-peak");
+      if (opened) {
+        this.lastEntryStrategy = entrySignal;
+        this.poloqFlow?.recordEntry?.("paper-futures", "futures", entrySignal.symbol, entrySignal.side, market.time,
+          "opened", "Pozycja Paper otwarta.");
+      }
       if (riskStopped) this.emit("risk-stop", { risk: next.risk, drawdownPct: view.drawdownPct, reasonCode: "drawdown" });
       if (closed) for (const trade of next.trades.slice(0, Math.min(closed, next.trades.length))) this.emit("trade-close", { symbol: trade.symbol, side: trade.side, trade });
       if (opened && next.positions.length > previousPositions) {
@@ -305,7 +330,8 @@ class FuturesPaper {
       });
     }
     if (!this.state.halt) this.startRequest(this.scanner, SCAN_INTERVAL_MS,
-      signal => scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.(), this.visitedSymbols));
+      signal => scan(this.bybit(), market, signal, this.now, this.analyze, this.scanSettings?.(), this.visitedSymbols,
+         this.strategySelection?.(), this.poloqFlow));
   }
 }
 

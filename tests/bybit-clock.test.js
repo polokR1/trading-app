@@ -76,7 +76,7 @@ test("synchronizes before parallel signed reads, caches per origin and signs a F
     [LIVE_ORIGIN, DEMO_ORIGIN]);
 });
 
-test("refreshes on a changed Windows clock and refreshes once after a Bybit timestamp rejection for GET", async () => {
+test("refreshes on a changed device clock and refreshes once after a Bybit timestamp rejection for GET", async () => {
   let samples = 0;
   let reject = false;
   const f = fixture(call => {
@@ -123,11 +123,42 @@ test("does not submit without a valid clock sample or replay a POST with a clock
   assert.deepEqual(slow.calls.map(call => call.request.method), ["GET"]);
 
   for (const [result, expected] of [[reply({}, 10002), { code: "BYBIT_TIME_SYNC", exchangeCode: 10002 }],
+    [reply({}, "10002"), { code: "BYBIT_INVALID_RESPONSE" }],
     [new Response("", { status: 503 }), { code: "BYBIT_UNAVAILABLE" }]]) {
     const f = fixture(call => call.request.method === "GET" ? reply() : result);
     await assert.rejects(f.client.tradingSubmit("live-trading", "spot", CREDS, ORDER), expected);
     assert.deepEqual(f.calls.map(call => call.request.method), ["GET", "POST"]);
   }
+});
+
+test("late timestamp rejection from a parallel read cannot invalidate a replacement clock sample", async () => {
+  let samples = 0;
+  let reads = 0;
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const bothStarted = Promise.withResolvers();
+  const f = fixture(call => {
+    if (call.url.pathname === "/v5/market/time") return reply({}, 0, SERVER_NOW + ++samples);
+    if (++reads === 1) return first.promise;
+    if (reads === 2) {
+      bothStarted.resolve();
+      return second.promise;
+    }
+    return identity();
+  });
+  const pending = [f.client.tradingIdentity("live-trading", "spot", CREDS),
+    f.client.tradingIdentity("live-trading", "futures", CREDS)];
+  await bothStarted.promise;
+  first.resolve(reply({}, 10002));
+  assert.deepEqual(await Promise.race(pending), { uid: "123" });
+  assert.equal(samples, 2);
+  second.resolve(reply({}, 10002));
+  assert.deepEqual(await Promise.all(pending), [{ uid: "123" }, { uid: "123" }]);
+  assert.equal(samples, 2);
+  const signed = f.calls.filter(call => call.url.pathname === "/v5/user/query-api");
+  assert.equal(signed.length, 4);
+  for (const call of signed.slice(0, 2)) assertSigned(call, SERVER_NOW + 1);
+  for (const call of signed.slice(2)) assertSigned(call, SERVER_NOW + 2);
 });
 
 test("a caller can cancel its wait for shared synchronization without cancelling another caller", async () => {

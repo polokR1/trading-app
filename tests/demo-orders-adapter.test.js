@@ -185,8 +185,8 @@ test("aborted and timed-out Demo requests do not retry or manufacture a final or
 
 test("public order rules preserve exact decimals and cannot return mismatched or invalid instruments", async () => {
   const rules = {
-    symbol: "BTCUSDT", status: "Trading", baseCoin: "BTC", quoteCoin: "USDT",
-    lotSizeFilter: { basePrecision: "0.000001", minOrderAmt: "5", maxOrderAmt: "8000000" },
+    symbol: "BTCUSDT", status: "Trading", baseCoin: "BTC", quoteCoin: "USDT", symbolType: "",
+    lotSizeFilter: { basePrecision: "0.000001", minOrderAmt: "5", maxOrderAmt: "0", maxLimitOrderQty: "230.00" },
     priceFilter: { tickSize: "0.1" }
   };
   for (const [item, valid] of [
@@ -199,7 +199,34 @@ test("public order rules preserve exact decimals and cannot return mismatched or
       assert.equal(new Headers(init.headers).has("x-bapi-api-key"), false);
       return payload({ category: "spot", list: [item] });
     } });
-    if (valid) assert.deepEqual(await client.spotOrderRules(), { tickSize: "0.1", basePrecision: "0.000001", minOrderAmt: "5", maxOrderAmt: "8000000" });
+    if (valid) assert.deepEqual(await client.spotOrderRules(), { tickSize: "0.1", basePrecision: "0.000001", minOrderAmt: "5", maxLimitOrderQty: "230" });
     else await assert.rejects(client.spotOrderRules(), { code: "BYBIT_INVALID_RESPONSE" });
+  }
+});
+
+test("manual GTC reconciliation verifies the saved ticket and searches the available Demo history window", async () => {
+  const createdAt = NOW - 6 * 86400000;
+  const expected = { side: "Buy", qty: "0.001", price: "60000", orderId, createdAt };
+  const row = record({ side: "Buy", qty: "0.00100", price: "60000.0", orderType: "Limit", timeInForce: "GTC",
+    isLeverage: "0", createdTime: String(createdAt), orderStatus: "Filled", cumExecQty: "0.001", avgPrice: "59995.3" });
+  const f = clientWith(url => {
+    const start = Number(url.searchParams.get("startTime")), end = Number(url.searchParams.get("endTime"));
+    const found = url.pathname.endsWith("/history") && start > 0 && start <= createdAt && end >= createdAt && end - start <= 7 * 86400000;
+    return payload({ category: "spot", list: found ? [row] : [] });
+  });
+  assert.equal((await f.client.demoFindOrder(credentials, linkId, { expected }))?.status, "Filled");
+  const old = clientWith(url => {
+    if (url.pathname.endsWith("/history")) {
+      assert.equal(Number(url.searchParams.get("startTime")), NOW - 7 * 86400000);
+      assert.equal(Number(url.searchParams.get("endTime")), NOW);
+    }
+    return payload({ category: "spot", list: [] });
+  });
+  assert.equal(await old.client.demoFindOrder(credentials, linkId, { expected: { ...expected, createdAt: NOW - 14 * 86400000 } }), null);
+  assert.equal(old.calls.length, 2);
+  for (const patch of [{ side: "Sell" }, { qty: "0.002" }, { price: "60001" }, { timeInForce: "IOC" },
+    { orderType: "Market" }, { isLeverage: "1" }, { avgPrice: "60000.01" }, { orderId: "another" }]) {
+    const mismatch = clientWith(() => payload({ category: "spot", list: [{ ...row, ...patch }] }));
+    await assert.rejects(mismatch.client.demoFindOrder(credentials, linkId, { expected }), { code: "BYBIT_INVALID_RESPONSE" });
   }
 });

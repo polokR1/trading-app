@@ -5,15 +5,17 @@ const { Store } = require("./store");
 const { ExchangeScanner } = require("./exchange-scan");
 const { MIN_NET_PCT, MIN_VALIDATION_TRADES } = require("./auto-model");
 const { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, ORDER_ID, BAR_MS, FUNDING_BUFFER,
-  COST_BUFFER, MAX_QUOTE_AGE, fields, number, nonnegative, positive, timestamp, approxEqual, liveQuote,
+  COST_BUFFER, fields, number, nonnegative, positive, timestamp, approxEqual, freshMarketTime, liveQuote,
   validConfig, buildTicket, spotBelowMinimum, entryCapacity, riskAdvice } = require("./exchange-order-policy");
-const { TERMINAL, OUTSTANDING, initialState, validateState, expectedSide, dayAt, dayKey, addDay, settleOrder, retainSpotDust,
+const { TERMINAL, initialState, validateState, expectedSide, dayAt, dayKey, addDay, settleOrder, retainSpotDust,
   settleFunding } = require("./exchange-state");
 const { advanceProtection, stopTriggered, protectionView } = require("./exchange-protection");
 const { exchangePerformance } = require("./exchange-performance");
 const { DEFAULT_HOLD_MINUTES, holdMinutes, holdDeadline } = require("./hold-duration");
 const { diagnosticReadFailure } = require("./diagnostic-log");
 const { BYBIT_TIME_SYNC_MESSAGE } = require("./bybit-clock");
+const { ScalpDemoScanner, DEMO_SCALP_SCAN_MS } = require("./scalp-demo");
+const { SCALP_TARGET_PCT, validScalpMinutes } = require("./scalp-signal");
 
 const POLL_MS = 5_000;
 const SCAN_MS = 60_000;
@@ -30,19 +32,24 @@ const STATUS_TEXT = Object.freeze({
   connected: "Bybit potwierdził uprawnienia klucza do wybranego rynku.",
   "entry-read-ready": "Sprawdzono uprawnienia, stan rachunku i notowanie BTCUSDT.",
   scanning: "Analiza świec, notowań i komunikatów Bybit.",
+  "scalp-scanning": "Scalping Bybit Demo analizuje wykonania transakcji 15/60 s i publiczny arkusz.",
   "no-signal": "Brak sygnału, który przeszedł ocenę modelu.",
   "entry-used": "Automat podjął już próbę wejścia na tej parze w bieżącej świecy.",
   "account-busy": "Na tej parze są środki, pozycja lub zlecenia spoza automatu.",
-  "futures-mode": "Sprawdź w Bybit tryb One-Way, izolowany depozyt, dźwignię 1× i wyłączone automatyczne dodawanie depozytu.",
-  "futures-hedge-mode": "Dla tej pary Bybit zgłasza tryb Hedge. Automat Futures wymaga trybu jednokierunkowego (One-Way).",
+  "futures-mode": "Sprawdź w Bybit izolowany depozyt, dźwignię 1× i wyłączone automatyczne dodawanie depozytu dla wybranej pozycji.",
+  "futures-hedge-mode": "Nie można jednoznacznie potwierdzić obu stron Hedge. Wymagany jest pełny odczyt Hedge lub tryb One-Way.",
   "funding-close": "Zbliża się rozliczenie funding. Wejście na tej parze czeka.",
   "funding-pending": "Oczekiwanie na potwierdzenie rozliczenia funding przez Bybit.",
   "no-edge": "Bieżąca cena, koszty i wybrany poślizg przekraczają przewagę sygnału.",
+  "poloq-observation-only": "Poloq strategy: Live tylko do podglądu w tej sesji.",
+  "poloq-flow-stale": "Poloq strategy: sygnał wygasł lub strumień agresywnych transakcji został przerwany.",
+  "scalp-flow-stale": "Scalping Demo: sygnał, arkusz lub cena zmieniły się przed zleceniem.",
   "order-minimum": "Wartość zlecenia po uwzględnieniu środków i limitów nie spełnia wymagań Bybit.",
   "spot-dust": "Pozostałość Spot jest poniżej minimum zlecenia. Ilość pozostaje na koncie, a jej koszt zapisano w historii.",
   "quote-stale": "Oczekiwanie na aktualne notowanie Bybit.",
   "order-pending": "Oczekiwanie na potwierdzenie zlecenia i wykonania przez Bybit.",
   "order-unknown": "Bybit nie potwierdził jeszcze wyniku. Automat sprawdza to samo zlecenie.",
+  "order-mismatch": "Dane Bybit nie potwierdzają zapisanego zlecenia. Silnik czeka na zgodne dane o zleceniu i wykonaniach.",
   "order-rejected": "Bybit odrzucił zlecenie. Sprawdź limity, saldo i ustawienia rynku.",
   "order-settled": "Wynik zlecenia potwierdzony w historii Bybit.",
   "position-open": "Automat obserwuje pozycję i kontroluje limity.",
@@ -70,15 +77,35 @@ const reasonText = (reason, fallback) => STATUS_TEXT[reason] ?? fallback;
 function orderView(order) {
   if (!order) return null;
   const { symbol, side, qty, price, linkId, orderId, status, kind, reason, time,
-    filledQty, averagePrice, feeUsdt, netPnl, funding, dustQty, settledAt, exchangeCode } = order;
-  return { symbol, side, qty, price, linkId, orderId, status, kind, reason, time, filledQty: filledQty ?? 0,
+    filledQty, averagePrice, feeUsdt, netPnl, funding, dustQty, settledAt, exchangeCode, scalpMinutes } = order;
+  return { symbol, side, qty, price, linkId, orderId, status, kind, reason, time,
+    filledQty: filledQty ?? (status === "PartiallyFilled" ? null : 0),
     averagePrice: averagePrice ?? null, feeUsdt: feeUsdt ?? null, netPnl: netPnl ?? null, funding: funding ?? null,
-    dustQty: dustQty ?? 0, settledAt: settledAt ?? null, exchangeCode: exchangeCode ?? null };
+    dustQty: dustQty ?? 0, settledAt: settledAt ?? null, exchangeCode: exchangeCode ?? null,
+    ...(scalpMinutes === undefined ? {} : { scalpMinutes }),
+    ...(order.positionIdx === undefined ? {} : { positionIdx: order.positionIdx }) };
 }
 
-function marketModeOK(account) {
-  return account.marginMode === "ISOLATED_MARGIN" && account.position?.positionIdx === 0
-    && account.position.leverage === 1 && account.position.autoAddMargin === false;
+const exitAt = position => validScalpMinutes(position.scalpMinutes)
+  ? position.openedAt + position.scalpMinutes * 60_000 : holdDeadline(position);
+
+function hedgeSlots(account) {
+  const list = account.positions;
+  return account.positionMode === "hedge" && Array.isArray(list) && list.length === 2
+    && list.some(p => p.positionIdx === 1) && list.some(p => p.positionIdx === 2) ? list : null;
+}
+
+function futuresSlots(account) {
+  if (account.positionMode === "hedge") return hedgeSlots(account);
+  return account.position?.positionIdx === 0 ? [account.position] : null;
+}
+
+function marketModeOK(account, side) {
+  const slots = futuresSlots(account);
+  if (account.marginMode !== "ISOLATED_MARGIN" || !slots) return false;
+  const selected = side && account.positionMode === "hedge"
+    ? slots.filter(p => p.positionIdx === (side === "long" ? 1 : 2)) : slots;
+  return selected.every(p => p.leverage === 1 && p.autoAddMargin === false);
 }
 
 function marketBalance(account) {
@@ -100,8 +127,11 @@ function hasMatchingPosition(market, account, position) {
     return account.baseBorrowed !== true && approxEqual(marketBalance(account), position.balanceBefore + position.qty)
       && (account.baseBalance >= position.qty || approxEqual(account.baseBalance, position.qty));
   }
-  const remote = account.position;
-  return remote?.positionIdx === 0 && remote.side === position.side && approxEqual(remote.qty, position.qty)
+  const slots = futuresSlots(account);
+  const idx = position.positionIdx ?? 0;
+  const remote = slots?.find(p => p.positionIdx === idx);
+  return slots?.every(p => p.positionIdx === idx || p.qty === 0)
+    && remote?.side === position.side && approxEqual(remote.qty, position.qty)
     && remote.seq === position.seq && positive(remote.averagePrice)
     && Math.abs(remote.averagePrice - position.entryPrice) <= Number(position.priceStep) / 2;
 }
@@ -113,10 +143,15 @@ function unrealized(position, quote, market) {
 }
 
 class ExchangeBook {
-  constructor(root, { environment, market, bybit, now, monotonicNow, scanner, scanSettings, readCredentials, log = () => {} }) {
+  constructor(root, { environment, market, bybit, now, monotonicNow, scanner, scanSettings, strategySelection, poloqFlow, readCredentials, log = () => {} }) {
     if (!EXCHANGE_PROFILES.includes(environment) || !EXCHANGE_MARKETS.includes(market)) throw commandError("Nieprawidłowy automat Bybit.");
-    Object.assign(this, { environment, market, bybit, now, monotonicNow, readCredentials, log });
-    this.scanner = scanner ?? new ExchangeScanner({ market, bybit, now, scanSettings: () => scanSettings?.(environment, market) });
+    Object.assign(this, { environment, market, bybit, now, monotonicNow, poloqFlow, readCredentials, log });
+    this.strategySelection = () => strategySelection?.(environment, market);
+    this.poloqArmed = false;
+    this.scalpMinutes = null;
+    this.scanner = scanner ?? new ExchangeScanner({ environment, market, bybit, now, scanSettings: () => scanSettings?.(environment, market),
+      strategySelection: this.strategySelection, poloqFlow, allowLivePoloq: () => this.allowsLivePoloq() });
+    this.scalpScanner = environment === "demo-trading" ? new ScalpDemoScanner({ market, bybit, now, poloqFlow }) : null;
     this.running = this.protecting = this.closed = this.closeRequested = this.readRequested = this.submitting = false;
     this.auth = this.account = this.job = this.controller = this.lastScan = this.lastReadFailure = this.mark = this.runUid = this.fatal = null;
     this.nextAt = this.nextScanAt = 0;
@@ -167,6 +202,10 @@ class ExchangeBook {
     return this.state.days[dayKey(this.now(), uid)] ?? { net: 0, locked: false };
   }
 
+  poloqSelected() { return this.strategySelection()?.includes("poloq") === true; }
+
+  allowsLivePoloq() { return this.running && this.poloqArmed && this.poloqSelected(); }
+
   snapshot() {
     const { config, pending, orders, position, fundingReview } = this.state;
     const { net, locked } = this.daily();
@@ -174,13 +213,17 @@ class ExchangeBook {
     const openPnl = position && liveQuote(mark, position.symbol, this.now()) && mark.time >= position.openedAt
       ? unrealized(position, mark, this.market) : null;
     const performance = exchangePerformance(this.state, this.market, openPnl);
+    const scalpMinutes = this.scalpMinutes ?? position?.scalpMinutes ?? pending?.scalpMinutes ?? null;
     const viewPosition = position ? { symbol: position.symbol, side: position.side, qty: position.qty,
+      ...(position.positionIdx === undefined ? {} : { positionIdx: position.positionIdx }),
       ...protectionView(position),
-      maxHoldMinutes: holdMinutes(position), holdDeadline: holdDeadline(position),
+      maxHoldMinutes: position.scalpMinutes ?? holdMinutes(position), holdDeadline: exitAt(position),
       entryPrice: position.entryPrice, openedAt: position.openedAt, unrealizedPnl: openPnl } : null;
     return structuredClone({ environment: this.environment, market: this.market,
       config: config ? { maxHoldMinutes: DEFAULT_HOLD_MINUTES, ...config } : null,
       running: this.running, protecting: this.protecting, closing: this.closeRequested, status: this.status, reasonCode: this.reasonCode, message: STATUS_TEXT[this.reasonCode],
+      scalpDemo: scalpMinutes !== null, scalpMinutes,
+      poloqSelected: this.poloqSelected(), poloqArmed: this.poloqArmed,
       account: this.account, performance, position: viewPosition, pending: orderView(pending), orders: orders.slice(0, 100).map(orderView),
       netToday: net, day: new Date(dayAt(this.now())).toISOString().slice(0, 10), dayLocked: locked,
       fundingPending: Boolean(fundingReview), lastScan: this.lastScan, lastReadFailure: this.lastReadFailure });
@@ -195,13 +238,26 @@ class ExchangeBook {
     return this.snapshot();
   }
 
-  start(confirmed) {
+  start(confirmed, poloqConfirmed = false, scalpMinutes = null) {
     if (this.fatal) throw this.fatal;
     if (confirmed !== true || !this.state.config) throw commandError("Zapisz limity i potwierdź uruchomienie automatu.");
     if (this.closeRequested) throw commandError("Zaczekaj na zakończenie zamykania pozycji.");
+    if (scalpMinutes !== null && (this.environment !== "demo-trading" || !validScalpMinutes(scalpMinutes))) {
+      throw commandError("Scalping wymaga konta Bybit Demo i horyzontu 1, 3 lub 5 minut.");
+    }
+    const trackedHorizon = this.state.position?.scalpMinutes ?? this.state.pending?.scalpMinutes ?? null;
+    if (this.running && this.scalpMinutes !== scalpMinutes || this.protecting && trackedHorizon !== scalpMinutes
+      || (this.state.position || this.state.pending) && trackedHorizon !== scalpMinutes) {
+      throw commandError("Najpierw wstrzymaj bieżący automat i rozlicz jego pozycję lub zlecenie.");
+    }
+    if (poloqConfirmed === true && (this.environment !== "live-trading" || !this.poloqSelected())) {
+      throw commandError("Wybierz Poloq strategy w ustawieniach tego rynku Live przed jej potwierdzeniem.");
+    }
     if (!this.running) {
       this.protecting = false;
       this.running = true;
+      this.scalpMinutes = scalpMinutes;
+      this.poloqArmed = poloqConfirmed === true;
       this.auth = this.account = this.runUid = null;
       this.nextAt = this.nextScanAt = 0;
       this.transition("checking", "checking");
@@ -221,6 +277,10 @@ class ExchangeBook {
   stopActivity({ protecting = false, finishSubmission = false } = {}) {
     const wasActive = this.running || this.closeRequested || (this.protecting && !protecting);
     this.running = this.closeRequested = this.readRequested = false;
+    this.poloqArmed = false;
+    this.scalpMinutes = null;
+    this.scanner.poloqFlow?.unwatch?.(this.market);
+    this.scalpScanner?.stop();
     this.protecting = protecting;
     this.auth = this.runUid = null;
     if (!protecting) this.mark = null;
@@ -282,7 +342,7 @@ class ExchangeBook {
     let reason = "exchange-error";
     if (code === "BYBIT_RATE_LIMITED") reason = "rate-limit";
     else if (code === "BYBIT_TIME_SYNC") reason = "clock-sync";
-    else if (code === "quote-stale") reason = code;
+    else if (code === "quote-stale" || code === "order-mismatch") reason = code;
     else if (blocked.has(code)) reason = code;
     else if (/^(?:LIVE|DEMO)_(?:AUTH|KEY_ENVIRONMENT)$/.test(code) || /TRADE_PERMISSION_REQUIRED/.test(code)) reason = "key-error";
     else if (/CREDENTIALS_/.test(code)) reason = "credentials-error";
@@ -320,7 +380,7 @@ class ExchangeBook {
     signal.throwIfAborted();
     if (this.state.pending) return this.reconcile(client, auth, signal);
     if (this.state.fundingReview) return this.reviewFunding(client, auth, signal);
-    if (this.state.position) return this.monitorPosition(client, auth, signal, refresh);
+    if (this.state.position) return this.monitorPosition(client, auth, signal);
     this.closeRequested = false;
     this.protecting = false;
     if (refresh) return this.readReadiness(client, auth, signal);
@@ -343,7 +403,7 @@ class ExchangeBook {
     if (!liveQuote(quote, symbol, this.now())) throw Object.assign(issue("BYBIT_INVALID_RESPONSE"), { readStage: "quote" });
     this.lastReadFailure = null;
     if (this.market === "futures") {
-      const reason = account.positionMode === "hedge" ? "futures-hedge-mode" : !marketModeOK(account) ? "futures-mode" : null;
+      const reason = account.positionMode === "hedge" && !hedgeSlots(account) ? "futures-hedge-mode" : !marketModeOK(account) ? "futures-mode" : null;
       if (reason) {
         this.emit("state-transition", { status: "waiting", reasonCode: reason, symbol });
         return this.transition("waiting", reason);
@@ -361,9 +421,10 @@ class ExchangeBook {
   }
 
   async scanEntries(client, auth, signal) {
-    this.nextScanAt = this.monotonicNow() + SCAN_MS;
-    this.transition("running", "scanning");
-    const scan = await this.scanner.scan({ signal });
+    const scalp = this.environment === "demo-trading" && validScalpMinutes(this.scalpMinutes);
+    this.nextScanAt = this.monotonicNow() + (scalp ? DEMO_SCALP_SCAN_MS : SCAN_MS);
+    this.transition("running", scalp ? "scalp-scanning" : "scanning");
+    const scan = await (scalp ? this.scalpScanner : this.scanner).scan({ signal, config: this.state.config });
     signal.throwIfAborted();
     if (!this.running) return;
     if (scan.errorCode === "BYBIT_RATE_LIMITED") throw issue(scan.errorCode);
@@ -371,20 +432,30 @@ class ExchangeBook {
     this.lastScan = { time: scan.time, checked: scan.checked, candidate: null, reason: scan.reason,
       errorCode: scan.errorCode ?? null, reviewed: Array.isArray(scan.reviewed) ? scan.reviewed.slice(0, 48) : [] };
     if (scan.errorCode) this.emit("scan-error", { errorCode: scan.errorCode, reasonCode: "scan-unavailable" });
-    else this.emit("scan-complete", { time: scan.time, analyzed: scan.checked, eligible: scan.candidates.length, complete: true });
+    else this.emit("scan-complete", { time: scan.time, analyzed: scan.checked, eligible: scan.candidates.length, complete: true,
+      candidates: this.lastScan.reviewed.map(({ symbol, side, score, costPct, eligible, reason }) => ({
+        symbol, side, netPct: score, costPct, eligible, reason
+      })) });
     if (!choices.length) return this.transition("waiting", "no-signal");
     for (const candidate of choices) {
-      this.lastScan.candidate = { symbol: candidate.symbol, side: candidate.side, score: candidate.score };
+      this.lastScan.candidate = { symbol: candidate.symbol, side: candidate.side, score: candidate.score,
+        ...(typeof candidate.strategy === "string" ? { strategy: candidate.strategy } : {}) };
       const reason = await this.checkEntry(client, auth, signal, candidate, scan.time);
       signal.throwIfAborted();
+      const rejectionCode = reason === "order-rejected" ? this.state.orders[0]?.exchangeCode : null;
+      const detail = reason ? reasonText(reason, reason) + (Number.isInteger(rejectionCode) ? " Bybit " + rejectionCode : "") : null;
+      this.poloqFlow?.recordEntry?.(this.environment, this.market, candidate.symbol, candidate.side,
+        this.now(), reason ? "blocked" : this.state.pending ? "sent" : "accepted",
+        reason ? detail : this.state.pending ? "Zlecenie wysłano do sprawdzenia przez Bybit." : "Sygnał przeszedł ocenę. Sprawdź historię zleceń.");
       if (!reason) {
         const row = this.lastScan.reviewed.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
         if (row) row.reason = this.state.pending ? "Zlecenie wysłano do sprawdzenia przez Bybit." : "Sygnał przeszedł ocenę, sprawdź historię zleceń.";
         return;
       }
-      this.lastScan.reason = STATUS_TEXT[reason];
+      this.lastScan.reason = detail;
       const row = this.lastScan.reviewed.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
-      if (row) { row.eligible = false; row.reason = reasonText(reason, reason); }
+      if (row) { row.eligible = false; row.reason = detail; }
+      if (reason === "order-rejected") return;
       this.transition("waiting", reason);
       if (reason === "futures-hedge-mode" || reason === "futures-mode") {
         this.emit("state-transition", { status: "waiting", reasonCode: reason, symbol: candidate.symbol });
@@ -393,7 +464,12 @@ class ExchangeBook {
   }
 
   async checkEntry(client, auth, signal, candidate, time) {
-    if (!this.running || !timestamp(time) || time < this.now() - MAX_QUOTE_AGE
+    const scalp = candidate.strategy === "scalp-demo";
+    if (scalp && (this.environment !== "demo-trading" || !validScalpMinutes(this.scalpMinutes))) return "scalp-flow-stale";
+    if (this.environment === "live-trading" && candidate.strategy === "poloq" && !this.allowsLivePoloq()) {
+      return "poloq-observation-only";
+    }
+    if (!this.running || !freshMarketTime(time, this.now())
         || !match(candidate.symbol, SYMBOL) || !["long", "short"].includes(candidate.side)
         || (this.market === "spot" && candidate.side !== "long")) return "quote-stale";
     const bar = Math.floor(time / BAR_MS) * BAR_MS;
@@ -406,10 +482,11 @@ class ExchangeBook {
     ]);
     signal.throwIfAborted();
     this.lastReadFailure = null;
-    if (this.market === "futures" && account.positionMode === "hedge") return "futures-hedge-mode";
+    if (this.market === "futures" && account.positionMode === "hedge" && !hedgeSlots(account)) return "futures-hedge-mode";
     if (account.hasOpenOrders !== false || (this.market === "spot"
-      ? !onlyTrackedSpotResidual(account, this.state.orders, auth.uid, symbol) : account.position?.qty !== 0)) return "account-busy";
-    if (this.market === "futures" && !marketModeOK(account)) return "futures-mode";
+      ? !onlyTrackedSpotResidual(account, this.state.orders, auth.uid, symbol)
+      : !futuresSlots(account)?.every(p => p.qty === 0))) return "account-busy";
+    if (this.market === "futures" && !marketModeOK(account, side)) return "futures-mode";
     const quote = await client.tradingQuote(this.market, symbol, { signal });
     signal.throwIfAborted();
     if (!liveQuote(quote, symbol, this.now()) || !this.running || Math.floor(quote.time / BAR_MS) * BAR_MS !== bar) return "quote-stale";
@@ -421,7 +498,8 @@ class ExchangeBook {
     const current = long ? quote.ask : quote.bid;
     const { config } = this.state;
     const drift = Math.abs(current / reference - 1);
-    const edge = Math.min(candidate.score, config.trailActivationPct - candidate.costPct) - 100 * drift - config.slippageBps / 50;
+    const edge = Math.min(candidate.score, (scalp ? SCALP_TARGET_PCT : config.trailActivationPct) - candidate.costPct)
+      - 100 * drift - config.slippageBps / 50;
     if (!positive(reference) || !positive(edge) || drift > MAX_DRIFT) return "no-edge";
     if (!positive(account.availableQuote)) return "order-minimum";
     const cap = entryCapacity(this.market, config, account.availableQuote, this.daily().net, side);
@@ -431,13 +509,14 @@ class ExchangeBook {
       quote.bid * (1 - config.stopLossPct / 100 - config.slippageBps / 10_000))) return "order-minimum";
     const attempts = { bar, symbols: [...(prior?.bar === bar ? prior.symbols : []), symbol] };
     this.lastScan.reason = null;
-    await this.submit(client, auth, signal, { kind: "open", direction: side, symbol, base: rules.base, ticket,
+    const blocked = await this.submit(client, auth, signal, { kind: "open", direction: side, symbol, base: rules.base, ticket,
+      ...(this.market === "futures" && account.positionMode === "hedge" ? { positionIdx: side === "long" ? 1 : 2 } : {}),
       balanceBefore: this.market === "spot" ? marketBalance(account) : 0, fundingDue: this.market === "futures" ? quote.nextFundingAt : null,
-      reason: "signal", attempts });
-    return null;
+      reason: "signal", attempts, strategy: candidate.strategy, quote, signalTime: time });
+    return blocked ?? null;
   }
 
-  async monitorPosition(client, auth, signal, refresh) {
+  async monitorPosition(client, auth, signal) {
     let position = this.state.position;
     const { symbol, side } = position;
     const [quote, account] = await Promise.all([
@@ -452,8 +531,6 @@ class ExchangeBook {
     }
     this.mark = quote;
     if (!this.running && !this.closeRequested && !this.protecting) return this.transition("stopped", "connected");
-    const openReason = position.protection.trailActive ? "trailing-active" : "position-open";
-    if (refresh) return this.transition(this.running ? "running" : this.protecting ? "protecting" : "checking", this.closeRequested ? "close-requested" : openReason);
     const protection = (this.running || this.protecting) && !position.exitReason ? advanceProtection(position.protection, side, quote) : position.protection;
     const fundingDue = position.fundingDue !== null && timestamp(quote.nextFundingAt)
       ? Math.min(position.fundingDue, quote.nextFundingAt) : position.fundingDue;
@@ -474,7 +551,9 @@ class ExchangeBook {
       else if (exposure > config.exposureLimit) reason = "exposure";
       else if (stopTriggered(protection, side, quote)) reason = protection.trailActive ? "trailing-stop" : "stop-loss";
       else if (fundingDue !== null && this.now() >= fundingDue - FUNDING_BUFFER) reason = "funding";
-      else if (!protection.trailActive && this.now() >= holdDeadline(position)) reason = "time-limit";
+      else if (position.scalpMinutes && (side === "long" ? quote.bid / position.entryPrice - 1
+        : 1 - quote.ask / position.entryPrice) * 100 >= SCALP_TARGET_PCT) reason = "scalp-target";
+      else if ((position.scalpMinutes || !protection.trailActive) && this.now() >= exitAt(position)) reason = "time-limit";
       if (reason) {
         position = { ...position, exitReason: reason };
         this.commit({ ...this.state, position }, "exchange-protective-exit");
@@ -498,6 +577,7 @@ class ExchangeBook {
       slippageBps: config.slippageBps, reduceOnly: this.market === "futures" });
     if (!ticket) return this.transition("waiting", "order-minimum");
     await this.submit(client, auth, signal, { kind: "close", direction: side, symbol, base: rules.base, ticket,
+      ...(position.positionIdx === undefined ? {} : { positionIdx: position.positionIdx }),
       balanceBefore: position.balanceBefore, fundingDue: position.fundingDue, reason });
   }
 
@@ -505,17 +585,43 @@ class ExchangeBook {
     signal.throwIfAborted();
     if (!this.running && !(intent.kind === "close" && (this.closeRequested || this.protecting))) return;
     const { kind, direction, symbol, base, reason, ticket, balanceBefore, fundingDue, attempts } = intent;
+    if (kind === "open" && intent.strategy === "poloq") {
+      if (this.environment === "live-trading" && !this.allowsLivePoloq()) return "poloq-observation-only";
+      if (this.poloqFlow?.isFresh?.(this.market, symbol, direction, this.now()) !== true) return "poloq-flow-stale";
+    }
+    const scalpMinutes = kind === "open" && intent.strategy === "scalp-demo" ? this.scalpMinutes
+      : kind === "close" ? this.state.position?.scalpMinutes ?? null : null;
+    if (kind === "open" && intent.strategy === "scalp-demo") {
+      if (this.environment !== "demo-trading" || !validScalpMinutes(scalpMinutes) || !this.running) return "scalp-flow-stale";
+      const current = await this.scalpScanner.assess(client, symbol, Number(ticket.qty) * Number(ticket.price), signal);
+      signal.throwIfAborted();
+      const quote = intent.quote, entry = direction === "long" ? current.book?.ask : current.book?.bid;
+      const reference = direction === "long" ? quote.ask : quote.bid;
+      const cost = (current.book?.spreadPct ?? Infinity) + COST_BUFFER[this.market] * 200 + this.state.config.slippageBps / 50;
+      if (!this.running || this.scalpMinutes !== scalpMinutes || !liveQuote(quote, symbol, this.now())
+          || current.reason || current.side !== direction || !(cost + 100 * Math.abs(entry / reference - 1) < SCALP_TARGET_PCT)
+          || (direction === "long" ? entry > Number(ticket.price) : entry < Number(ticket.price))) return "scalp-flow-stale";
+    }
+    const sentAt = this.now();
+    if (kind === "open") {
+      if (!freshMarketTime(intent.signalTime, sentAt) || !liveQuote(intent.quote, symbol, sentAt)
+          || Math.floor(sentAt / BAR_MS) * BAR_MS !== attempts.bar) return "quote-stale";
+      if (this.market === "futures" && fundingDue - sentAt <= FUNDING_BUFFER) return "funding-close";
+    }
     const previousAttempts = this.state.attempts;
     const linkId = "px" + randomBytes(16).toString("hex");
     const pending = { uid: auth.uid, kind, direction, side: expectedSide(kind, direction), symbol, base,
-      ...ticket, linkId, orderId: null, status: "sending", reason, balanceBefore, fundingDue, time: this.now(),
-      config: kind === "open" ? this.state.config : null };
+      ...ticket, linkId, orderId: null, status: "sending", reason, balanceBefore, fundingDue, time: sentAt,
+      ...(intent.positionIdx === undefined ? {} : { positionIdx: intent.positionIdx }),
+      config: kind === "open" ? this.state.config : null,
+      ...(scalpMinutes === null ? {} : { scalpMinutes }) };
     this.commit({ ...this.state, pending, attempts: attempts ?? this.state.attempts }, "exchange-send-intent");
     this.transition("waiting", "order-pending");
     this.submitting = true;
     try {
       const result = await client.tradingSubmit(this.environment, this.market, auth.credentials,
-        { symbol, side: pending.side, qty: pending.qty, price: pending.price, linkId, reduceOnly: this.market === "futures" && kind === "close" },
+        { symbol, side: pending.side, qty: pending.qty, price: pending.price, linkId, reduceOnly: this.market === "futures" && kind === "close",
+          ...(pending.positionIdx === undefined ? {} : { positionIdx: pending.positionIdx }) },
         { signal });
       signal.throwIfAborted();
       if (!match(result?.orderId, ORDER_ID)) throw issue("order-unknown");
@@ -534,7 +640,7 @@ class ExchangeBook {
         if (!this.state.position) this.protecting = false;
         const active = this.running || this.protecting || this.closeRequested;
         this.transition(active ? "waiting" : "stopped", "order-rejected");
-        return;
+        return "order-rejected";
       }
       this.commit({ ...this.state, pending: { ...pending, status: "unknown" } }, "exchange-unknown");
       this.transition("waiting", "order-unknown");
@@ -546,16 +652,38 @@ class ExchangeBook {
 
   async reconcile(client, auth, signal) {
     const order = this.state.pending;
-    const result = await client.tradingFind(this.environment, this.market, auth.credentials,
-      { symbol: order.symbol, linkId: order.linkId, time: order.time }, { signal });
+    const expected = { side: order.side, qty: order.qty, price: order.price, orderId: order.orderId,
+      ...(order.positionIdx === undefined ? {} : { positionIdx: order.positionIdx }),
+      reduceOnly: this.market === "futures" && order.kind === "close" };
+    let result;
+    try {
+      result = await client.tradingFind(this.environment, this.market, auth.credentials,
+        { symbol: order.symbol, linkId: order.linkId, time: order.time, expected }, { signal });
+    } catch (error) {
+      if (error.code === "BYBIT_INVALID_RESPONSE") throw issue("order-mismatch");
+      throw error;
+    }
     signal.throwIfAborted();
-    const trustworthy = result && match(result.orderId, ORDER_ID) && (!order.orderId || result.orderId === order.orderId);
-    if (!trustworthy) return this.transition("waiting", "order-unknown");
+    const qty = Number(order.qty);
+    const filled = result?.filledQty;
+    const trustworthy = result && match(result.orderId, ORDER_ID) && (!order.orderId || result.orderId === order.orderId)
+      && nonnegative(filled) && filled <= qty && filled >= (order.filledQty ?? 0)
+      && (!order.terminalStatus || (result.status === order.terminalStatus && filled === order.filledQty))
+      && (order.status !== "PartiallyFilled" || filled > 0)
+      && (!["New", "Rejected", "Deactivated"].includes(result.status) || filled === 0)
+      && (!["PartiallyFilled", "PartiallyFilledCanceled"].includes(result.status) || (filled > 0 && filled < qty))
+      && (result.status !== "Filled" || filled === qty);
+    if (!trustworthy) return this.transition("waiting", result ? "order-mismatch" : "order-unknown");
     if (!TERMINAL.has(result.status)) {
-      if (!OUTSTANDING.has(result.status)) return this.transition("waiting", "order-unknown");
-      if (order.orderId !== result.orderId || order.status !== result.status) {
-        this.commit({ ...this.state, pending: { ...order, orderId: result.orderId, status: result.status } }, "exchange-open-order");
+      if (!["New", "PartiallyFilled"].includes(result.status)) return this.transition("waiting", "order-unknown");
+      if (order.orderId !== result.orderId || order.status !== result.status || order.filledQty !== filled) {
+        this.commit({ ...this.state, pending: { ...order, orderId: result.orderId, status: result.status, filledQty: filled } }, "exchange-open-order");
       }
+      return this.transition("waiting", "order-pending");
+    }
+    if (result.fills === null) {
+      if (order.status !== "awaiting-fills") this.commit({ ...this.state, pending: { ...order, orderId: result.orderId,
+        status: "awaiting-fills", terminalStatus: result.status, filledQty: filled } }, "exchange-awaiting-fills");
       return this.transition("waiting", "order-pending");
     }
     const next = settleOrder(this.state, result, this.now());
@@ -595,7 +723,7 @@ class ExchangeBook {
 
 const COMMAND_FIELDS = Object.freeze({
   exchangeSnapshot: ["market"], exchangeConfigure: ["market", "config"], exchangeRiskAdvice: ["market", "config"],
-  exchangeStart: ["market", "confirmed"],
+  exchangeStart: ["market", "confirmed"], scalpDemoStart: ["market", "horizonMinutes", "confirmed"],
   exchangeStop: ["market"], exchangeRefresh: ["market"], exchangeClose: ["market", "confirmed"], exchangeConnection: ["action"]
 });
 const EXCHANGE_COMMANDS = Object.keys(COMMAND_FIELDS);
@@ -621,12 +749,16 @@ class ExchangeTrading {
 
   dispatch(command) {
     const { type, environment, market, action } = command;
+    const hasPoloqConfirmation = type === "exchangeStart" && Object.hasOwn(command, "poloqConfirmed");
     if (!EXCHANGE_PROFILES.includes(environment) || !Object.hasOwn(COMMAND_FIELDS, type)
-        || !fields(command, ["type", "environment", ...COMMAND_FIELDS[type]])) throw commandError("Nieprawidłowa operacja automatu Bybit.");
+        || !fields(command, ["type", "environment", ...COMMAND_FIELDS[type],
+          ...(hasPoloqConfirmation ? ["poloqConfirmed"] : [])])
+        || (hasPoloqConfirmation && (environment !== "live-trading" || command.confirmed !== true
+          || typeof command.poloqConfirmed !== "boolean"))) throw commandError("Nieprawidłowa operacja automatu Bybit.");
     if (type === "exchangeConnection") return this.connection(environment, action);
     const book = this.books.get(environment + market);
     if (!EXCHANGE_MARKETS.includes(market) || !book) throw commandError("Wybierz rynek Spot lub Futures.");
-    if ((type === "exchangeStart" || type === "exchangeClose") && this.connectionChanges.has(environment)) {
+    if (["exchangeStart", "scalpDemoStart", "exchangeClose"].includes(type) && this.connectionChanges.has(environment)) {
       throw commandError("Zakończ zmianę klucza Bybit przed uruchomieniem automatu.");
     }
     switch (type) {
@@ -638,7 +770,11 @@ class ExchangeTrading {
           signalRules: { minNetPct: MIN_NET_PCT, minValidationTrades: MIN_VALIDATION_TRADES } };
       }
       case "exchangeConfigure": return book.configure(command.config);
-      case "exchangeStart": return book.start(command.confirmed);
+      case "exchangeStart": return book.start(command.confirmed, hasPoloqConfirmation && command.poloqConfirmed);
+      case "scalpDemoStart": {
+        if (environment !== "demo-trading" || !validScalpMinutes(command.horizonMinutes)) throw commandError("Wybierz horyzont scalpingu Bybit Demo.");
+        return book.start(command.confirmed, false, command.horizonMinutes);
+      }
       case "exchangeStop": return book.stop();
       case "exchangeRefresh": return book.refresh();
       case "exchangeClose": return book.requestClose(command.confirmed);
