@@ -53,6 +53,7 @@ const commands = Object.freeze({
   futuresPaperLeverage: leverage => ({ type: "futuresPaperLeverage", leverage }),
   strategySnapshot: (environment, market) => ({ type: "strategySnapshot", environment, market }),
   saveStrategySelection: (environment, market, selection) => ({ type: "saveStrategySelection", environment, market, selection }),
+  saveStrategyLearning: (environment, market, strategy, mode) => ({ type: "saveStrategyLearning", environment, market, strategy, mode }),
   connectionStatus: environment => ({ type: "connectionStatus", environment }),
   manageConnection: (environment, action) => ({ type: "manageConnection", environment, action }),
   refreshAccount: environment => ({ type: "refreshAccount", environment }),

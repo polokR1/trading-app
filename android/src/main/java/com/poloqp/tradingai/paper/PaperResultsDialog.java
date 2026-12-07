@@ -68,9 +68,12 @@ final class PaperResultsDialog {
     }
 
     private String positionRow(PaperService.Position position) {
+        String take = position.trailingTakeProfitPct() <= 0 ? price(position.take())
+            : Double.isFinite(position.trailingTakeProfitPrice()) ? price(position.trailingTakeProfitPrice())
+            : "czeka na próg";
         return context.getString(R.string.results_position_row, position.symbol(), side(position.side()),
             date.format(new Date(position.openedAt())), price(position.entry()), price(position.mark()),
-            money(position.net()), price(position.stop()), price(position.take()));
+            money(position.net()), price(position.stop()), take);
     }
 
     private String tradeRow(PaperService.Trade trade) {

@@ -4,6 +4,7 @@ const { Store } = require("./store");
 const { SCAN_DEFAULTS, validatePatch } = require("./app-settings");
 const { HOLD_MS, STOP_PCT, TAKE_PCT } = require("./auto-model");
 const { marketHoldLimit } = require("./hold-duration");
+const { validTrailingTakeProfitPct } = require("./trailing-take-profit");
 
 const ENVIRONMENT = "model-settings";
 const SCAN_FIELDS = Object.keys(SCAN_DEFAULTS);
@@ -44,8 +45,11 @@ function modelCommand(command) {
 }
 
 function validateProfile(key, settings) {
-  if (!hasFields(settings, FIELDS[key])) throw invalid();
-  const { maxHoldMinutes, ...values } = settings;
+  const futuresPaper = key === "paper-futures/futures";
+  const hasTrailing = isPlain(settings) && Object.hasOwn(settings, "trailingTakeProfitPct");
+  const fields = futuresPaper && hasTrailing ? [...FIELDS[key], "trailingTakeProfitPct"] : FIELDS[key];
+  if (!hasFields(settings, fields) || hasTrailing && !validTrailingTakeProfitPct(settings.trailingTakeProfitPct)) throw invalid();
+  const { maxHoldMinutes, trailingTakeProfitPct, ...values } = settings;
   if (paper(key)) values[key === "paper-auto/spot" ? "paperSpotHoldMinutes" : "paperFuturesHoldMinutes"] = maxHoldMinutes;
   validatePatch({ settings: values });
 }
@@ -75,7 +79,8 @@ class ModelSettings {
 
   settingsFor(environment, market) {
     const key = modelKey(environment, market);
-    return { ...(this.state.profiles[key] ?? inheritedSettings(key, this.legacy())) };
+    const settings = this.state.profiles[key] ?? inheritedSettings(key, this.legacy());
+    return key === "paper-futures/futures" ? { trailingTakeProfitPct: 0, ...settings } : { ...settings };
   }
 
   hasActiveInheritors(isActive) {
@@ -96,7 +101,10 @@ class ModelSettings {
     const key = modelKey(environment, market);
     validateProfile(key, settings);
     if (running) throw stopFirst();
-    const next = { ...this.state, profiles: { ...this.state.profiles, [key]: { ...settings } } };
+    const previousTrailing = this.state.profiles[key]?.trailingTakeProfitPct;
+    const saved = key === "paper-futures/futures" && previousTrailing !== undefined
+      ? { trailingTakeProfitPct: previousTrailing, ...settings } : { ...settings };
+    const next = { ...this.state, profiles: { ...this.state.profiles, [key]: saved } };
     try { this.revision = this.store.save(next, this.revision, { type: "configure-model", market }); }
     catch {
       throw Object.assign(new Error("Nie zapisano ustawień automatu. Sprawdź lokalny katalog danych."), { code: "STORAGE_ERROR", fatal: true });

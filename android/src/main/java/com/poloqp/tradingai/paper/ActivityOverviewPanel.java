@@ -123,6 +123,7 @@ final class ActivityOverviewPanel {
                 JSONObject entry = entries.optJSONObject(i);
                 if (entry == null) continue;
                 Row row = Row.parse(entry);
+                if ("paper-spot-comparison".equals(row.id()) || "paper-scalp".equals(row.id())) continue;
                 if (!row.id().isBlank() && !row.label().isBlank()) next.add(row);
             }
             long at = report.optLong("at", 0);

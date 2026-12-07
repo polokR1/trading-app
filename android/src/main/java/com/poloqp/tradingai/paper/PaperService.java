@@ -165,11 +165,12 @@ public final class PaperService extends Service {
     }
 
     record Position(String symbol, String side, double entry, double mark, double net, long openedAt,
-                    double stop, double take) {
+                    double stop, double take, double trailingTakeProfitPct, double trailingTakeProfitPrice) {
         static Position read(JSONObject json) throws JSONException {
             return new Position(json.getString("symbol"), json.getString("side"), json.getDouble("entry"),
                 json.optDouble("mark"), json.optDouble("net"), json.getLong("openedAt"),
-                json.getDouble("stop"), json.getDouble("take"));
+                json.getDouble("stop"), json.getDouble("take"),
+                json.optDouble("trailingTakeProfitPct", 0), json.optDouble("trailingTakeProfitPrice"));
         }
     }
 
@@ -186,17 +187,17 @@ public final class PaperService extends Service {
     }
 
     record ModelSettings(double minTurnover, double maxSpreadPct, int analysisSize,
-                         int maxHoldMinutes, double dailyProfitTargetPct, String dailyGoalAction) {
+                         int maxHoldMinutes, double dailyProfitTargetPct, String dailyGoalAction, double trailingTakeProfitPct) {
         static ModelSettings read(JSONObject json) throws JSONException {
             return new ModelSettings(json.getDouble("minTurnover"), json.getDouble("maxSpreadPct"),
                 json.getInt("analysisSize"), json.getInt("maxHoldMinutes"),
-                json.optDouble("dailyProfitTargetPct"), json.optString("dailyGoalAction"));
+                json.optDouble("dailyProfitTargetPct"), json.optString("dailyGoalAction"), json.optDouble("trailingTakeProfitPct", 0));
         }
     }
 
     private record SettingsRequest(String market, String risk, String settings, Consumer<String> done) {}
     private record SettingsResult(Report report, String error) {}
-    private enum ResearchAction { STRATEGY, SAVE, STATUS, START, CANCEL, INSIGHTS, ACTIVITY, CONFIGURE, RISK, SCALP, LEVERAGE,
+    private enum ResearchAction { STRATEGY, SAVE, LEARNING, STATUS, START, CANCEL, INSIGHTS, ACTIVITY, CONFIGURE, RISK, SCALP, LEVERAGE,
         INTELLIGENCE_STATUS, INTELLIGENCE_CONFIGURE, INTELLIGENCE_REFRESH, INTELLIGENCE_STUDY, MODEL_EXPORT, MODEL_IMPORT }
     private record ResearchRequest(ResearchAction action, String market, String value, BiConsumer<JSONObject, String> done) {}
     private record ResearchResult(JSONObject snapshot, String error) {}
@@ -264,6 +265,10 @@ public final class PaperService extends Service {
 
     static void saveStrategy(Context context, int market, JSONArray selection, BiConsumer<JSONObject, String> done) {
         queueResearch(context, new ResearchRequest(ResearchAction.SAVE, marketName(market), selection.toString(), done));
+    }
+
+    static void strategyLearning(Context context, int market, JSONObject options, BiConsumer<JSONObject, String> done) {
+        queueResearch(context, new ResearchRequest(ResearchAction.LEARNING, marketName(market), options.toString(), done));
     }
 
     static void readTraining(Context context, int market, String symbol, BiConsumer<JSONObject, String> done) {
@@ -465,6 +470,7 @@ public final class PaperService extends Service {
                         switch (researchAction) {
                             case 'STRATEGY': report = paperRuntime.strategy(researchMarket); break;
                             case 'SAVE': report = paperRuntime.saveStrategy(researchMarket, JSON.parse(researchValue)); break;
+                            case 'LEARNING': report = paperRuntime.strategyLearning(researchMarket, JSON.parse(researchValue)); break;
                             case 'STATUS': report = researchValue ? paperRuntime.trainingStatus(researchMarket, researchValue)
                                 : paperRuntime.trainingStatus(); break;
                             case 'START': report = paperRuntime.startTraining(JSON.parse(researchValue)); break;

@@ -54,6 +54,8 @@ const STATUS_TEXT = Object.freeze({
   "order-settled": "Wynik zlecenia potwierdzony w historii Bybit.",
   "position-open": "Automat obserwuje pozycję i kontroluje limity.",
   "trailing-active": "Stop kroczący działa. Przesunie się tylko w korzystnym kierunku.",
+  "trailing-take-profit": "Kroczący take profit",
+  "trailing-take-profit-active": "Kroczący take profit działa. Próg przesuwa się tylko w kierunku większego zysku.",
   "position-mismatch": "Stan na giełdzie różni się od zapisu automatu. Sprawdź pozycję i zlecenia w Bybit.",
   "day-limit": "Limit dziennej straty osiągnięty. Nowe wejścia czekają do północy UTC.",
   "no-key": "Dodaj klucz handlowy do wybranego środowiska.",
@@ -243,7 +245,7 @@ class ExchangeBook {
     if (confirmed !== true || !this.state.config) throw commandError("Zapisz limity i potwierdź uruchomienie automatu.");
     if (this.closeRequested) throw commandError("Zaczekaj na zakończenie zamykania pozycji.");
     if (scalpMinutes !== null && (this.environment !== "demo-trading" || !validScalpMinutes(scalpMinutes))) {
-      throw commandError("Scalping wymaga konta Bybit Demo i wyboru czasu pozycji od 1 do 240 minut z listy.");
+      throw commandError("Scalping wymaga konta Bybit Demo i wyboru czasu pozycji od 1 do 2880 minut z listy.");
     }
     const trackedHorizon = this.state.position?.scalpMinutes ?? this.state.pending?.scalpMinutes ?? null;
     if (this.running && this.scalpMinutes !== scalpMinutes || this.protecting && trackedHorizon !== scalpMinutes
@@ -552,13 +554,14 @@ class ExchangeBook {
     this.mark = quote;
     if (!this.running && !this.closeRequested && !this.protecting) return this.transition("stopped", "connected");
     const protection = (this.running || this.protecting) && !position.exitReason ? advanceProtection(position.protection, side, quote) : position.protection;
+    const trailingExit = protection.trailingTakeProfitPct ? "trailing-take-profit" : "trailing-stop";
     const fundingDue = position.fundingDue !== null && timestamp(quote.nextFundingAt)
       ? Math.min(position.fundingDue, quote.nextFundingAt) : position.fundingDue;
     if (protection !== position.protection || fundingDue !== position.fundingDue) {
       const tightened = protection.stopPrice !== position.protection.stopPrice;
       position = { ...position, protection, fundingDue };
       this.commit({ ...this.state, position }, tightened ? "exchange-trail-advance" : "exchange-position-mark");
-      if (tightened) this.emit("state-transition", { reasonCode: "trailing-stop", symbol, stopPrice: protection.stopPrice });
+      if (tightened) this.emit("state-transition", { reasonCode: trailingExit, symbol, stopPrice: protection.stopPrice });
     }
     const { config } = this.state;
     const net = unrealized(position, quote, this.market);
@@ -569,9 +572,9 @@ class ExchangeBook {
     else if (!reason) {
       if (dailyHit) reason = "daily-loss";
       else if (exposure > config.exposureLimit) reason = "exposure";
-      else if (stopTriggered(protection, side, quote)) reason = protection.trailActive ? "trailing-stop" : "stop-loss";
+      else if (stopTriggered(protection, side, quote)) reason = protection.trailActive ? trailingExit : "stop-loss";
       else if (fundingDue !== null && this.now() >= fundingDue - FUNDING_BUFFER) reason = "funding";
-      else if (position.scalpMinutes && (side === "long" ? quote.bid / position.entryPrice - 1
+      else if (position.scalpMinutes && !protection.trailingTakeProfitPct && (side === "long" ? quote.bid / position.entryPrice - 1
         : 1 - quote.ask / position.entryPrice) * 100 >= SCALP_TARGET_PCT) reason = "scalp-target";
       else if (this.now() >= exitAt(position)) reason = "time-limit";
       if (reason) {
@@ -579,7 +582,8 @@ class ExchangeBook {
         this.commit({ ...this.state, position }, "exchange-protective-exit");
       }
     }
-    const status = protection.trailActive ? "trailing-active" : "position-open";
+    const status = !protection.trailActive ? "position-open"
+      : protection.trailingTakeProfitPct ? "trailing-take-profit-active" : "trailing-active";
     if (!reason && this.market === "futures") return this.transition(this.running ? "running" : "protecting", status);
     const rules = await client.tradingInstrument(this.market, symbol, { signal });
     signal.throwIfAborted();

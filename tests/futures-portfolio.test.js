@@ -29,6 +29,34 @@ test("variable Paper leverage reserves only isolated margin without multiplying 
     validate(state);
   }
 });
+test("Futures Paper persists the best executable quote and exits leveraged longs and shorts on retracement", () => {
+  for (const side of ["long", "short"]) {
+    const state = { ...initialize(), leverage: 5 };
+    const open = percentage => openPosition(state, quote(100, 100), figures(state), TIME - 900000, TIME,
+      side, instrument, 2880, 2, percentage);
+    assert.equal(open(0.29), false);
+    assert.equal(open(3.01), false);
+    assert.equal(open(1), true);
+    const sign = side === "long" ? 1 : -1;
+    const quotes = factor => new Map([["BTCUSDT", quote(100 + factor * sign, 100 + factor * sign)]]);
+    assert.equal(closePositions(state, quotes(0.5), TIME + 1000), 0);
+    assert.equal(figures(state).positions[0].trailActive, false);
+    assert.equal(closePositions(state, quotes(5), TIME + 2000), 0, "fixed take profit gives way to trailing");
+    const before = figures(state).positions[0];
+    assert.equal(before.trailingTakeProfitPct, 1);
+    assert.equal(before.trailActive, true);
+    assert.ok(sign * (before.trailingTakeProfitPrice - 100) > 0);
+    const saved = structuredClone(state);
+    validate(saved);
+    assert.equal(closePositions(saved, quotes(3.1), TIME + 1000), 0, "stale quote cannot trigger a persisted trail");
+    assert.equal(closePositions(saved, quotes(4.5), TIME + 3000), 0);
+    assert.equal(figures(saved).positions[0].trailingTakeProfitPrice, before.trailingTakeProfitPrice);
+    assert.equal(closePositions(saved, quotes(3.5), TIME + 4000), 1);
+    assert.equal(saved.trades[0].reason, "Kroczący take profit");
+    assert.ok(saved.trades[0].pnl > 0);
+    validate(saved);
+  }
+});
 test("reserves isolated 1x collateral and closes either direction at executable quotes with both fees", () => {
   for (const side of ["long", "short"]) {
     const state = opened(side);

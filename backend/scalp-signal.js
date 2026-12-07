@@ -1,7 +1,8 @@
 "use strict";
 
 const SCALP_TARGET_PCT = 0.55;
-const validScalpMinutes = value => [1, 3, 5, 15, 30, 60, 120, 240].includes(value);
+const { MAX_HOLD_MINUTES } = require("./hold-duration");
+const validScalpMinutes = value => [1, 3, 5, 15, 30, 60, 120, 240, 480, 720, 1440, MAX_HOLD_MINUTES].includes(value);
 const direction = side => side === "long" ? 1 : -1;
 
 function scalpSignal(market, short, long, book, notionalUsdt) {

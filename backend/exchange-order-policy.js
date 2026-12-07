@@ -1,6 +1,7 @@
 "use strict";
 
 const { validSavedHold } = require("./hold-duration");
+const { validTrailingTakeProfitPct, minimumTrailingActivationPct } = require("./trailing-take-profit");
 
 const SCALE = 10n ** 18n;
 const BPS = 10_000n;
@@ -43,6 +44,11 @@ function validConfig(config, market) {
   if (config && Object.hasOwn(config, "leverage")) {
     if (market !== "futures" || !Number.isInteger(config.leverage) || config.leverage < 1 || config.leverage > 10) return false;
     keys.push("leverage");
+  }
+  if (config && Object.hasOwn(config, "trailingTakeProfitPct")) {
+    if (market !== "futures" || !validTrailingTakeProfitPct(config.trailingTakeProfitPct)
+      || (config.trailingTakeProfitPct !== 0 && (config.leverage ?? 1) <= 1)) return false;
+    keys.push("trailingTakeProfitPct");
   }
   return fields(config, keys) && validSavedHold(config, market) && Object.entries(ranges).every(([key, [min, max]]) => {
     const step = key === "slippageBps" ? 1 : 100;
@@ -123,10 +129,18 @@ function sizingLossFraction(market, config) {
   return config.stopLossPct / 100 + COST_BUFFER[market] * 2 + config.slippageBps / 5000;
 }
 
+function exchangeTrailingCost(config) {
+  return COST_BUFFER.futures + config.slippageBps / 10_000;
+}
+
 function entryCapacity(market, config, freeQuote, realized, direction) {
   const costs = COST_BUFFER[market];
   const worstMove = sizingLossFraction(market, config);
-  const headroom = direction === "long" ? 1 + (config.trailActivationPct + 2 * config.trailDistancePct) / 100 : 1;
+  const distance = config.trailingTakeProfitPct || config.trailDistancePct;
+  const activation = config.trailingTakeProfitPct
+    ? Math.max(config.trailActivationPct, minimumTrailingActivationPct(direction, distance, exchangeTrailingCost(config)))
+    : config.trailActivationPct;
+  const headroom = direction === "long" ? 1 + (activation + 2 * distance) / 100 : 1;
   return Math.min(config.orderLimit, config.exposureLimit / headroom, freeQuote / (1 / (config.leverage ?? 1) + costs),
     (config.dailyLossLimit + Math.min(0, realized)) / worstMove);
 }
@@ -149,4 +163,4 @@ function riskAdvice(market, config) {
 
 module.exports = { EXCHANGE_PROFILES, EXCHANGE_MARKETS, SYMBOL, UID, LINK, ORDER_ID, ORDER_SIDES, SEQUENCE, BAR_MS,
   FUNDING_BUFFER, COST_BUFFER, MAX_QUOTE_AGE, fields, isPlain, number, nonnegative, positive, timestamp, dayAt,
-  approxEqual, freshMarketTime, liveQuote, decimal, validConfig, buildTicket, spotBelowMinimum, entryCapacity, riskAdvice };
+  approxEqual, freshMarketTime, liveQuote, decimal, validConfig, buildTicket, spotBelowMinimum, entryCapacity, riskAdvice, exchangeTrailingCost };

@@ -53,10 +53,10 @@ test("existing Application Settings keep the forecast horizon and store separate
 
   let settings = new AppSettings(root);
   try {
-    assert.equal(settings.snapshot().settings.paperSpotHoldMinutes, 1440);
-    assert.equal(settings.snapshot().settings.paperFuturesHoldMinutes, 240);
+    assert.equal(settings.snapshot().settings.paperSpotHoldMinutes, 2880);
+    assert.equal(settings.snapshot().settings.paperFuturesHoldMinutes, 2880);
     assert.throws(() => settings.save({ settings: { paperSpotHoldMinutes: 61 } }), { code: "VALIDATION_ERROR" });
-    assert.throws(() => settings.save({ settings: { paperFuturesHoldMinutes: 255 } }), {code:"VALIDATION_ERROR"});
+    assert.throws(() => settings.save({ settings: { paperFuturesHoldMinutes: 2895 } }), {code:"VALIDATION_ERROR"});
     settings.save({ settings: { paperSpotHoldMinutes: 1440 } });
     settings.save({ settings: { paperSpotHoldMinutes: 90, paperFuturesHoldMinutes: 120 } });
   } finally { settings.close(); }
@@ -71,11 +71,19 @@ test("existing Application Settings keep the forecast horizon and store separate
   } finally { settings.close(); }
 });
 
-test("Spot 24-hour limit holds through 23:59 and exits on a fresh quote at the deadline", () => {
-  const state = spot.initialize();
-  assert.ok(spot.openPosition(state, pair, spot.figures(state, quotes), TIME, TIME, 1440));
-  const saved = structuredClone(state);
-  spot.validate(saved);
-  assert.equal(spot.closePositions(saved, quotes, TIME + 1439 * MINUTE), 0);
-  assert.equal(spot.closePositions(saved, quotes, TIME + 1440 * MINUTE), 1);
+test("Paper Spot and Futures accept 48 hours and require an executable quote to enforce it", () => {
+  for (const book of [spot, futures]) {
+    const state = book.initialize();
+    const view = book.figures(state, quotes);
+    const enter = minutes => book === spot ? book.openPosition(state, pair, view, TIME, TIME, minutes)
+      : book.openPosition(state, pair, view, TIME, TIME, "long", rules, minutes);
+    assert.equal(enter(2895), false);
+    assert.equal(enter(2880), true);
+    const saved = structuredClone(state);
+    book.validate(saved);
+    assert.equal(book.closePositions(saved, quotes, TIME + 2879 * MINUTE), 0);
+    assert.equal(book.closePositions(saved, new Map(), TIME + 2880 * MINUTE), 0);
+    assert.equal(book.closePositions(saved, quotes, TIME + 2880 * MINUTE), 1);
+    assert.equal(saved.trades[0].reason, book.EXIT_REASONS.time);
+  }
 });

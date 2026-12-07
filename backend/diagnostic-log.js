@@ -58,7 +58,7 @@ const REASON_TEXT = Object.freeze({
   "Model regresyjny nie spełnia warunków.": "model-validation-insufficient",
   "Sygnał modelu regresyjnego.": "model-ready",
   "Brak danych do obliczenia sygnału wybranej strategii.": "strategy-data-unavailable",
-  "Stop loss": "stop-loss", "Take profit": "take-profit", "Limit czasu": "time-limit",
+  "Stop loss": "stop-loss", "Take profit": "take-profit", "Kroczący take profit": "trailing-take-profit", "Limit czasu": "time-limit",
   "Limit obsunięcia": "drawdown", "Dzienny cel zysku": "daily-goal",
   "Likwidacja izolowana (symulacja)": "liquidation"
 });

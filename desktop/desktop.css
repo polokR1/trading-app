@@ -256,7 +256,7 @@ footer p { margin-bottom: 0; }
 .section-navigation button:focus-visible { outline: 2px solid #8fdcfa; outline-offset: -3px; }
 .research-open #standard-dashboard, .research-open #auto-panel, .research-open #futures-auto-panel,
 .research-open #exchange-auto-panel { display: none !important; }
-.scalp-open #standard-dashboard, .scalp-open #auto-panel, .scalp-open #futures-auto-panel { display: none !important; }
+.scalp-open #standard-dashboard, .scalp-open #auto-panel, .scalp-open #futures-auto-panel, .scalp-open #exchange-auto-panel { display: none !important; }
 .dashboard-grid > div:not(:has(> section:not([hidden]):not(.subtab-filtered))) { display: none; }
 .dashboard-grid:has(> .subtab-filtered), .dashboard-grid:not(:has(> div > section:not([hidden]):not(.subtab-filtered))) { grid-template-columns: minmax(0, 1fr); }
 .dashboard-grid:not(:has(> section:not([hidden]):not(.subtab-filtered), > div > section:not([hidden]):not(.subtab-filtered))) { display: none; }

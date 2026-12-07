@@ -16,7 +16,6 @@
   <script defer src="strategy-ui.js"></script>
   <script defer src="poloq-train-ui.js"></script>
   <script defer src="exchange-ui.js"></script>
-  <script defer src="spot-study-ui.js"></script>
   <script defer src="navigation-ui.js"></script>
   <script defer src="research-center-ui.js"></script>
   <script defer src="market-intelligence-ui.js"></script>
@@ -34,7 +33,6 @@
       <div class="home-grid">
         <button id="home-spot" data-profile="paper-spot" type="button" class="home-action"><strong>Auto Spot</strong><span>Symulacja kupna i sprzedaży za wirtualne USDT.</span><small class="profile-total"></small></button>
         <button id="home-futures" data-profile="paper-futures" type="button" class="home-action"><strong>Auto Futures</strong><span>Symulacja pozycji long i short z depozytem.</span><small class="profile-total"></small></button>
-        <button id="home-scalping" data-profile="paper-scalp" type="button" class="home-action"><strong>Auto Scalping</strong><span>Symulacja krótkich sygnałów z publicznych transakcji i arkusza.</span><small class="profile-total"></small></button>
         <button id="home-demo-spot" data-profile="demo-spot" type="button" class="home-action"><strong>Demo Spot</strong><span>Zlecenia Spot na koncie demonstracyjnym Bybit.</span><small class="profile-total"></small></button>
         <button id="home-demo-futures" data-profile="demo-futures" type="button" class="home-action"><strong>Demo Futures</strong><span>Kontrakty na koncie demonstracyjnym Bybit.</span><small class="profile-total"></small></button>
         <button id="home-live-spot" data-profile="live-spot" type="button" class="home-action"><strong>Live Spot</strong><span>Rzeczywisty rachunek Spot. Start wymaga potwierdzenia.</span><small class="profile-total"></small></button>
@@ -58,12 +56,8 @@
         <p id="workspace-launch-note" class="muted hint">Wybór trybu otwiera sterowanie automatem.</p>
       </section>
     <nav class="mode-tabs" aria-label="Rachunki Paper i środowiska Bybit">
-      <button id="paper-tab" type="button" class="active" aria-pressed="true">Paper · syntetyczny</button>
-      <button id="paper-market-tab" type="button" aria-pressed="false">Paper · notowania Bybit</button>
       <button id="paper-auto-tab" data-environment="paper-auto" type="button" aria-controls="auto-panel" aria-pressed="false">Auto Paper</button>
       <button id="paper-futures-tab" type="button" aria-controls="futures-auto-panel" aria-pressed="false">Auto Futures Paper</button>
-      <button id="bybit-demo-tab" type="button" aria-pressed="false">Bybit Demo</button>
-      <button id="live-tab" type="button" aria-pressed="false">Live · podgląd</button>
       <button id="exchange-auto-tab" type="button" aria-controls="exchange-auto-panel" aria-pressed="false">Automat Bybit</button>
       <button id="research-center-tab" type="button" aria-controls="research-center" aria-pressed="false">Poloq · Centrum</button>
       <button id="market-intelligence-tab" type="button" aria-controls="market-intelligence" aria-pressed="false">Market Intelligence</button>
@@ -71,42 +65,19 @@
 
     <div id="operation-feedback" class="operation-feedback" role="status" aria-live="polite" hidden><strong id="operation-title"></strong><span id="operation-detail"></span></div>
     <nav id="section-navigation" class="section-navigation" aria-label="Podzakładki wybranego środowiska" data-i18n-skip></nav>
-    <div id="standard-dashboard">
+    <div hidden inert>
+      <button id="paper-tab" type="button" class="active" aria-pressed="true">Paper · syntetyczny</button>
+      <button id="paper-market-tab" type="button" aria-pressed="false">Paper · notowania Bybit</button>
+      <button id="bybit-demo-tab" type="button" aria-pressed="false">Bybit Demo</button>
+      <button id="live-tab" type="button" aria-pressed="false">Live · podgląd</button>
+    </div>
+    <div id="standard-dashboard" hidden>
     <section class="toolbar" aria-label="Środowisko, rynek i sterowanie">
       <div><h2 id="environment-heading">Paper · syntetyczny</h2><p id="market-states" class="muted hint">Wczytywanie stanu rynków…</p></div>
       <div id="standard-market-controls" class="market-controls">
         <label><span id="market-label">Rynek</span> <select id="market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
         <div id="market-actions" class="actions"><button id="step" type="button" disabled>Następny krok</button><button id="run" type="button" class="primary" disabled>Uruchom rynek</button></div>
       </div>
-    </section>
-    <section id="demo-orders-panel" class="panel demo-orders-panel" hidden aria-labelledby="demo-orders-heading">
-      <div class="panel-head"><div><h2 id="demo-orders-heading">Zlecenia Bybit Demo Spot</h2><p class="muted hint">BTCUSDT · zlecenia Limit · środki demonstracyjne Bybit</p></div><button id="demo-orders-refresh" type="button">Odśwież zlecenia</button></div>
-      <p class="muted hint">Zlecenie trafia na konto Bybit Global Demo. Wykonanie zależy od rynku i jest potwierdzane odczytem giełdy.</p>
-      <div class="demo-order-connection">
-        <p id="demo-order-connection-status" class="connection-state" role="status">Sprawdzanie klucza do zleceń Demo…</p>
-        <div class="actions"><button id="demo-order-key-save" type="button">Dodaj API do zleceń Demo</button><button id="demo-order-key-remove" type="button" disabled>Usuń API do zleceń Demo</button></div>
-        <p class="muted footnote">Utwórz klucz w Bybit → Demo Trading → profil → API z uprawnieniem Spot Trade. Klucz Live nie działa w Demo. Po zapisaniu wybierz Odśwież zlecenia, aby potwierdzić połączenie.</p>
-      </div>
-      <form id="demo-order-form">
-        <fieldset id="demo-order-fields" disabled>
-          <legend class="visually-hidden">Zlecenie Limit BTCUSDT na Bybit Demo</legend>
-          <div class="fields demo-order-fields">
-            <label>Kierunek<select id="demo-order-side"><option value="Buy">Kup BTC</option><option value="Sell">Sprzedaj BTC</option></select></label>
-            <label>Ilość BTC<input id="demo-order-qty" type="text" inputmode="decimal" autocomplete="off" placeholder="0.001" pattern="[0-9]+([.,][0-9]+)?" maxlength="32" required></label>
-            <label>Cena Limit (USDT)<input id="demo-order-price" type="text" inputmode="decimal" autocomplete="off" placeholder="60000" pattern="[0-9]+([.,][0-9]+)?" maxlength="32" required></label>
-          </div>
-          <p class="muted hint"><span>Wartość zlecenia przed prowizją</span> <strong id="demo-order-estimate">—</strong></p>
-          <p class="muted hint">Maksymalna wartość zlecenia wynosi 100 USDT. Jednocześnie można śledzić do pięciu aktywnych zleceń.</p>
-          <button id="demo-order-review" class="primary" type="submit">Sprawdź zlecenie Demo</button>
-        </fieldset>
-      </form>
-      <p id="demo-orders-message" class="action-status" role="status" aria-live="polite">Dodaj klucz Demo do zleceń, aby rozpocząć.</p>
-      <p id="demo-orders-sync" class="muted hint"></p>
-      <p id="demo-orders-empty" class="muted">Brak zapisanych zleceń Demo.</p>
-      <div class="table-wrap">
-        <table id="demo-orders-table" aria-labelledby="demo-orders-heading" hidden><thead><tr><th>Kierunek</th><th>Ilość BTC</th><th>Cena Limit</th><th>Status giełdy</th><th>Wykonana ilość</th><th>Śr. cena wykonania</th><th>Ostatnia zmiana</th><th>Działanie</th></tr></thead><tbody></tbody></table>
-      </div>
-      <p class="muted footnote">Gdy wynik wysłania jest nieznany, użyj Odśwież zlecenia. Ponowne kliknięcie nie wysyła automatycznie drugiego zlecenia.</p>
     </section>
     <p id="environment-notice" class="environment-notice">Ceny są generowane lokalnie. Środki, zlecenia i wyniki są symulowane.</p>
 
@@ -264,31 +235,6 @@
         <div><small>Bieżące obsunięcie*</small><strong id="auto-drawdown">—</strong></div>
       </section>
 
-      <section class="panel auto-section" aria-labelledby="spot-study-heading">
-        <div class="panel-head">
-          <h3 id="spot-study-heading">Porównanie Spot Paper</h3>
-          <div class="actions">
-            <button type="button" class="primary" id="spot-study-start" disabled>Uruchom porównanie</button>
-            <button type="button" id="spot-study-stop" disabled>Zatrzymaj porównanie</button>
-          </div>
-        </div>
-        <p class="muted hint">Dwie równoległe próby na osobnych portfelach symulacji. Po zamknięciu pozycji przez stop loss wariant czeka 240 minut przed kolejnym wejściem na tę samą parę.</p>
-        <p id="spot-study-status" class="connection-state hint" role="status" data-i18n-skip></p>
-        <p id="spot-study-error" class="action-status error" role="alert" data-i18n-skip hidden></p>
-        <div class="table-wrap">
-          <table aria-labelledby="spot-study-heading">
-            <thead>
-              <tr><th scope="col">Model</th><th scope="col">Wynik netto (USDT)</th><th scope="col">Zamknięte pozycje</th><th scope="col">Maksymalne obsunięcie</th><th scope="col">Świece z blokadą powrotu</th></tr>
-            </thead>
-            <tbody>
-              <tr><th scope="row">Próba kontrolna</th><td id="spot-study-control-net">—</td><td id="spot-study-control-closed">—</td><td id="spot-study-control-drawdown">—</td><td id="spot-study-control-blocked">—</td></tr>
-              <tr><th scope="row">Wariant 240 min</th><td id="spot-study-cooldown-net">—</td><td id="spot-study-cooldown-closed">—</td><td id="spot-study-cooldown-drawdown">—</td><td id="spot-study-cooldown-blocked">—</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="muted hint">Ostatni skan <time id="spot-study-scan" data-i18n-skip>—</time></p>
-      </section>
-
       <section id="auto-daily-goal" class="panel auto-section daily-goal-card" aria-labelledby="auto-goal-heading">
         <div class="panel-head"><h3 id="auto-goal-heading">Dzienny cel zysku Auto Paper</h3><span id="auto-goal-action" class="muted">—</span></div>
         <p id="auto-goal-status" class="connection-state hint" role="status">Stan celu niedostępny.</p>
@@ -407,7 +353,7 @@
               <label>Minimalny obrót 24 h (USDT)<input id="paper-spot-model-turnover" type="number" min="100000" max="10000000000" step="100000" aria-describedby="paper-spot-model-turnover-note" required><small id="paper-spot-model-turnover-note">Pary z niższym obrotem w ostatnich 24 godzinach są pomijane.</small></label>
               <label>Maksymalny spread (%)<input id="paper-spot-model-spread" type="number" min="0.01" max="1" step="0.01" aria-describedby="paper-spot-model-spread-note" required><small id="paper-spot-model-spread-note">Różnica między ceną sprzedaży (ask) i kupna (bid) jako procent ceny ask.</small></label>
               <label>Liczba analizowanych par<input id="paper-spot-model-batch" type="number" min="1" max="24" step="1" aria-describedby="paper-spot-model-batch-note" required><small id="paper-spot-model-batch-note">Maksymalna liczba par ocenianych dokładnie podczas jednego skanu.</small></label>
-              <label>Maksymalny czas pozycji (min)<input id="paper-spot-model-hold" type="number" min="60" max="1440" step="15" aria-describedby="paper-spot-model-hold-note" required><small id="paper-spot-model-hold-note">Po tym czasie automat próbuje zamknąć pozycję. Limit zapisuje się przy otwarciu.</small></label>
+              <label>Maksymalny czas pozycji (min)<input id="paper-spot-model-hold" type="number" min="60" max="2880" step="15" aria-describedby="paper-spot-model-hold-note" required><small id="paper-spot-model-hold-note">Po tym czasie automat próbuje zamknąć pozycję. Limit zapisuje się przy otwarciu.</small></label>
             </div>
             <fieldset id="daily-goal-settings" disabled>
               <legend class="visually-hidden">Dzienny cel zysku Auto Paper</legend>
@@ -636,7 +582,8 @@
               <label>Minimalny obrót 24 h (USDT)<input id="paper-futures-model-turnover" type="number" min="100000" max="10000000000" step="100000" aria-describedby="paper-futures-model-turnover-note" required><small id="paper-futures-model-turnover-note">Pary z niższym obrotem w ostatnich 24 godzinach są pomijane.</small></label>
               <label>Maksymalny spread (%)<input id="paper-futures-model-spread" type="number" min="0.01" max="1" step="0.01" aria-describedby="paper-futures-model-spread-note" required><small id="paper-futures-model-spread-note">Różnica między ceną sprzedaży (ask) i kupna (bid) jako procent ceny ask.</small></label>
               <label>Liczba analizowanych par<input id="paper-futures-model-batch" type="number" min="1" max="24" step="1" aria-describedby="paper-futures-model-batch-note" required><small id="paper-futures-model-batch-note">Maksymalna liczba par ocenianych dokładnie podczas jednego skanu.</small></label>
-              <label>Maksymalny czas pozycji (min)<input id="paper-futures-model-hold" type="number" min="60" max="240" step="15" aria-describedby="paper-futures-model-hold-note" required><small id="paper-futures-model-hold-note">Po tym czasie automat próbuje zamknąć pozycję. Limit zapisuje się przy otwarciu.</small></label>
+              <label>Maksymalny czas pozycji (min)<input id="paper-futures-model-hold" type="number" min="60" max="2880" step="15" aria-describedby="paper-futures-model-hold-note" required><small id="paper-futures-model-hold-note">Po tym czasie automat próbuje zamknąć pozycję. Limit zapisuje się przy otwarciu.</small></label>
+              <label>Kroczący take profit (%)<input id="paper-futures-model-trailing-take-profit" type="number" min="0" max="3" step="0.01" value="0" aria-describedby="paper-futures-model-trailing-take-profit-note" required><small id="paper-futures-model-trailing-take-profit-note">Dla dźwigni powyżej 1×. Wpisz 0, aby wyłączyć, albo wybierz odstęp ceny od 0,3% do 3%.</small></label>
             </div>
           </fieldset>
           <div class="actions save-actions">
@@ -879,7 +826,7 @@
           <div><small>Zamknięcia w historii</small><strong id="exchange-performance-trades" data-i18n-skip>—</strong></div>
         </div>
         <p id="exchange-performance-note" class="muted footnote" data-i18n-skip></p>
-        <p class="muted footnote">Są to wyniki wyłącznie zleceń tego automatu z zachowanego dziennika (maksymalnie 300 zleceń), a nie całego rachunku Bybit. Saldo rachunku, środki USDT i wszystkie otwarte pozycje zobaczysz w zakładce Bybit Demo lub Live · podgląd. Brak aktualnej ceny oznaczamy „—”, a nie 0.</p>
+        <p class="muted footnote">Są to wyniki wyłącznie zleceń tego automatu z zachowanego dziennika (maksymalnie 300 zleceń), a nie całego rachunku Bybit. Saldo rachunku, środki USDT i wszystkie otwarte pozycje odczytasz na karcie tego automatu w sekcji Przegląd. Brak aktualnej ceny oznaczamy „—”, a nie 0.</p>
       </section>
 
       <div class="exchange-grid">
@@ -900,7 +847,8 @@
                 <label>Próg uruchomienia stopu kroczącego (%)<input id="exchange-trail-activation" type="number" min="0.10" max="50" step="0.01" aria-describedby="exchange-trail-activation-note" required><small id="exchange-trail-activation-note">Korzystna zmiana ceny od wejścia, która uruchamia stop kroczący.</small></label>
                 <label>Odstęp stopu kroczącego (%)<input id="exchange-trail-distance" type="number" min="0.10" max="20" step="0.01" aria-describedby="exchange-trail-distance-note" required><small id="exchange-trail-distance-note">Odstęp stopu od najlepszej ceny zaobserwowanej po wejściu.</small></label>
                 <label id="exchange-leverage-field">Dźwignia Futures (1–10×)<input id="exchange-leverage" type="number" value="1" min="1" max="10" step="1"><small>Start zezwala ustawić dźwignię na wolnym kontrakcie po sprawdzeniu progu ryzyka.</small></label>
-                <label>Maksymalny czas pozycji (min)<input id="exchange-max-hold" type="number" min="60" max="240" step="15" value="60" aria-describedby="exchange-max-hold-note" required><small id="exchange-max-hold-note">Po upływie limitu automat próbuje zamknąć pozycję. Stop może zadziałać wcześniej.</small></label>
+                <label>Maksymalny czas pozycji (min)<input id="exchange-max-hold" type="number" min="60" max="2880" step="15" value="2880" aria-describedby="exchange-max-hold-note" required><small id="exchange-max-hold-note">Po upływie limitu automat próbuje zamknąć pozycję. Stop może zadziałać wcześniej.</small></label>
+                <label id="exchange-trailing-take-profit-field" hidden>Kroczący take profit (%)<input id="exchange-trailing-take-profit" type="number" min="0" max="3" step="0.01" value="0" aria-describedby="exchange-trailing-take-profit-note" required><small id="exchange-trailing-take-profit-note">Dla dźwigni powyżej 1×. Wpisz 0, aby wyłączyć, albo wybierz odstęp ceny od 0,3% do 3%.</small></label>
               </div>
               <div class="actions save-actions"><button id="exchange-config-save" type="submit" class="primary" disabled>Zapisz limity</button></div>
             </fieldset>
@@ -927,7 +875,7 @@
           <p class="muted footnote">Limity zapisują się osobno dla każdego środowiska i rynku. Limit zlecenia może wynosić najwyżej tyle, co limit ekspozycji.</p>
           <p class="muted footnote">Dzienny limit straty uwzględnia wynik netto automatu w dniu UTC i szacowaną stratę otwartej pozycji. Zmiana ceny lub częściowe wykonanie mogą zwiększyć stratę ponad ustawiony próg.</p>
           <p class="muted footnote">Otwarta pozycja korzysta z procentów stopu zapisanych przy jej otwarciu.</p>
-          <p class="muted footnote">Limit czasu dotyczy nowych pozycji przed aktywacją stopu kroczącego. Pozostałe limity, poślizg i zasady finansowania działają niezależnie.</p>
+          <p class="muted footnote">Limit czasu obowiązuje również po aktywacji stopu kroczącego. Pozostałe limity, poślizg i zasady finansowania działają niezależnie.</p>
         </section>
 
         <section class="panel exchange-card" aria-labelledby="exchange-account-heading">
@@ -996,6 +944,21 @@
         </section>
       </div>
 
+    <section id="demo-orders-panel" class="panel demo-orders-panel" hidden aria-labelledby="demo-orders-heading">
+      <div class="panel-head"><div><h2 id="demo-orders-heading">Zapisane zlecenia Demo Spot</h2><p class="muted hint">Rozlicz lub anuluj zlecenia zapisane w starszych wersjach.</p></div><button id="demo-orders-refresh" type="button">Odśwież zlecenia</button></div>
+      <div class="demo-order-connection">
+        <p id="demo-order-connection-status" class="connection-state" role="status">Sprawdzanie klucza do zleceń Demo…</p>
+        <div class="actions"><button id="demo-order-key-save" type="button">Dodaj API do zleceń Demo</button><button id="demo-order-key-remove" type="button" disabled>Usuń API do zleceń Demo</button></div>
+        <p class="muted footnote">Utwórz klucz w Bybit → Demo Trading → profil → API z uprawnieniem Spot Trade. Klucz Live nie działa w Demo. Po zapisaniu wybierz Odśwież zlecenia, aby potwierdzić połączenie.</p>
+      </div>
+      <p id="demo-orders-message" class="action-status" role="status" aria-live="polite">Dodaj klucz Demo do zleceń, aby rozpocząć.</p>
+      <p id="demo-orders-sync" class="muted hint"></p>
+      <p id="demo-orders-empty" class="muted">Brak zapisanych zleceń Demo.</p>
+      <div class="table-wrap">
+        <table id="demo-orders-table" aria-labelledby="demo-orders-heading" hidden><thead><tr><th>Kierunek</th><th>Ilość BTC</th><th>Cena Limit</th><th>Status giełdy</th><th>Wykonana ilość</th><th>Śr. cena wykonania</th><th>Ostatnia zmiana</th><th>Działanie</th></tr></thead><tbody></tbody></table>
+      </div>
+      <p class="muted footnote">Gdy wcześniej wysłane zlecenie ma nieznany wynik, wybierz Odśwież zlecenia.</p>
+    </section>
       <section class="panel exchange-card" aria-labelledby="exchange-orders-heading">
         <h3 id="exchange-orders-heading">Zlecenia i wykonania automatu</h3>
         <p id="exchange-orders-empty" class="muted hint" data-i18n-skip></p>
@@ -1009,31 +972,13 @@
     </section>
 
       <section class="panel research-section" id="scalp-workspace" hidden data-i18n-skip aria-labelledby="research-scalp-heading">
-        <h3 id="research-scalp-heading">Scalping Paper</h3>
+        <h3 id="research-scalp-heading">Scalping Bybit Demo</h3>
 
-        <div id="research-scalp-paper-panel">
-        <p class="environment-notice">Eksperymentalna symulacja lokalna korzysta z publicznych transakcji i arkusza zleceń.</p>
-        <p id="research-scalp-status" class="connection-state" role="status">Oczekiwanie na stan…</p>
-        <form id="research-scalp-form"><div class="fields research-fields">
-          <label>Rynek<select id="research-scalp-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
-          <label>Limit pozycji (min)<input id="research-scalp-limit" type="number" min="1" max="240" value="240" required><small>Po limicie wyjście wymaga świeżej ceny.</small></label>
-          <label>Dźwignia Futures<input id="research-scalp-leverage" type="number" min="1" max="10" value="1" required><small>Nominał podzielony przez dźwignię określa zajęty depozyt.</small></label>
-          <label>Symulowana wartość (USDT)<input id="research-scalp-notional" type="number" min="1" max="100000" step="0.01" value="100" required></label>
-          <label>Prowizja na stronę (bps)<input id="research-scalp-fee" type="number" min="0" max="100" step="0.01" value="6" required></label>
-          <label>Poślizg na stronę (bps)<input id="research-scalp-slippage" type="number" min="0" max="100" step="0.01" value="2" required></label>
-        </div><div class="actions"><button class="primary" id="research-scalp-start" type="submit">Uruchom Scalping Paper</button><button id="research-scalp-stop" type="button" class="danger">Zatrzymaj Scalping Paper</button><button id="research-scalp-train" type="button">Otwórz raport archiwalny 1/3/5 min</button></div></form>
-        <p id="research-scalp-feedback" class="action-status" role="status"></p>
-        <p class="muted hint" id="research-scalp-assumptions"></p><p class="muted hint" id="research-scalp-validation"></p>
-        <div class="metrics financial-metrics research-metrics"><div><small>Zamknięte symulacje</small><strong id="research-scalp-closed">—</strong></div><div><small>Udział zysków</small><strong id="research-scalp-wins">—</strong></div><div><small>Netto (USDT)</small><strong id="research-scalp-net">—</strong></div><div><small>Koszty (USDT)</small><strong id="research-scalp-fees">—</strong></div></div>
-        <h4>Sygnały z publicznych transakcji</h4><div class="table-wrap research-table"><table aria-label="Sygnały scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Cena</th><th>Agresja 15 s</th><th>Agresja 60 s</th><th>Transakcje</th><th>Arkusz (5 poziomów)</th><th>Spread (%)</th><th>Ocena</th><th>Powód</th></tr></thead><tbody id="research-scalp-candidates"></tbody></table></div>
-        <h4>Otwarte symulacje</h4><div class="table-wrap research-table"><table aria-label="Otwarte symulacje scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Wejście</th><th>Otwarte</th><th>Termin</th><th>Wynik netto (%)</th></tr></thead><tbody id="research-scalp-positions"></tbody></table></div>
-        <h4>Historia zamkniętych symulacji</h4><div class="table-wrap research-table"><table aria-label="Zamknięte symulacje scalpingu"><thead><tr><th>Para</th><th>Kierunek</th><th>Wejście</th><th>Wyjście</th><th>Czas</th><th>Netto (%)</th><th>P&amp;L (USDT)</th><th>Powód</th></tr></thead><tbody id="research-scalp-history"></tbody></table></div>
-        </div>
-        <div id="research-scalp-demo-panel" hidden>
+        <div id="research-scalp-demo-panel">
           <p class="environment-notice">Zlecenia trafiają do Bybit Demo i korzystają ze środków demonstracyjnych. Ustawienia, pozycje i historia są wspólne z automatem Demo na tym rynku.</p>
           <div class="fields research-fields">
             <label>Rynek Demo<select id="scalp-demo-market"><option value="spot">Spot</option><option value="futures">Futures USDT</option></select></label>
-            <label>Maksymalny czas pozycji<select id="scalp-demo-horizon"><option value="1">1 minuta</option><option value="3" selected>3 minuty</option><option value="5">5 minut</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">120 min</option><option value="240">240 min</option></select></label>
+            <label>Maksymalny czas pozycji<select id="scalp-demo-horizon"><option value="1">1 minuta</option><option value="3" selected>3 minuty</option><option value="5">5 minut</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option><option value="120">120 min</option><option value="240">240 min</option><option value="480">8 godzin</option><option value="720">12 godzin</option><option value="1440">24 godziny</option><option value="2880">48 godzin</option></select></label>
           </div>
           <p class="muted hint">Co najwyżej jedna próba wejścia na parę w oknie 15 minut. Scalping Demo Futures korzysta z limitów i dźwigni 1–10× zapisanych na karcie Demo Futures. Wstrzymanie blokuje nowe wejścia, a aktywna aplikacja nadal obsługuje ochronę pozycji.</p>
           <p class="muted hint">Cel ruchu ceny wynosi 0,55% brutto. Filtr pomija sygnał, jeśli konserwatywny szacunek kosztów wejścia i wyjścia, obejmujący prowizje, spread i ustawiony poślizg, pochłania ten cel.</p>
@@ -1116,27 +1061,6 @@
         <h3 id="research-outcomes-heading">Co stało się po odrzuceniu?</h3>
         <p class="muted hint">Badanie późniejszego przebiegu ceny po odrzuconym sygnale, nie historia prawdziwych zleceń. Brak późniejszej wiarygodnej ceny nie jest wynikiem zerowym.</p>
         <div class="table-wrap research-table"><table aria-labelledby="research-outcomes-heading"><thead><tr><th>Obserwacja</th><th>Rynek / para</th><th>Kierunek</th><th>Horyzont</th><th>Powód odmowy</th><th>Wynik netto (%) / stan</th></tr></thead><tbody id="research-outcome-list"></tbody></table></div>
-      </section>
-      <section class="panel research-section" data-research-section="risk" aria-labelledby="research-risk-heading">
-        <h3 id="research-risk-heading">Kalkulator Futures USDT · depozyt izolowany</h3>
-        <p class="muted hint">Szacunek dla jednej pozycji. Wprowadź wartość ekspozycji niezależnie od dźwigni. Wyższa dźwignia zmniejsza wymagany depozyt, ale nie zwiększa samego wyniku przy niezmienionej wartości pozycji. Likwidacja i stop mogą przebiegać inaczej w rzeczywistym handlu.</p>
-        <div class="actions research-instrument-controls"><label>Kontrakt USDT<input id="research-risk-symbol" type="text" maxlength="36" pattern="[A-Z0-9]{1,32}USDT" autocomplete="off" value="BTCUSDT"></label><button id="research-risk-instrument" type="button">Sprawdź publiczne limity Bybit</button></div>
-        <p id="research-risk-instrument-status" class="muted hint" role="status">Nie pobrano limitów instrumentu. Ręcznie wpisane parametry są jedynie założeniem obliczeń.</p>
-        <form id="research-risk-form"><div class="fields research-fields">
-          <label>Kierunek<select id="research-risk-side"><option value="long">Long</option><option value="short">Short</option></select></label>
-          <label>Wartość pozycji (USDT)<input id="research-risk-notional" type="number" min="1" max="100000000" step="0.01" required value="100"></label>
-          <label>Dźwignia (×)<input id="research-risk-leverage" type="number" min="1" max="200" step="0.1" required value="1"></label>
-          <label>Cena wejścia (USDT)<input id="research-risk-entry" type="number" min="0.00000001" step="any" required value="100"></label>
-          <label>Stop Loss (USDT)<input id="research-risk-stop" type="number" min="0.00000001" step="any" required value="99"></label>
-          <label>Take Profit (USDT)<input id="research-risk-take" type="number" min="0.00000001" step="any" required value="102"></label>
-          <label>Prowizja na stronę (bps)<input id="research-risk-fee" type="number" min="0" max="100" step="0.01" required value="6"></label>
-          <label>Poślizg na stronę (bps)<input id="research-risk-slippage" type="number" min="0" max="100" step="0.01" required value="2"></label>
-          <label>Stopa depozytu utrzymania (%)<input id="research-risk-maintenance" type="number" min="0.01" max="50" step="any" required value="0.5"></label>
-          <label>Rezerwa fundingu (%)<input id="research-risk-funding" type="number" min="0" max="5" step="0.01" required value="0"></label>
-          <label>Budżet straty (USDT, opcjonalny)<input id="research-risk-budget" type="number" min="0.01" max="100000000" step="0.01"></label>
-        </div><button id="research-risk-calculate" type="submit" class="primary">Oblicz szacunek</button></form>
-        <p id="research-risk-status" class="action-status" role="status"></p><dl class="data-pairs model-rules" id="research-risk-output"></dl>
-        <ul id="research-risk-warnings" class="research-reasons"></ul><p class="muted footnote">Kalkulator nie zmienia ustawień rachunków Paper ani Live. Rzeczywiste wartości zależą od reguł kontraktu, ceny mark, stawek, wielkości pozycji i wykonania giełdy.</p>
       </section>
     </section>
 
@@ -1241,8 +1165,6 @@
       <p>W sekcji Co robi aplikacja kliknij Otwórz dziennik. Pliki obejmują kolejne odczyty stanu silnika, skany, powody braku wejść, transakcje Paper i błędy.</p>
       <h3>Podłączenie konta</h3>
       <ol><li>Przygotuj klucz API konta Bybit Global Unified dla wybranego środowiska. Podgląd obsługuje klucze tylko do odczytu oraz klucze z uprawnieniem handlu.</li><li>Otwórz Ustawienia, wybierz Demo albo Live i kliknij Dodaj lub zmień API.</li><li>Wpisz klucz i sekret w oknie Windows, a potem kliknij Sprawdź połączenie.</li><li>W zakładce konta wybierz Odśwież dane konta, aby zobaczyć jego aktualny stan.</li></ol>
-      <h3>Zlecenia demonstracyjne na giełdzie</h3>
-      <p>W Bybit przełącz konto na Demo Trading, otwórz profil → API i utwórz osobny klucz z uprawnieniem Spot Trade. W aplikacji wybierz Bybit Demo → Dodaj API do zleceń Demo. Po zapisaniu kliknij Odśwież zlecenia. Formularz odblokuje się po potwierdzeniu połączenia. Następnie sprawdź i potwierdź zlecenie Limit BTCUSDT. Wykonanie oraz anulowanie potwierdza giełda. Klucz Live nie działa w Demo.</p>
       <h3>Automat Bybit</h3>
       <ol>
         <li>Otwórz Automat Bybit, wybierz Bybit Demo i rynek Spot lub Futures USDT.</li>
@@ -1260,8 +1182,8 @@
     <dialog id="demo-order-confirmation" aria-labelledby="demo-order-confirmation-heading">
       <h2 id="demo-order-confirmation-heading">Potwierdź zlecenie Demo</h2>
       <p id="demo-order-confirmation-details"></p>
-      <p id="demo-order-confirmation-note" class="muted">Potwierdzenie wyśle zlecenie Limit BTCUSDT na konto Bybit Demo.</p>
-      <div class="actions"><button id="demo-order-confirm-back" type="button">Wróć</button><button id="demo-order-confirm-send" class="primary" type="button">Wyślij zlecenie Demo</button></div>
+      <p id="demo-order-confirmation-note" class="muted">Sprawdź dane zapisanego zlecenia Demo Spot.</p>
+      <div class="actions"><button id="demo-order-confirm-back" type="button">Wróć</button><button id="demo-order-confirm-send" class="primary" type="button">Potwierdź</button></div>
     </dialog>
     <dialog id="exchange-confirmation" aria-labelledby="exchange-confirm-heading" aria-describedby="exchange-confirm-summary exchange-confirm-note">
       <h2 id="exchange-confirm-heading" data-i18n-skip></h2>

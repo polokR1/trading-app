@@ -688,7 +688,6 @@
   function render() {
     window.clearTimeout(quoteExpiryTimer);
     renderStatus();
-    window.poloqpDemoOrders?.update(activeEnvironment, engineStatus);
     const snapshot = activeSnapshot();
     const paper = paperBooks.includes(activeEnvironment);
     const marketPaper = activeEnvironment === "paper-market";
@@ -703,7 +702,6 @@
     const exchange = activeEnvironment === exchangeBook;
     $("standard-dashboard").hidden = auto || activeEnvironment === futuresBook || exchange;
     $("auto-panel").hidden = !auto;
-    window.poloqpSpotStudy?.update(auto, ready());
     window.poloqpFutures?.update(activeEnvironment, snapshot, engineStatus);
     window.poloqpExchange?.update(exchange, engineStatus, accountPreview);
     window.poloqpModelSettings?.update("paper-spot-model", auto

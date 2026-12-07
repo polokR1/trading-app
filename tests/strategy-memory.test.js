@@ -7,14 +7,14 @@ const path = require("node:path");
 const os = require("node:os");
 const { StrategyMemory } = require("../backend/strategy-memory");
 
-function fixture(t) {
+function fixture(t, options) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "poloqp-strategy-"));
   const books = [];
   t.after(() => {
     for (const book of books) book.close();
     fs.rmSync(root, { force: true, recursive: true });
   });
-  const create = () => { const book = new StrategyMemory(root); books.push(book); return book; };
+  const create = () => { const book = new StrategyMemory(root, options); books.push(book); return book; };
   return { create, root };
 }
 const FROM = Date.parse("2026-11-30T14:00:00Z");
@@ -157,4 +157,97 @@ test("stored outcomes can suggest a previously used Paper strategy without selec
   a.save("paper-auto", "spot", ["breakout"], false);
   assert.deepEqual(a.selected("paper-auto", "spot"), ["breakout"],
     "suggestions never overwrite the selected strategy");
+});
+
+
+const DAY = 86_400_000;
+
+function outcomes(book, strategy, results, start = FROM) {
+  for (const [index, net] of results.entries()) {
+    const position = { symbol: "ETHUSDT", openedAt: start + index * 6 * 3_600_000 };
+    book.observePaper("paper-auto", "spot", state({ positions: [position] }), { ...position, strategy });
+    book.observePaper("paper-auto", "spot", state({ trades: [{ ...position, closedAt: position.openedAt + 900_000,
+      pnl: net, fees: .25, reason: net < 0 ? "Stop loss" : "Take profit" }] }));
+  }
+}
+
+test("adaptive Paper suppresses one weak strategy only with recent positive alternative evidence and preserves filters", t => {
+  let now = FROM + 12 * DAY;
+  const { create } = fixture(t, { now: () => now });
+  const a = create();
+  const environment = "paper-auto", market = "spot";
+  const selection = ["trend", "breakout", "weekday"];
+  a.save(environment, market, selection, false);
+  outcomes(a, "trend", Array(45).fill(-2));
+  outcomes(a, "breakout", Array(45).fill(1), FROM + 3_600_000);
+  let snapshot = a.saveLearning(environment, market, "trend", "observe", false);
+  const report = () => snapshot.learning.strategies.find(row => row.strategy === "trend");
+  assert.equal(report().status, "review");
+  assert.deepEqual(snapshot.learning.effectiveSelection, selection);
+  assert.deepEqual(report().mistakes, [{ reason: "Stop loss", trades: 45, netUsdt: -90 }]);
+  assert.equal(report().fit.netUsdt, -60);
+  assert.equal(report().validation.trades, 15);
+  assert.equal(report().validation.netUsdt, -30);
+  assert.equal(report().validation.feesUsdt, 3.75);
+
+  snapshot = a.saveLearning(environment, market, "trend", "adaptive", false);
+  assert.equal(report().status, "suppressed");
+  assert.equal(report().effective, false);
+  assert.deepEqual(a.effectiveSelection(environment, market), ["breakout", "weekday"]);
+  assert.deepEqual(a.selected(environment, market), selection);
+  a.close();
+
+  const b = create();
+  assert.deepEqual(b.effectiveSelection(environment, market), ["breakout", "weekday"]);
+  now += 8 * DAY;
+  assert.deepEqual(b.effectiveSelection(environment, market), selection, "old evidence expires");
+  assert.equal(b.snapshot(environment, market, false).learning.strategies.find(row => row.strategy === "trend").status,
+    "insufficient");
+});
+
+test("role of subsequent validation, unattributed history, and Demo/Live advisory is explicit", t => {
+  const { create } = fixture(t, { now: () => FROM + 12 * DAY });
+  const book = create();
+  const selection = ["trend", "breakout"];
+  book.save("paper-auto", "spot", selection, false);
+  book.observePaper("paper-auto", "spot", state({ trades: [{ ...base, symbol: "BTCUSDT",
+    closedAt: FROM + 900_000, pnl: -99, fees: .10, reason: "Stop loss" }] }));
+  outcomes(book, "trend", [...Array(30).fill(-2), ...Array(15).fill(2)]);
+  outcomes(book, "breakout", Array(45).fill(-1), FROM + 3_600_000);
+  const sample = book.saveLearning("paper-auto", "spot", "breakout", "adaptive", false);
+  assert.equal(sample.learning.strategies.find(row => row.strategy === "breakout").status, "retained-last");
+  assert.deepEqual(sample.learning.effectiveSelection, selection, "no positive alternative in both periods");
+  book.saveLearning("paper-auto", "spot", "trend", "adaptive", false);
+  const trend = book.snapshot("paper-auto", "spot", false).learning.strategies.find(row => row.strategy === "trend");
+  assert.equal(trend.validation.netUsdt, 30);
+  assert.equal(trend.fit.netUsdt, -60, "the unattributed loss is excluded");
+  assert.equal(trend.status, "retain", "bad fit outcomes alone cannot suppress a strategy");
+  assert.throws(() => book.saveLearning("paper-auto", "spot", "weekday", "observe", false), { code: "VALIDATION_ERROR" });
+  assert.throws(() => book.saveLearning("paper-auto", "spot", "trend", "observe", true), { code: "VALIDATION_ERROR" });
+  for (const environment of ["demo-trading", "live-trading"]) {
+    assert.throws(() => book.saveLearning(environment, "spot", "breakout", "adaptive", false), { code: "VALIDATION_ERROR" });
+    const advice = book.saveLearning(environment, "spot", "breakout", "observe", false);
+    assert.equal(advice.recorded, 0, "Paper history must not be reported as exchange results");
+    assert.equal(advice.learning.source, "paper-auto");
+    assert.equal(advice.learning.adaptiveAvailable, false);
+    assert.equal(advice.learning.strategies.find(row => row.strategy === "breakout").status, "review");
+    assert.deepEqual(book.effectiveSelection(environment, "spot"), ["model"]);
+  }
+  assert.equal(book.snapshot("live-trading", "futures", false).learning.strategies.find(row => row.strategy === "breakout").fit.trades, 0);
+});
+
+test("overlapping positions are purged from the learning fit before the validation window", t => {
+  const { create } = fixture(t, { now: () => FROM + 12 * DAY });
+  const book = create();
+  book.save("paper-auto", "spot", ["trend"], false);
+  outcomes(book, "trend", Array(44).fill(-1));
+  const tail = { symbol: "BTCUSDT", openedAt: FROM + 29 * 6 * 3_600_000 };
+  book.observePaper("paper-auto", "spot", state({ positions: [tail] }), { ...tail, strategy: "trend" });
+  book.observePaper("paper-auto", "spot", state({ trades: [{ ...tail,
+    closedAt: FROM + 30 * 6 * 3_600_000 + 900_000, pnl: -10, fees: 1 }] }));
+  const learning = book.saveLearning("paper-auto", "spot", "trend", "observe", false).learning;
+  const trend = learning.strategies.find(row => row.strategy === "trend");
+  assert.equal(trend.fit.trades, 29);
+  assert.equal(trend.validation.trades, 15);
+  assert.equal(trend.status, "insufficient");
 });

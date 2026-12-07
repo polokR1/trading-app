@@ -15,6 +15,7 @@
   const date = value => Number.isSafeInteger(value) && value > 0 && value <= 8.64e15
     ? new Intl.DateTimeFormat(i18n?.locale ?? "pl-PL", { dateStyle: "medium", timeStyle: "short" }).format(value) : unavailable();
   const reasons = new Set([
+    "Kroczący take profit",
     "Spełnia warunki modelu Futures.", "Brak wystarczającej przewagi po kosztach.",
     "Brak ciągłej historii aktualnych świec Futures.", "Brak aktualnego odczytu komunikatów Bybit.",
     "Ostrzeżenie w komunikatach Bybit.", "Oczekuje na aktualną analizę Futures.",
@@ -117,7 +118,9 @@
       ? format(market.scanned) + " / " + format(market.eligible) : "—");
     write("futures-market-analyzed", format(market?.analyzed));
     rows("futures-positions", last?.positions, p => [symbol(p.symbol), side(p.side), format(p.qty), format(p.entry),
-      format(p.mark), format(p.stop), format(p.take), format(p.liquidationPrice), format(p.net), format(p.funding), date(p.openedAt)], 3);
+      format(p.mark), format(p.stop),
+      p.trailingTakeProfitPct > 0 ? (p.trailActive ? format(p.trailingTakeProfitPrice) : t("Czeka na próg")) : format(p.take),
+      format(p.liquidationPrice), format(p.net), format(p.funding), date(p.openedAt)], 3);
     rows("futures-candidates", last?.candidates, p => [symbol(p.symbol), side(p.side), p.strategy || "—", format(p.flow?.buyUsdt), format(p.flow?.sellUsdt),
       percent(Number.isFinite(p.flow?.imbalance) ? 100 * p.flow.imbalance : null), percent(p.netPct), percent(p.costPct),
       format(p.validationTrades), percent(p.validationNetPct), reasons.has(p.reason) ? t(p.reason) : unavailable()], 48);

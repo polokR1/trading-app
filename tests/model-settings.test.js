@@ -41,7 +41,7 @@ test("existing scan, Paper time and daily goal are visible on the respective mod
   assert.deepEqual(spot, { minTurnover: 2_000_000, maxSpreadPct: 0.17, analysisSize: 20, maxHoldMinutes: 90,
     dailyProfitTargetPct: 3, dailyGoalAction: "observe" });
   const futures = read(service, "paper-futures", "futures").settings;
-  assert.deepEqual(futures, { minTurnover: 2_000_000, maxSpreadPct: 0.17, analysisSize: 20, maxHoldMinutes: 120 });
+  assert.deepEqual(futures, { minTurnover: 2_000_000, maxSpreadPct: 0.17, analysisSize: 20, maxHoldMinutes: 120, trailingTakeProfitPct: 0 });
   const liveFuture = read(service, "live-trading", "futures").settings;
   assert.deepEqual(liveFuture, { minTurnover: 2_000_000, maxSpreadPct: 0.17, analysisSize: 20 });
   save(service, "paper-auto", "spot", { ...spot, analysisSize: 6, dailyProfitTargetPct: 5, maxHoldMinutes: 150 });

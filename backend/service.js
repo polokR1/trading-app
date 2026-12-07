@@ -40,7 +40,9 @@ const DEMO_INTERVAL_MS = 5000;
 const AUTO_COMMANDS = ["autoSnapshot", "autoConfigure", "autoStart", "autoStop"];
 const STUDY_COMMANDS = new Set(["spotStudySnapshot", "spotStudyStart", "spotStudyStop"]);
 const FUTURES_COMMANDS = ["futuresAutoSnapshot", "futuresAutoConfigure", "futuresAutoStart", "futuresAutoStop", "futuresAutoNewRiskSession"];
-const STRATEGY_COMMANDS = ["strategySnapshot", "saveStrategySelection"];
+const STRATEGY_COMMANDS = Object.freeze({
+  strategySnapshot: [], saveStrategySelection: ["selection"], saveStrategyLearning: ["strategy", "mode"]
+});
 const HISTORY_COMMANDS = ["poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "poloqModelExport", "poloqModelImport"];
 const INTELLIGENCE_COMMANDS = ["intelligenceSnapshot", "intelligenceRefresh", "intelligenceConfigure", "intelligenceStudy"];
 const INTELLIGENCE_QUOTE_INTERVAL = 20_000;
@@ -130,7 +132,7 @@ class TradingService {
       }
       this.appSettings = new AppSettings(root);
       this.modelSettings = new ModelSettings(root, { legacy: () => this.appSettings.state.settings });
-      this.strategyMemory = new StrategyMemory(root);
+      this.strategyMemory = new StrategyMemory(root, { now });
       this.poloqTrainer = null;
       try { this.poloqTrainer = new PoloqTrainer(root, { now, WorkerImpl: trainingWorkerImpl }); }
       catch { this.log("operation-error", { operation: "poloq-history", errorCode: "STORAGE_ERROR", status: "error" }); }
@@ -162,7 +164,7 @@ class TradingService {
       const futuresSettings = () => this.modelSettings.settingsFor("paper-futures", "futures");
       this.autoPaper = new AutoPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
         log: this.log,
-        strategySelection: () => this.strategyMemory.selected("paper-auto", "spot"),
+        strategySelection: () => this.paperStrategySelection("paper-auto", "spot"),
         poloqFlow: this.poloqEngine,
         scanSettings: () => {
           const settings = spotSettings();
@@ -173,7 +175,7 @@ class TradingService {
           return { targetPct: dailyProfitTargetPct, action: dailyGoalAction };
         } });
       this.futuresPaper = new FuturesPaper(root, { bybit: () => this.getBybit(), now, monotonicNow,
-        strategySelection: () => this.strategyMemory.selected("paper-futures", "futures"),
+        strategySelection: () => this.paperStrategySelection("paper-futures", "futures"),
         poloqFlow: this.poloqEngine,
         scanSettings: () => {
           const settings = futuresSettings();
@@ -568,7 +570,7 @@ class TradingService {
     }
     if (FUTURES_COMMANDS.includes(command?.type)) return this.dispatchFutures(command);
     if (MODEL_COMMANDS.includes(command?.type)) return this.dispatchModelSettings(command);
-    if (STRATEGY_COMMANDS.includes(command?.type)) return this.dispatchStrategySettings(command);
+    if (Object.hasOwn(STRATEGY_COMMANDS, command?.type)) return this.dispatchStrategySettings(command);
     if (HISTORY_COMMANDS.includes(command?.type)) return this.dispatchPoloqTraining(command);
     if (INTELLIGENCE_COMMANDS.includes(command?.type)) return this.dispatchIntelligence(command);
     if (command?.type === "riskQuote") {
@@ -767,19 +769,35 @@ class TradingService {
 
   activitySnapshot(options) { return activitySnapshot(this, options); }
 
+  paperStrategySelection(environment, market) {
+    return this.strategyLearningFailed ? this.strategyMemory.selected(environment, market)
+      : this.strategyMemory.effectiveSelection(environment, market);
+  }
+
   dispatchStrategySettings(command) {
-    if (!command || !STRATEGY_COMMANDS.includes(command.type)
-        || Reflect.ownKeys(command).length !== (command.type === "strategySnapshot" ? 3 : 4)
-        || !["type", "environment", "market", ...(command.type === "saveStrategySelection" ? ["selection"] : [])]
+    if (!command || !Object.hasOwn(STRATEGY_COMMANDS, command.type)
+        || Reflect.ownKeys(command).length !== 3 + STRATEGY_COMMANDS[command.type].length
+        || !["type", "environment", "market", ...STRATEGY_COMMANDS[command.type]]
           .every(field => Object.hasOwn(command, field))) {
       throw error("VALIDATION_ERROR", "Nieprawidłowa operacja strategii.");
     }
     if (this.fault || this.closed) throw storageError("Silnik wymaga ponownego uruchomienia.");
     const { environment, market } = command;
     const active = this.isModelActive(environment, market);
-    const snapshot = command.type === "saveStrategySelection"
-      ? this.strategyMemory.save(environment, market, command.selection, active)
-      : this.strategyMemory.snapshot(environment, market, active);
+    if (command.type === "saveStrategyLearning" && this.strategyLearningFailed) {
+      throw error("STORAGE_ERROR", "Uruchom aplikację ponownie, aby sprawdzić zapis samouczenia.");
+    }
+    let snapshot;
+    switch (command.type) {
+      case "saveStrategySelection":
+        snapshot = this.strategyMemory.save(environment, market, command.selection, active);
+        break;
+      case "saveStrategyLearning":
+        snapshot = this.strategyMemory.saveLearning(environment, market, command.strategy, command.mode, active);
+        break;
+      default:
+        snapshot = this.strategyMemory.snapshot(environment, market, active);
+    }
     return { ...snapshot, learningError: this.strategyLearningFailed,
       poloqResearch: this.poloqEngine.summary(market), poloqStorageError: this.poloqEngine.storageFailed };
   }

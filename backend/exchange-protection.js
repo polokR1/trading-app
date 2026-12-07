@@ -1,21 +1,33 @@
 "use strict";
 
 const { fields, positive, number, timestamp, approxEqual } = require("./exchange-order-policy");
+const { validTrailingTakeProfitPct, minimumTrailingActivationPct } = require("./trailing-take-profit");
 
 function reached(side, price, threshold) {
   return approxEqual(price, threshold) || (side === "long" ? price >= threshold : price <= threshold);
 }
 
-function initialProtection(side, entryPrice, time, config) {
+function initialProtection(side, entryPrice, time, config, costPerSide = 0) {
   const direction = side === "long" ? 1 : -1;
-  const { stopLossPct, trailActivationPct, trailDistancePct } = config;
+  const { stopLossPct, trailingTakeProfitPct } = config;
+  const trailDistancePct = trailingTakeProfitPct || config.trailDistancePct;
+  const trailActivationPct = trailingTakeProfitPct
+    ? Math.max(config.trailActivationPct, minimumTrailingActivationPct(side, trailingTakeProfitPct, costPerSide))
+    : config.trailActivationPct;
   return { bestPrice: entryPrice, stopPrice: entryPrice * (1 - direction * stopLossPct / 100),
     goalPrice: entryPrice * (1 + direction * trailActivationPct / 100),
+    ...(trailingTakeProfitPct ? { trailingTakeProfitPct } : {}),
     trailActivationPct, trailDistancePct, trailActive: false, updatedAt: time };
 }
 
 function validProtection(state, side) {
-  return fields(state, ["bestPrice", "stopPrice", "goalPrice", "trailActivationPct", "trailDistancePct", "trailActive", "updatedAt"])
+  const keys = ["bestPrice", "stopPrice", "goalPrice", "trailActivationPct", "trailDistancePct", "trailActive", "updatedAt"];
+  if (state && Object.hasOwn(state, "trailingTakeProfitPct")) {
+    if (!validTrailingTakeProfitPct(state.trailingTakeProfitPct) || state.trailingTakeProfitPct === 0
+      || state.trailingTakeProfitPct !== state.trailDistancePct) return false;
+    keys.push("trailingTakeProfitPct");
+  }
+  return fields(state, keys)
     && positive(state.bestPrice) && positive(state.stopPrice) && positive(state.goalPrice)
     && number(state.trailActivationPct) && state.trailActivationPct >= 0.1 && state.trailActivationPct <= 50
     && number(state.trailDistancePct) && state.trailDistancePct >= 0.1 && state.trailDistancePct <= 20
@@ -46,6 +58,10 @@ function protectionView({ side, protection, exitReason }) {
   return { stopPrice: protection.stopPrice, bestPrice: protection.bestPrice, goalPrice: protection.goalPrice,
     trailActive: protection.trailActive, trailActivationPct: protection.trailActivationPct,
     trailDistancePct: protection.trailDistancePct, exitReason,
+    ...(protection.trailingTakeProfitPct ? {
+      trailingTakeProfitPct: protection.trailingTakeProfitPct,
+      trailingTakeProfitPrice: protection.trailActive ? protection.stopPrice : null
+    } : {}),
     goalProtected: protection.trailActive && reached(side, protection.stopPrice, protection.goalPrice) };
 }
 
