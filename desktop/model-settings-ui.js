@@ -244,10 +244,16 @@
     const exchange = prefix === "exchange-model";
     const inputs = Object.entries(scanner).map(([field, [suffix]]) => [field, $(prefix + "-" + suffix)]);
     if (!exchange) inputs.push(["maxHoldMinutes", $(prefix + "-hold")]);
+    if (prefix === "paper-futures-model") inputs.push(["trailingTakeProfitPct", $(prefix + "-trailing-take-profit")]);
     const panel = { prefix, inputs, exchange, goal: prefix === "paper-spot-model", ready: false, mode: null, modes: new Map() };
     panels.set(prefix, panel);
     function edit() {
       if (!canEdit(panel)) return;
+      const trailing = panel.inputs.find(([name]) => name === "trailingTakeProfitPct")?.[1];
+      if (trailing) {
+        const pct = trailing.valueAsNumber;
+        trailing.setCustomValidity(pct > 0 && pct < 0.3 ? t("Wybierz odstęp od 0,3% do 3% albo wpisz 0, aby wyłączyć.") : "");
+      }
       rememberDraft(panel);
       render(panel);
     }

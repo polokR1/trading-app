@@ -641,17 +641,17 @@ test("the Android bridge persists independent Paper settings and risk without st
     paper = createPaperRuntime(root, { fetch: offline, backend });
     const initial = paper.snapshot();
     assert.deepEqual(initial.spot.settings, {
-      minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, maxHoldMinutes: 1440,
+      minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, maxHoldMinutes: 2880,
       dailyProfitTargetPct: 0, dailyGoalAction: "pause"
     });
     assert.deepEqual(initial.futures.settings, {
-      minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, maxHoldMinutes: 240
+      minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, maxHoldMinutes: 2880, trailingTakeProfitPct: 0
     });
     const spot = {
       minTurnover: 2_500_000, maxSpreadPct: 0.15, analysisSize: 12, maxHoldMinutes: 75,
       dailyProfitTargetPct: 1.25, dailyGoalAction: "observe"
     };
-    const futures = { minTurnover: 5_000_000, maxSpreadPct: 0.08, analysisSize: 6, maxHoldMinutes: 150 };
+    const futures = { minTurnover: 5_000_000, maxSpreadPct: 0.08, analysisSize: 6, maxHoldMinutes: 2880, trailingTakeProfitPct: 0.3 };
     paper.saveSettings("spot", spot);
     paper.saveRisk("spot", "medium");
     assert.deepEqual(paper.snapshot().futures, initial.futures);
@@ -661,6 +661,13 @@ test("the Android bridge persists independent Paper settings and risk without st
     assert.deepEqual(requests, []);
     assert.deepEqual(paper.snapshot().spot.settings, spot);
     assert.deepEqual(paper.snapshot().futures.settings, futures);
+    const learning = paper.strategyLearning("futures", { strategy: "model", mode: "adaptive" });
+    assert.equal(learning.learning.strategies.find(item => item.strategy === "model").mode, "adaptive");
+    const demo = paper.strategyLearning("futures", { environment: "demo-trading", strategy: "model", mode: "observe" });
+    assert.equal(demo.learning.source, "paper-futures");
+    assert.equal(demo.learning.adaptiveAvailable, false);
+    assert.throws(() => paper.strategyLearning("futures", { environment: "live-trading", strategy: "model", mode: "adaptive" }),
+      { code: "VALIDATION_ERROR" });
 
     paper.close();
     paper = createPaperRuntime(root, { fetch: offline, backend });

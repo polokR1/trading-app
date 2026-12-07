@@ -6,7 +6,7 @@ const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { FuturesPaper } = require("../backend/futures-paper");
 const BAR = 900000, FIRST = Date.parse("2026-11-24T10:07:00Z");
-function fixture(t, side = "long", realModel = false) {
+function fixture(t, side = "long", realModel = false, scanSettings) {
   const directory = mkdtempSync(path.join(tmpdir(), "poloqp-futures-"));
   let at = FIRST, monotonic = 0, bid = 99.98, ask = 100, mark = 99.99;
   let events = [], fundingFailure = false, fundingComplete = true, missing = false, ready = true, stale = 0;
@@ -42,7 +42,7 @@ function fixture(t, side = "long", realModel = false) {
     }
   };
   const create = () => new FuturesPaper(directory, { bybit: () => bybit, now: () => at,
-    monotonicNow: () => monotonic, log: (event, details) => logs.push({ event, details }),
+    monotonicNow: () => monotonic, log: (event, details) => logs.push({ event, details }), scanSettings,
     analyze: realModel ? undefined : (_candles, { costPct }) => Object.fromEntries(["long", "short"].map(s => [s, { side: s,
       grossPct: s === side ? 1 : -1, netPct: s === side ? 1 - costPct : -1 - costPct,
       validationTrades: s === side ? 6 : 0, validationNetPct: s === side ? 0.3 : null, ready: ready && s === side }])) });
@@ -61,6 +61,26 @@ function fixture(t, side = "long", realModel = false) {
       return auto.snapshot(); }
   };
 }
+test("Futures Paper restores a leveraged trailing take profit before the next protective exit", async t => {
+  const f = fixture(t, "long", false, () => ({ minTurnover: 1_000_000, maxSpreadPct: 0.2, analysisSize: 8, paperFuturesHoldMinutes: 2880, trailingTakeProfitPct: 0.3 }));
+  f.auto.configureLeverage(5);
+  f.auto.start();
+  const opened = await f.cycle();
+  assert.equal(opened.positions[0].maxHoldMinutes, 2880);
+  assert.equal(opened.positions[0].trailingTakeProfitPct, 0.3);
+  assert.equal(opened.positions[0].trailActive, false);
+  f.price(104.5);
+  const armed = await f.cycle(8_000);
+  assert.equal(armed.positions[0].trailActive, true);
+  const floor = armed.positions[0].trailingTakeProfitPrice;
+  f.restart();
+  assert.equal(f.auto.snapshot().positions[0].trailingTakeProfitPrice, floor);
+  f.auto.start();
+  f.price(floor - 0.01);
+  const closed = await f.cycle(8_000);
+  assert.equal(closed.positions.length, 0);
+  assert.equal(closed.trades[0].reason, "Kroczący take profit");
+});
 test("Paper Futures backs off repeated unavailable quote reads and restores the normal interval after recovery", async t => {
   const f = fixture(t);
   f.failQuotes(true);

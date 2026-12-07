@@ -8,6 +8,12 @@
   const panels = new Map();
   const supported = typeof bridge?.strategySnapshot === "function"
     && typeof bridge?.saveStrategySelection === "function";
+  const learningModes = { off: "Wyłączone", observe: "Obserwuj", adaptive: "Dostosuj skan Paper" };
+  const learningStatuses = {
+    off: "Wyłączone", insufficient: "Za mało rozliczonych prób", review: "Powtarzalna strata po kosztach",
+    retain: "Brak podstaw do ograniczenia", suppressed: "Tymczasowo pomijana w Paper",
+    "retained-last": "Sygnał pozostaje włączony"
+  };
   const nf = () => new Intl.NumberFormat(i18n?.locale ?? "pl-PL", { maximumFractionDigits: 4 });
   const val = (value, currency = "") => Number.isFinite(value) ? nf().format(value) + currency : "—";
 
@@ -59,12 +65,13 @@
     const status = byId(panel, "status");
     status.textContent = t(message);
     status.classList.toggle("negative", Boolean(mode.error || data?.learningError));
+    renderLearning(panel, data?.learning);
     const analysis = byId(panel, "analysis");
     const results = byId(panel, "results");
     const groups = data?.summary?.bySelection ?? [];
     const scope = data?.environment === "paper-auto" || data?.environment === "paper-futures";
     analysis.textContent = t(!data ? "Brak danych strategii."
-      : !scope ? "Wyniki handlu Live/Demo nie są używane do uczenia. Tutaj zapisuje się wyłącznie wybór strategii tego automatu."
+      : !scope ? "Tryb obserwacji Demo i Live korzysta z analogicznego rynku Paper."
         : !groups.length ? "Brak jeszcze zapisanych zamknięć Paper z przypisanym zestawem strategii. Dane zapiszą się automatycznie po transakcji."
           : "Zapisanych rozliczonych transakcji: " + data.recorded
             + ". Wyniki są netto po opłatach; opłat nie odejmuj ponownie. Zestawy bez wystarczających prób nie mogą być uznane za skuteczniejsze.");
@@ -155,6 +162,67 @@
     flowTable.hidden = observations.length === 0;
   }
 
+  function renderLearning(panel, report) {
+    panel.learning.hidden = !report;
+    if (!report) return;
+    const signature = JSON.stringify([report, i18n?.locale, Boolean(editable(panel))]);
+    if (signature === panel.learningSignature) return;
+    panel.learningSignature = signature;
+    const heading = document.createElement("h4");
+    heading.textContent = t("Samouczenie strategii");
+    const help = document.createElement("p");
+    help.className = "muted";
+    help.textContent = t(report.adaptiveAvailable
+      ? "Źródło: rozliczone transakcje Paper tego rynku. Tryb adaptacyjny może czasowo pomijać jedną słabą strategię."
+      : "Źródło: rozliczone transakcje Paper tego rynku. W Demo i Live dostępna jest obserwacja.");
+    const list = document.createElement("ul");
+    for (const item of report.strategies) {
+      const row = list.appendChild(document.createElement("li"));
+      const label = row.appendChild(document.createElement("label"));
+      const title = panel.mode.snapshot.available.find(option => option.id === item.strategy)?.label ?? item.strategy;
+      label.append(t(title) + " ");
+      const select = label.appendChild(document.createElement("select"));
+      select.dataset.strategyLearning = item.strategy;
+      for (const name of report.adaptiveAvailable ? Object.keys(learningModes) : ["off", "observe"]) {
+        select.add(new Option(t(learningModes[name]), name));
+      }
+      select.value = item.mode;
+      select.disabled = !editable(panel) || typeof bridge.saveStrategyLearning !== "function";
+      select.addEventListener("change", () => void saveLearning(panel, panel.mode, item.strategy, select.value));
+      const note = row.appendChild(document.createElement("p"));
+      const latest = item.validation;
+      note.textContent = t(learningStatuses[item.status] ?? item.status) + " · "
+        + t("Ocena na późniejszej próbie") + " " + val(latest?.trades) + " · " + val(latest?.netUsdt, " USDT");
+      if (item.mistakes?.length) {
+        const mistakes = row.appendChild(document.createElement("small"));
+        mistakes.textContent = t("Powody strat") + " · " + item.mistakes.map(entry =>
+          t(entry.reason) + " " + val(entry.trades)).join(" · ");
+      }
+    }
+    panel.learning.replaceChildren(heading, help, list);
+  }
+
+  async function saveLearning(panel, mode, strategy, choice) {
+    if (!editable(panel) || typeof bridge.saveStrategyLearning !== "function") return;
+    mode.busy = true;
+    mode.error = null;
+    render(panel);
+    try {
+      const result = await bridge.saveStrategyLearning(mode.environment, mode.market, strategy, choice);
+      const data = result?.snapshot;
+      if (result?.ok !== true || data?.environment !== mode.environment || data.market !== mode.market || !data.learning) {
+        throw new Error(result?.error?.message);
+      }
+      mode.snapshot = data;
+      mode.message = "Zapisano tryb samouczenia.";
+    } catch (error) {
+      mode.error = error.message || "Nie udało się zapisać trybu samouczenia.";
+    } finally {
+      mode.busy = false;
+      if (panel.mode === mode) render(panel);
+    }
+  }
+
   async function load(panel, mode) {
     if (!supported || mode.busy) return;
     mode.busy = true; mode.error = null; mode.message = null;
@@ -189,6 +257,9 @@
 
   for (const prefix of ["paper-spot-model", "paper-futures-model", "exchange-model"]) {
     const panel = { prefix, ready: false, running: null, mode: null, modes: new Map() };
+    panel.learning = document.createElement("section");
+    panel.learning.hidden = true;
+    byId(panel, "analysis").before(panel.learning);
     panels.set(prefix, panel);
     byId(panel, "save").addEventListener("click", () => {
       if (panel.mode) void save(panel, panel.mode);

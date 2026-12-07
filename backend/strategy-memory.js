@@ -4,6 +4,7 @@ const { Store } = require("./store");
 const { utcSlot } = require("./market-calendar");
 const { STRATEGIES, DEFAULT_SELECTION, validSelection, SIGNALS } = require("./strategy-policy");
 const { USDT_SYMBOL } = require("./bybit");
+const { MODES, strategyLearning } = require("./strategy-learning");
 
 const ENVIRONMENT = "strategy-memory";
 const KEYS = Object.freeze([
@@ -69,8 +70,20 @@ function summary(records) {
   };
 }
 
+function validLearningProfiles(profiles) {
+  return plain(profiles) && Object.entries(profiles).every(([key, modes]) =>
+    KEYS.includes(key) && plain(modes) && Object.entries(modes).every(([strategy, mode]) =>
+      SIGNALS.includes(strategy) && MODES.includes(mode) && (mode !== "adaptive" || key.startsWith("paper-"))));
+}
+
+const validReason = value => typeof value === "string" && value.trim().length > 0 && value.length <= 64
+  && !/[\x00-\x1f\x7f]/u.test(value);
+
 function checkState(state) {
-  if (!plain(state) || Object.keys(state).sort().join() !== ["active", "environment", "profiles", "records"].sort().join()
+  const keys = ["active", "environment", "profiles", "records"];
+  if (state && Object.hasOwn(state, "learning")) keys.push("learning");
+  if (!plain(state) || Object.keys(state).sort().join() !== keys.sort().join()
+      || Object.hasOwn(state, "learning") && !validLearningProfiles(state.learning)
       || state.environment !== ENVIRONMENT || !plain(state.profiles) || !plain(state.active)
       || !Array.isArray(state.records) || state.records.length > MAX_RECORDS
       || Object.entries(state.profiles).some(([key, selection]) => !KEYS.includes(key) || !validSelection(selection))
@@ -84,11 +97,13 @@ function checkState(state) {
           && !(Array.isArray(row.selection) && row.selection.length === 1 && row.selection[0] === "unattributed"))
         || row.strategy != null && !SIGNALS.includes(row.strategy)
         || !finite(row.netUsdt) || !finite(row.feesUsdt) || !finite(row.fundingUsdt)
+        || Object.hasOwn(row, "reason") && !validReason(row.reason)
         || typeof row.symbol !== "string" || !USDT_SYMBOL.test(row.symbol))) throw invalid();
 }
 
 class StrategyMemory {
-  constructor(root) {
+  constructor(root, { now = Date.now } = {}) {
+    this.now = now;
     this.store = new Store(root, ENVIRONMENT);
     this.bootstrapClosed = new Set();
     this.bootstrapOpen = new Set();
@@ -103,6 +118,32 @@ class StrategyMemory {
   selected(environment, market) {
     const key = keyOf(environment, market);
     return [...(this.state.profiles[key] ?? DEFAULT_SELECTION)];
+  }
+
+  learning(environment, market) {
+    const key = keyOf(environment, market);
+    return strategyLearning(this.state.records, environment, market,
+      this.state.learning?.[key] ?? {}, this.selected(environment, market), this.now());
+  }
+
+  effectiveSelection(environment, market) {
+    const key = keyOf(environment, market);
+    if (!key.startsWith("paper-") || !Object.values(this.state.learning?.[key] ?? {}).includes("adaptive")) {
+      return this.selected(environment, market);
+    }
+    return this.learning(environment, market).effectiveSelection;
+  }
+
+  saveLearning(environment, market, strategy, mode, running) {
+    const key = keyOf(environment, market);
+    if (!SIGNALS.includes(strategy) || !MODES.includes(mode)
+        || mode === "adaptive" && !key.startsWith("paper-") || running) throw invalid();
+    const learning = this.state.learning ?? {};
+    if ((learning[key]?.[strategy] ?? "off") !== mode) {
+      this.commit({ ...this.state, learning: { ...learning, [key]: { ...learning[key], [strategy]: mode } } },
+        "strategy-learning", market);
+    }
+    return this.snapshot(environment, market, false);
   }
 
   save(environment, market, selection, running) {
@@ -171,7 +212,8 @@ class StrategyMemory {
       if (Object.hasOwn(active, owned)) { delete active[owned]; changed = true; }
       records.push({ id, key, symbol: trade.symbol, openedAt: trade.openedAt, closedAt: trade.closedAt,
         selection, strategy: originatingStrategy,
-        netUsdt: trade.pnl, feesUsdt: trade.fees, fundingUsdt: trade.funding ?? 0 });
+        netUsdt: trade.pnl, feesUsdt: trade.fees, fundingUsdt: trade.funding ?? 0,
+        ...(validReason(trade.reason) ? { reason: trade.reason } : {}) });
       seen.add(id);
       changed = true;
     }
@@ -198,7 +240,8 @@ class StrategyMemory {
       caveat: "Propozycja na podstawie historii Paper. Wymaga niezależnego testu poza próbką." } : null;
     return { environment, market, running: Boolean(running), selection: this.selected(environment, market),
       available: STRATEGIES, storage: "local-sqlite", recorded: rows.length, capacity: MAX_RECORDS,
-      summary: results, recommendation, recent: rows.slice(-MAX_VISIBLE).reverse() };
+      summary: results, recommendation, recent: rows.slice(-MAX_VISIBLE).reverse(),
+      learning: this.learning(environment, market) };
   }
 
   close() { this.store.close(); }

@@ -44,6 +44,27 @@ test("a quote exactly at a decimal target activates the trailing stop", () => {
   assert.ok(validProtection(next, "long"));
 });
 
+test("a leveraged exchange trail uses the configured retracement and waits for fees before arming", () => {
+  const { validConfig, exchangeTrailingCost } = require("../backend/exchange-order-policy");
+  assert.equal(validConfig({ ...config, trailingTakeProfitPct: 0.3 }, "futures"), false);
+  assert.equal(validConfig({ ...config, trailingTakeProfitPct: 0 }, "spot"), false);
+  const selected = { ...config, leverage: 5, maxHoldMinutes: 2880, trailActivationPct: 0.3, trailingTakeProfitPct: 3 };
+  assert.equal(validConfig(selected, "futures"), true);
+  assert.equal(validConfig({ ...selected, trailingTakeProfitPct: 3.01 }, "futures"), false);
+  assert.equal(validConfig({ ...selected, maxHoldMinutes: 2895 }, "futures"), false);
+  const time = Date.UTC(2026, 10, 27, 1);
+  for (const side of ["long", "short"]) {
+    const sign = side === "long" ? 1 : -1;
+    const init = initialProtection(side, 100, time, selected, exchangeTrailingCost(selected));
+    const marginal = advanceProtection(init, side, { time: time + 1000, ask: 100 + 3 * sign, bid: 100 + 3 * sign });
+    assert.equal(marginal.trailActive, false);
+    const ready = advanceProtection(marginal, side, { time: time + 2000, ask: 100 + 4 * sign, bid: 100 + 4 * sign });
+    assert.equal(ready.trailActive, true);
+    assert.equal(ready.stopPrice, (100 + 4 * sign) * (1 - 0.03 * sign));
+    assert.equal(validProtection(ready, side), true);
+  }
+});
+
 function setup(t, { market = "spot", environment = "live-trading", strategy, poloqFlow,
   symbol = "EXAMPLEUSDT", patch = {} } = {}) {
   const root = mkdtempSync(join(tmpdir(), "poloqp-exchange-"));
@@ -290,15 +311,15 @@ function demoScalpFixture(t, market) {
   return { ...f, subscriptions, changeImbalance: value => { imbalance = value; } };
 }
 
-test("Demo scalping accepts the four-hour holding limit only on the Demo book", t => {
+test("Demo scalping accepts the 48-hour holding limit only on the Demo book", t => {
   const demo = demoScalpFixture(t, "futures");
   demo.book.configure(config);
   assert.throws(() => demo.book.start(true, false, 241), { code: "VALIDATION_ERROR" });
-  assert.equal(demo.book.start(true, false, 240).scalpMinutes, 240);
+  assert.equal(demo.book.start(true, false, 2880).scalpMinutes, 2880);
   demo.book.stop();
   const live = setup(t);
   live.book.configure(config);
-  assert.throws(() => live.book.start(true, false, 240), { code: "VALIDATION_ERROR" });
+  assert.throws(() => live.book.start(true, false, 2880), { code: "VALIDATION_ERROR" });
   assert.deepEqual(live.sent, []);
 });
 
@@ -695,6 +716,36 @@ test("Futures short trails downward without relaxing when price rises and closes
   f.setPrice(23.8);
   const reversal = await f.step();
   assert.equal(reversal.pending.reason, "trailing-stop");
+  assert.equal(f.sent[1].side, "Buy");
+  assert.equal(f.sent[1].reduceOnly, true);
+});
+
+test("leveraged Demo Futures persists the trailing take profit and submits a reduce-only close on fallback", async t => {
+  const f = setup(t, { market: "futures", environment: "demo-trading" });
+  f.bybit.linearRiskSpec = async symbol => ({ symbol, time: f.now(), minLeverage: 1, maxLeverage: 10,
+    leverageStep: 1, maintenanceMarginPct: 0.5 });
+  f.setFunds({ futures: { qty: 0, leverage: 5 } });
+  f.book.configure({ ...config, leverage: 5, maxHoldMinutes: 2880, trailActivationPct: 1, trailingTakeProfitPct: 0.3 });
+  f.book.start(true);
+  await f.book.tick();
+  assert.equal(f.sent.length, 1);
+  const qty = Number(f.sent[0].qty);
+  f.fill({ qty });
+  f.setFunds({ futures: { qty, side: "short", leverage: 5 } });
+  assert.equal((await f.step()).position.trailingTakeProfitPrice, null);
+  f.setPrice(24.5);
+  const armed = await f.step();
+  assert.equal(armed.position.trailingTakeProfitPct, 0.3);
+  assert.equal(armed.position.maxHoldMinutes, 2880);
+  assert.ok(armed.position.trailingTakeProfitPrice < 25);
+  f.book.close();
+  const reopened = f.create();
+  assert.equal(reopened.snapshot().position.trailingTakeProfitPrice, armed.position.trailingTakeProfitPrice);
+  reopened.start(true);
+  f.setPrice(24.6);
+  const reversal = await f.step(reopened);
+  assert.equal(reversal.pending.reason, "trailing-take-profit");
+  assert.equal(f.sent[1].target, "demo-trading");
   assert.equal(f.sent[1].side, "Buy");
   assert.equal(f.sent[1].reduceOnly, true);
 });

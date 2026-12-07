@@ -47,7 +47,9 @@
     <string name="settings_scan">Liczba par do analizy</string>
     <string name="settings_scan_range">1–24, liczba całkowita</string>
     <string name="settings_hold">Limit czasu nowych pozycji (min)</string>
-    <string name="settings_hold_range">Spot: 60–1440 min. Futures: 60–240 min. Krok: 15 min.</string>
+    <string name="settings_hold_range">Od 60 do 2880 minut (48 godzin), krok 15 minut.</string>
+    <string name="settings_trailing_take_profit">Kroczący take profit (%)</string>
+    <string name="settings_trailing_take_profit_range">Dla dźwigni powyżej 1×. Wpisz 0, aby wyłączyć, albo wybierz odstęp ceny od 0,3% do 3%.</string>
     <string name="settings_daily" formatted="false">Cel zysku w ciągu 24 h (%)</string>
     <string name="settings_daily_range">0 wyłącza cel · 0,1–100</string>
     <string name="settings_daily_action">Po osiągnięciu celu</string>

@@ -17,7 +17,7 @@
     orderLimit: "exchange-order-limit", exposureLimit: "exchange-exposure-limit", dailyLossLimit: "exchange-daily-loss-limit",
     slippageBps: "exchange-slippage", stopLossPct: "exchange-stop-loss",
     trailActivationPct: "exchange-trail-activation", trailDistancePct: "exchange-trail-distance",
-    leverage: "exchange-leverage", maxHoldMinutes: "exchange-max-hold"
+    leverage: "exchange-leverage", trailingTakeProfitPct: "exchange-trailing-take-profit", maxHoldMinutes: "exchange-max-hold"
   };
   const fieldEntries = Object.entries(fields);
   const statuses = {
@@ -41,7 +41,7 @@
     PartiallyFilledCanceled: "Częściowo wykonane i anulowane", Deactivated: "Nieaktywne"
   };
   const exitReasons = {
-    "stop-loss": "Stop loss", "trailing-stop": "Stop kroczący", "time-limit": "Limit czasu",
+    "stop-loss": "Stop loss", "trailing-stop": "Stop kroczący", "trailing-take-profit": "Kroczący take profit", "time-limit": "Limit czasu",
     "daily-loss": "Dzienny limit straty", exposure: "Limit ekspozycji", funding: "Finansowanie kontraktu",
     manual: "Zamknięcie ręczne"
   };
@@ -111,6 +111,7 @@
     if (!Number.isFinite(config?.trailActivationPct) || !Number.isFinite(config?.trailDistancePct)) return "";
     const parts = [t("Próg aktywacji") + " " + percent(config.trailActivationPct),
       t("Odstęp") + " " + percent(config.trailDistancePct)];
+    if (config.trailingTakeProfitPct > 0) parts[1] = t("Kroczący take profit") + " " + percent(config.trailingTakeProfitPct);
     if (Number.isFinite(config.stopLossPct)) parts.unshift("Stop loss " + percent(config.stopLossPct));
     return parts.join(" · ");
   }
@@ -176,15 +177,17 @@
 
   function configValue(config, field) {
     if (field === "leverage") return config?.leverage ?? 1;
-    return config?.[field] ?? (field === "maxHoldMinutes" ? ($("exchange-market").value === "spot" ? 1440 : 240) : "");
+    if (field === "trailingTakeProfitPct") return config?.trailingTakeProfitPct ?? 0;
+    return config?.[field] ?? (field === "maxHoldMinutes" ? 2880 : "");
   }
 
   function loadFields(mode) {
     $("exchange-leverage-field").hidden = mode.market !== "futures";
     $("exchange-leverage").disabled = mode.market !== "futures";
-    $("exchange-max-hold").max = $("exchange-market").value === "spot" ? "1440" : "240";
+    $("exchange-trailing-take-profit-field").hidden = mode.market !== "futures";
     for (const [field, id] of fieldEntries) $(id).value = mode.draft?.[field] ?? configValue(mode.snapshot?.config, field);
     $("exchange-exposure-limit").setCustomValidity("");
+    $("exchange-trailing-take-profit").setCustomValidity("");
   }
 
   function acceptSnapshot(mode, snapshot, savedConfig = false) {
@@ -218,7 +221,13 @@
 
   function limitFields() {
     const config = Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).valueAsNumber]));
+    const trailing = $("exchange-trailing-take-profit");
+    const trailingPct = config.trailingTakeProfitPct;
+    trailing.setCustomValidity(current.market === "futures" && trailingPct !== 0 &&
+      (config.leverage <= 1 || trailingPct < 0.3)
+      ? t("Wybierz dźwignię powyżej 1× i odstęp od 0,3% do 3% albo wpisz 0, aby wyłączyć.") : "");
     if (current.market !== "futures" || config.leverage === 1) delete config.leverage;
+    if (current.market !== "futures" || trailingPct === 0) delete config.trailingTakeProfitPct;
     $("exchange-exposure-limit").setCustomValidity(config.orderLimit > config.exposureLimit
       ? t("Limit ekspozycji musi być równy limitowi zlecenia lub większy.") : "");
     return $("exchange-config-form").reportValidity() ? config : null;
@@ -720,6 +729,7 @@
     current.draft = saved && fieldEntries.every(([field, id]) => $(id).valueAsNumber === configValue(saved, field)) ? null
       : Object.fromEntries(fieldEntries.map(([field, id]) => [field, $(id).value]));
     $("exchange-exposure-limit").setCustomValidity("");
+    $("exchange-trailing-take-profit").setCustomValidity("");
     current.feedback = null;
     current.riskAdvice = null;
     render();

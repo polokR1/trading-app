@@ -45,7 +45,8 @@ final class LiveDialog {
         new Limit("trailActivationPct", "Zysk aktywujący trailing-stop (%)"),
         new Limit("trailDistancePct", "Odległość trailing-stop (%)"),
         new Limit("leverage", "Dźwignia Futures (1–10×). Start zezwala ustawić ją na wolnym kontrakcie."),
-        new Limit("maxHoldMinutes", "Maksymalny czas pozycji (min)")
+        new Limit("trailingTakeProfitPct", "Kroczący take profit (%). Dźwignia powyżej 1×. Odstęp 0,3–3% lub 0, aby wyłączyć."),
+        new Limit("maxHoldMinutes", "Maksymalny czas pozycji (min, do 2880)")
     };
     private static final String LOCAL_PROTECTION = "Stop-loss i trailing-stop wykonuje aplikacja podczas pracy i przy dostępie do internetu. "
         + "Uśpienie, zatrzymanie procesu lub restart telefonu mogą przerwać ochronę.";
@@ -59,7 +60,7 @@ final class LiveDialog {
     private final LinearLayout form, controlGroup, settingsGroup, positionsGroup;
     private boolean active;
     private final Spinner market;
-    private static final int[] DEMO_MINUTES = {0, 1, 3, 5, 15, 30, 60, 120, 240};
+    private static final int[] DEMO_MINUTES = {0, 1, 3, 5, 15, 30, 60, 120, 240, 480, 720, 1440, 2880};
     private final Spinner horizon;
     private final TextView state;
     private final TextView demoOrders;
@@ -103,6 +104,8 @@ final class LiveDialog {
         horizon = demo ? select(controlGroup, "Sposób handlu Demo", java.util.Arrays.stream(DEMO_MINUTES).mapToObj(m -> m == 0 ? "Strategie wybrane poniżej" : "Scalping · " + m + " min").toArray(String[]::new)) : null;
         start = button(controlGroup, demo ? "Sprawdź start Demo" : "Sprawdź start Live", this::confirmStart);
         button(settingsGroup, "Strategie i filtry czasu", this::editStrategies);
+        button(settingsGroup, "Samouczenie strategii",
+            () -> new StrategyLearningDialog(activity, currentMarket(), demo ? "demo-trading" : "live-trading").show());
         button(settingsGroup, "Źródło modelu Poloq", this::editPolicy);
         button(settingsGroup, "Ustawienia skanera", this::editScanner);
         label(settingsGroup, "Strategie generują sygnały wejścia. Filtry ograniczają czas handlu w UTC. Skaner wybiera płynne pary do oceny.");
@@ -238,6 +241,8 @@ final class LiveDialog {
         if (position != null) {
             text += "\nPozycja: " + position.optString("symbol") + " · " + position.optString("side")
                 + " · ilość: " + position.optString("qty");
+            if (position.optDouble("trailingTakeProfitPct", 0) > 0) text += "\nKroczący take profit · "
+                + (position.isNull("trailingTakeProfitPrice") ? "czeka na próg" : position.optString("trailingTakeProfitPrice"));
             if (!active && !pending) text += "\nOchrona lokalna jest wstrzymana. Sprawdź pozycję w Bybit.";
         }
         String error = snapshot.optString("operationError");
@@ -368,6 +373,8 @@ final class LiveDialog {
                 break;
             }
         }
+        double trailingPct = config.optDouble("trailingTakeProfitPct", 0);
+        if (trailingPct > 0) label(contents, "Kroczący take profit · odstęp " + PaperSettingsDialog.decimal(trailingPct) + "% ceny.");
         label(contents, LOCAL_PROTECTION);
         var consent = new CheckBox(activity);
         consent.setText(demo ? "Zezwalam na automatyczne zlecenia na koncie Demo w tej sesji."
@@ -481,11 +488,13 @@ final class LiveDialog {
         var form = column(activity);
         var fields = new LinkedHashMap<String, EditText>();
         for (Limit limit : LIMITS) {
-            if (limit.field().equals("leverage") && selectedMarket != PaperService.FUTURES) continue;
+            if (selectedMarket != PaperService.FUTURES
+                && ("leverage".equals(limit.field()) || "trailingTakeProfitPct".equals(limit.field()))) continue;
 
             String saved = config == null || config.isNull(limit.field()) ? "" : config.optString(limit.field());
             if (saved.isEmpty() && limit.field().equals("leverage")) saved = "1";
-            if (saved.isEmpty() && limit.field().equals("maxHoldMinutes")) saved = selectedMarket == PaperService.SPOT ? "1440" : "240";
+            if (saved.isEmpty() && limit.field().equals("maxHoldMinutes")) saved = "2880";
+            if (saved.isEmpty() && limit.field().equals("trailingTakeProfitPct")) saved = "0";
             fields.put(limit.field(), input(form, limit.label(), saved, InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL));
         }
         var feedback = label(form, "");
@@ -498,7 +507,9 @@ final class LiveDialog {
                 for (Map.Entry<String, EditText> field : fields.entrySet()) {
                     String text = field.getValue().getText().toString().trim().replace(',', '.');
                     if (text.isEmpty() && "maxHoldMinutes".equals(field.getKey())) continue;
-                    values.put(field.getKey(), Double.parseDouble(text));
+                    double amount = Double.parseDouble(text);
+                    if ("trailingTakeProfitPct".equals(field.getKey()) && amount == 0) continue;
+                    values.put(field.getKey(), amount);
                 }
                 save.setEnabled(false);
                 PaperService.exchangeSettings(activity, venue, PaperService.LiveAction.CONFIGURE, selectedMarket, values, null, (report, error) -> {

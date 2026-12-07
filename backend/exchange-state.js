@@ -1,7 +1,7 @@
 "use strict";
 
 const { SYMBOL, UID, LINK, ORDER_ID, ORDER_SIDES, SEQUENCE, BAR_MS, fields, isPlain, number, nonnegative, positive,
-  timestamp, dayAt, approxEqual, decimal, validConfig } = require("./exchange-order-policy");
+  timestamp, dayAt, approxEqual, decimal, validConfig, exchangeTrailingCost } = require("./exchange-order-policy");
 const { initialProtection, validProtection } = require("./exchange-protection");
 const { DEFAULT_HOLD_MINUTES, holdMinutes, validSavedHold } = require("./hold-duration");
 const { validScalpMinutes } = require("./scalp-signal");
@@ -12,7 +12,7 @@ const MAX_ORDERS = 300;
 const DAY_COUNT = 32;
 const DAY_MS = 86_400_000;
 const DIRECTION = ["long", "short"];
-const AUTOMATIC_EXITS = new Set(["stop-loss", "trailing-stop", "time-limit", "daily-loss", "exposure", "funding", "scalp-target"]);
+const AUTOMATIC_EXITS = new Set(["stop-loss", "trailing-stop", "trailing-take-profit", "time-limit", "daily-loss", "exposure", "funding", "scalp-target"]);
 const REASONS = new Set(["signal", "manual", ...AUTOMATIC_EXITS]);
 const matches = (value, pattern) => typeof value === "string" && pattern.test(value);
 
@@ -51,6 +51,7 @@ function validPosition(position, market) {
     && decimal(position.priceStep) && positive(Number(position.priceStep))
     && number(position.entryFee) && nonnegative(position.balanceBefore) && timestamp(position.openedAt)
     && validProtection(position.protection, position.side) && position.protection.updatedAt >= position.openedAt
+    && (market === "futures" || (position.protection.trailingTakeProfitPct === undefined && position.exitReason !== "trailing-take-profit"))
     && (position.exitReason === null || AUTOMATIC_EXITS.has(position.exitReason))
     && (market === "futures" ? timestamp(position.fundingDue) && matches(position.seq, SEQUENCE)
       : position.fundingDue === null && position.seq === null);
@@ -170,7 +171,8 @@ function settleOrder(state, remote, now) {
       ...(order.positionIdx === undefined ? {} : { positionIdx: order.positionIdx }),
       ...(maxHoldMinutes === DEFAULT_HOLD_MINUTES ? {} : { maxHoldMinutes }),
       ...(order.scalpMinutes === undefined ? {} : { scalpMinutes: order.scalpMinutes }),
-      protection: initialProtection(order.direction, summary.averagePrice, fill.time, order.config), exitReason: null };
+      protection: initialProtection(order.direction, summary.averagePrice, fill.time, order.config,
+        order.config.trailingTakeProfitPct ? exchangeTrailingCost(order.config) : 0), exitReason: null };
     return next;
   }
   const position = state.position;

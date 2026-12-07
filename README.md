@@ -2,16 +2,18 @@
 
 ## Wersje testowe
 
-- **Windows 0.15.1:** [pobierz instalator EXE](https://github.com/polokR1/trading-app/releases/tag/windows-v0.15.1).
-- **Android 0.8.1:** [pobierz aktualizację APK](https://github.com/polokR1/trading-app/releases/tag/android-v0.8.1). Wydanie zawiera jeden APK z dotychczasowym certyfikatem aktualizacji.
+- **Windows 0.16.0:** [pobierz instalator EXE](https://github.com/polokR1/trading-app/releases/tag/windows-v0.16.0).
+- **Android 0.9.0:** [pobierz aktualizację APK](https://github.com/polokR1/trading-app/releases/tag/android-v0.9.0). Wydanie zawiera jeden APK z dotychczasowym certyfikatem aktualizacji.
 
 ## Funkcje
 
-Ekran handlu zawiera siedem kart. **Auto Spot**, **Auto Futures** i **Auto Scalping** prowadzą lokalną symulację. **Demo Spot** i **Demo Futures** korzystają z demonstracyjnego rachunku Bybit. **Live Spot** i **Live Futures** wymagają osobnego uruchomienia na danym urządzeniu.
+W ustawieniach strategii można włączyć **Samouczenie strategii**. Raport osobno ocenia każdą strategię na rozliczonych transakcjach Paper danego rynku. Pokazuje wynik po kosztach na późniejszej próbie oraz powody stratnych zamknięć. Tryb adaptacyjny Paper może tymczasowo pomijać jedną słabą strategię przy zwalidowanej dodatniej alternatywie. Demo i Live udostępniają obserwację na podstawie Paper.
+
+**Auto Spot** i **Auto Futures** prowadzą symulację Paper. **Demo Spot** i **Demo Futures** korzystają z demonstracyjnego rachunku Bybit. **Live Spot** i **Live Futures** wymagają osobnego uruchomienia na danym urządzeniu.
 
 Na górze karty znajdziesz wynik zamknięć od lokalnej północy, koszty, otwarte pozycje i ich wycenę. Poniżej wybierasz strategie, źródło oceny Poloq i ustawienia rynku. Start Live oznacza zgodę na zlecenia za rzeczywiste środki. Dla dźwigni 2–10× automat sprawdza próg ryzyka na Bybit i stan wolnego kontraktu przed zmianą dźwigni. Poziom 1× wymaga takiego ustawienia na rachunku.
 
-Nowe profile Paper mają domyślnie 1440 minut na Spot i 240 minut na Futures. Wcześniej zapisane ustawienia i otwarte pozycje zachowują swój limit. Auto Scalping zapisuje depozyt, pozycje i rozliczenia w osobnym portfelu. Prognoza modelu i maksymalny czas utrzymywania pozycji to dwa oddzielne parametry. [Trening i modele](docs/POLOQ-STRATEGY.md)
+Nowe ustawienia pozycji pozwalają wybrać do 48 godzin. Wcześniej zapisane ustawienia i otwarte pozycje zachowują swój limit. Przy dźwigni powyżej 1× możesz włączyć kroczący take profit z odstępem 0,3–3% ceny. Próg podąża za najlepszą dostępną ceną po aktywacji i jest obsługiwany przez uruchomioną aplikację.
 
 W **Automacie Bybit** wybierz Demo lub Live i kliknij **Odśwież saldo**. Zobaczysz saldo portfela w USDT, łączną wartość rachunku w USD i czas odczytu. Podgląd korzysta z klucza zapisanego w ustawieniach połączenia dla wybranego środowiska.
 
@@ -31,7 +33,7 @@ Przycisk **Ustawienia** otwiera konfigurację języka i połączeń podglądu ra
 
 **Live** udostępnia odczyt prawdziwego salda Unified i pozycji liniowych USDT z Bybit Global. **Bybit Demo** odczytuje rachunek demonstracyjny. Podgląd przyjmuje klucz tylko do odczytu oraz klucz z uprawnieniem handlu. Natywne okno Windows zapisuje klucz i sekret w Menedżerze poświadczeń. Prywatny rachunek jest odczytywany na żądanie. Automatyczne transakcje w Auto Paper nadal rozliczają się na wirtualnym saldzie.
 
-Zakładka **Bybit Demo** obsługuje ręczne zlecenia BTCUSDT Spot Limit na środkach demonstracyjnych. Składanie, anulowanie i odczyt wykonania korzystają z osobnego klucza Demo z uprawnieniem do handlu Spot. [Instrukcja zleceń Demo](docs/BYBIT-DEMO-ORDERS.md)
+W Demo Spot na Windows sekcja **Wcześniejsze zlecenia Demo Spot** pozwala odświeżyć i anulować dawne ręczne zlecenia. Scalping Bybit Demo jest dostępny na kartach Demo.
 
 Na Windows 10/11 x64 pobierz instalator z podlinkowanego wydania albo uruchom `PoloqP Trading AI.exe` z całego folderu `win-unpacked`. Instalator i gotowe pliki zawierają własne środowisko Electron. [Instrukcja Windows](docs/WINDOWS.md)
 

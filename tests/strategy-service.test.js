@@ -186,3 +186,22 @@ test("a corrupt realtime research database blocks Poloq entries and preserves ar
     assert.equal(service.dispatch({ type: "autoSnapshot", environment: mode.environment }).running, false);
   } finally { service.close(); }
 });
+
+
+test("strategy learning command is profile scoped and cannot change an active session or execution strategy on Live", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "poloqp-learning-command-"));
+  const service = new TradingService(root);
+  t.after(() => { service.close(); fs.rmSync(root, { force: true, recursive: true }); });
+  const configure = { type: "saveStrategyLearning", environment: "paper-auto", market: "spot", strategy: "model", mode: "adaptive" };
+  const enabled = service.dispatch(configure);
+  assert.equal(enabled.learning.strategies.find(row => row.strategy === "model").mode, "adaptive");
+  assert.deepEqual(enabled.learning.effectiveSelection, ["model"]);
+  assert.throws(() => service.dispatch({ ...configure, extra: true }), { code: "VALIDATION_ERROR" });
+  assert.throws(() => service.dispatch({ ...configure, environment: "live-trading" }), { code: "VALIDATION_ERROR" });
+  service.dispatch({ type: "autoStart", environment: "paper-auto" });
+  assert.throws(() => service.dispatch({ ...configure, mode: "off" }), { code: "VALIDATION_ERROR" });
+  assert.equal(service.dispatch({ ...configure, mode: "observe", environment: "live-trading" }).learning.adaptiveAvailable, false);
+  const live = service.exchangeTrading.books.get("live-tradingspot");
+  assert.deepEqual(live.strategySelection(), ["model"]);
+  assert.equal(live.running, false);
+});

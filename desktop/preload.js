@@ -52,6 +52,7 @@ if (process.isMainFrame) {
     futuresPaperLeverage: leverage => invoke("futuresPaperLeverage", leverage),
     strategySnapshot: (environment, market) => invoke("strategySnapshot", environment, market),
     saveStrategySelection: (environment, market, selection) => invoke("saveStrategySelection", environment, market, selection),
+    saveStrategyLearning: (environment, market, strategy, mode) => invoke("saveStrategyLearning", environment, market, strategy, mode),
     connectionStatus: environment => invoke("connectionStatus", environment),
     manageConnection: (environment, action) => invoke("manageConnection", environment, action),
     refreshAccount: environment => invoke("refreshAccount", environment),

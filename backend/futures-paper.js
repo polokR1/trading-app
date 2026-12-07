@@ -38,7 +38,7 @@ class FuturesPaper {
       this.state = loaded?.snapshot ?? initialize();
       validate(this.state);
       this.revision = loaded?.revision ?? this.store.save(this.state, 0, { type: "initialize", market: "futures" });
-      this.lastQuoteTime = Math.max(0, ...this.state.positions.flatMap(p => [p.openedAt, p.fundingCheckedAt]),
+      this.lastQuoteTime = Math.max(0, ...this.state.positions.flatMap(p => [p.openedAt, p.fundingCheckedAt, p.takeProfitTrail?.updatedAt ?? 0]),
         ...this.state.trades.flatMap(p => [p.closedAt, p.fundingCheckedAt]));
     } catch (error) { this.store.close(); throw error; }
   }
@@ -269,6 +269,8 @@ class FuturesPaper {
     }
     const previousPositions = next.positions.length;
     const closed = closePositions(next, market.tickers, market.time);
+    const trailAdvanced = !closed && next.positions.some((position, index) =>
+      position.takeProfitTrail?.bestPrice !== this.state.positions[index].takeProfitTrail?.bestPrice);
     const analysis = this.freshAnalysis(market);
     let opened = false, entrySignal = null;
     if (!closed && !next.halt && view.fundingComplete && analysis && (next.lastEntryBar === null || next.lastEntryBar < analysis.bar)) {
@@ -276,8 +278,9 @@ class FuturesPaper {
         && !next.positions.some(p => p.symbol === item.symbol));
       if (candidate) {
         const raw = analysis.candidates.find(item => item.symbol === candidate.symbol && item.side === candidate.side);
+        const settings = this.scanSettings?.();
         opened = openPosition(next, market.tickers.get(candidate.symbol), view, analysis.bar, market.time, candidate.side, raw?.instrument,
-          this.scanSettings?.()?.paperFuturesHoldMinutes);
+          settings?.paperFuturesHoldMinutes, undefined, settings?.trailingTakeProfitPct);
         if (!opened) this.poloqFlow?.recordEntry?.("paper-futures", "futures", candidate.symbol, candidate.side, market.time,
           "blocked", "Nie spełnia limitów lub ryzyka portfela Paper.");
         if (opened) this.poloqFlow?.record?.("paper-futures", "futures", [candidate], market.time, market.tickers, analysis.settings);
@@ -286,8 +289,9 @@ class FuturesPaper {
           openedAt: market.time, strategy: candidate.strategy ?? "model" };
       }
     }
-    if (changed || closed || opened) {
-      this.commit(next, next.halt ? "risk-limit" : closed ? "close-position" : opened ? "open-position" : "valuation-peak");
+    if (changed || closed || opened || trailAdvanced) {
+      this.commit(next, next.halt ? "risk-limit" : closed ? "close-position" : opened ? "open-position"
+        : trailAdvanced ? "trailing-take-profit" : "valuation-peak");
       if (opened) {
         this.lastEntryStrategy = entrySignal;
         this.poloqFlow?.recordEntry?.("paper-futures", "futures", entrySignal.symbol, entrySignal.side, market.time,

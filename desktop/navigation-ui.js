@@ -19,11 +19,11 @@
   const labels = {
     overview: ["Przegląd", "Overview"], market: ["Rynek i sygnały", "Markets & signals"],
     positions: ["Pozycje i zlecenia", "Positions & orders"], history: ["Historia i wyniki", "History & results"],
-    compare: ["Porównanie", "Comparison"], strategies: ["Strategie", "Strategies"], training: ["Trening i dane", "Training & data"],
+    strategies: ["Strategie", "Strategies"], training: ["Trening i dane", "Training & data"],
     settings: ["Ustawienia i ryzyko", "Settings & risk"], account: ["Połączenie API", "API connection"],
     journal: ["Dziennik", "Journal"], activity: ["Bieżąca aktywność", "Current activity"], monitor: ["Monitoring", "Monitoring"], models: ["Modele", "Models"],
     decisions: ["Decyzje", "Decisions"], outcomes: ["Odrzucone okazje", "Rejected signals"],
-    scalp: ["Scalping", "Scalping"], risk: ["Kalkulator Futures", "Futures calculator"],
+    scalp: ["Scalping Demo", "Demo scalping"],
     "intel-news": ["Wiadomości", "News"], "intel-calendar": ["Kalendarz", "Calendar"],
     "intel-reactions": ["Reakcje rynku", "Market reactions"], "intel-study": ["Badania historyczne", "Historical study"],
     "intel-sources": ["Źródła i ustawienia", "Sources & settings"]
@@ -31,12 +31,12 @@
   const sections = {
     paper: ["overview", "positions", "history", "journal"],
     "paper-market": ["overview", "positions", "history", "journal"],
-    "paper-auto": ["overview", "market", "positions", "history", "scalp", "compare", "strategies", "training", "settings", "journal"],
-    "paper-futures": ["overview", "market", "positions", "history", "scalp", "strategies", "training", "settings", "journal"],
-    "bybit-demo": ["overview", "positions", "scalp", "journal"],
+    "paper-auto": ["overview", "market", "positions", "history", "strategies", "training", "settings", "journal"],
+    "paper-futures": ["overview", "market", "positions", "history", "strategies", "training", "settings", "journal"],
+    "bybit-demo": ["overview", "positions", "journal"],
     live: ["overview", "journal"],
-    "exchange-auto": ["overview", "market", "positions", "history", "strategies", "training", "settings", "account", "journal"],
-    research: ["monitor", "activity", "models", "decisions", "outcomes", "risk", "journal"],
+    "exchange-auto": ["overview", "market", "positions", "history", "strategies", "training", "settings", "account", "scalp", "journal"],
+    research: ["monitor", "activity", "models", "decisions", "outcomes", "journal"],
     intelligence: ["overview", "intel-news", "intel-calendar", "intel-reactions", "intel-study", "intel-sources"]
   };
   const standard = ["paper", "paper-market", "bybit-demo", "live"];
@@ -52,13 +52,12 @@
   }
   group("standard", "overview", "#metrics, #demo-panel");
   group("standard", "overview positions", "#paper-data");
-  group("standard", "positions", "#demo-orders-panel, #strategy-panel");
+  group("standard", "positions", "#strategy-panel");
   group("standard", "history", "#history-panel");
   group("paper-auto", "overview", "#auto-panel > .metrics, #auto-daily-goal");
   group("paper-auto", "market", '[aria-labelledby="market-chart-heading"].market-chart, section[aria-labelledby="auto-market-heading"], section[aria-labelledby="auto-news-heading"]');
   group("paper-auto", "positions", 'section[aria-labelledby="auto-positions-heading"]');
   group("paper-auto", "history", 'section[aria-labelledby="auto-trades-heading"]');
-  group("paper-auto", "compare", 'section[aria-labelledby="spot-study-heading"]');
   group("paper-futures", "overview", "#futures-auto-panel > .metrics");
   group("paper-futures", "market", 'section[aria-labelledby="futures-market-heading"], section[aria-labelledby="futures-news-heading"]');
   group("paper-futures", "positions", 'section[aria-labelledby="futures-positions-heading"]');
@@ -96,18 +95,23 @@
   }
 
   const current = () => researchOpen ? "research" : intelligenceOpen ? "intelligence" : environment;
-  const selected = () => remembered.get(current()) ?? sections[current()][0];
+  const isExchangeDemo = () => current() === "exchange-auto" && $("exchange-environment").value === "demo-trading";
+  const selected = () => {
+    const saved = remembered.get(current());
+    return saved && (saved !== "scalp" || isExchangeDemo()) ? saved : sections[current()][0];
+  };
   const title = tab => labels[tab][window.poloqpI18n?.locale === "en-US" ? 1 : 0];
 
   function render() {
     const owner = current();
     const active = selected();
-    const scalpVenue = active === "scalp" ? owner === "bybit-demo" ? "demo" : "paper" : null;
-    const nextSignature = owner + ":" + (window.poloqpI18n?.locale ?? "pl-PL");
+    const scalpVenue = active === "scalp" ? "demo" : null;
+    const nextSignature = [owner, isExchangeDemo(), window.poloqpI18n?.locale ?? "pl-PL"].join(":");
     if (signature !== nextSignature) {
       signature = nextSignature;
       nav.replaceChildren();
       for (const section of sections[owner]) {
+        if (section === "scalp" && !isExchangeDemo()) continue;
         const button = document.createElement("button");
         button.type = "button";
         button.id = "section-tab-" + section;
@@ -144,6 +148,8 @@
       button.setAttribute("aria-pressed", "false");
     }
     window.poloqpResearchCenter?.update({ visible: workspace.open && (researchOpen || Boolean(scalpVenue)), section: active, scalpVenue, ready });
+    window.poloqpDemoOrders?.update(workspace.open && isExchangeDemo() && $("exchange-market").value === "spot"
+      && (active === "positions" || active === "history"), ready);
     window.poloqpMarketIntelligence?.update({ visible: workspace.open && intelligenceOpen, section: active, ready });
     for (const venue of ["paper", "demo", "live"]) {
       const button = $("workspace-" + venue);
@@ -182,7 +188,7 @@
     $("profile-demo-scalp").hidden = !profile?.startsWith("demo-");
     const row = homeRows?.find(r => r.id === profile);
     for (const [start, stop] of [["auto-start","auto-stop"],["futures-start","futures-stop"],
-        ["research-scalp-start","research-scalp-stop"],["exchange-start","exchange-stop"]]) {
+        ["exchange-start","exchange-stop"]]) {
       $(start).classList.toggle("trade-action-hidden", Boolean(profile && row?.canStop));
       $(stop).classList.toggle("trade-action-hidden", Boolean(profile && row && !row.canStop));
     }
@@ -248,9 +254,8 @@
       shortcutMarket = kind === "models" ? $("workspace-model-market").value : kind;
       selectVenue("paper");
     } else if (kind === "trained") openSection("research", "models");
-    else if (kind === "scalp") openSection("paper-auto", "scalp");
     else if (kind === "activity") openSection("research", "activity");
-    else if (kind === "details") openSection("paper", "overview");
+    else if (kind === "details") openSection("paper-auto", "overview");
     window.poloqpI18n?.apply(workspace);
   }
 
@@ -260,12 +265,10 @@
     ["home-details", "details", "Szczegóły i ustawienia"]
   ]) $(id).addEventListener("click", () => openShortcut(kind, title));
   async function loadPolicy(id) {
-    $("profile-policy").hidden = id === "paper-scalp";
     const select = $("profile-model-select");
     select.replaceChildren();
     $("profile-save-policy").disabled = true;
     $("profile-policy-feedback").textContent = "";
-    if (id === "paper-scalp") return;
     const [venue, market] = id.split("-");
     const [library, rows] = await Promise.all([bridge.researchSnapshot(), bridge.activitySnapshot()]);
     if (id !== profile) return;
@@ -294,7 +297,7 @@
     if (!profile?.startsWith("demo-")) return;
     $("scalp-demo-market").value = profile.slice(5);
     $("scalp-demo-market").dispatchEvent(new Event("change"));
-    openSection("bybit-demo", "scalp");
+    openSection("exchange-auto", "scalp");
   });
   for (const card of cards) card.addEventListener("click", () => {
     const [venue, market] = card.dataset.profile.split("-");
@@ -304,8 +307,7 @@
     $("workspace-launch-options").hidden = true;
     openWorkspace(card.querySelector("strong").textContent);
     void loadPolicy(profile).catch(() => { $("profile-policy-feedback").textContent = "Brak połączenia z biblioteką."; });
-    if (market === "scalp") openSection("paper-auto", "scalp");
-    else selectVenue(venue);
+    selectVenue(venue);
     $("profile-demo-scalp").hidden = venue !== "demo";
     render();
   });
@@ -332,17 +334,6 @@
     go(target, page);
     $(target + "-tab").click();
     $("section-tab-" + page)?.focus();
-  });
-  $("research-scalp-train").addEventListener("click", () => {
-    const futures = $("research-scalp-market").value === "futures";
-    const target = futures ? "paper-futures" : "paper-auto";
-    const prefix = futures ? "paper-futures-model" : "paper-spot-model";
-    const horizon = $(prefix + "-train-horizon");
-    horizon.value = "3";
-    horizon.dispatchEvent(new Event("change"));
-    go(target, "training");
-    $(target + "-tab").click();
-    $("section-tab-training")?.focus();
   });
   $("scalp-demo-limits").addEventListener("click", () => {
     $("exchange-environment").value = "demo-trading";

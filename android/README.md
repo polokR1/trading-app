@@ -1,6 +1,6 @@
 # PoloqP Trading AI na Androidzie
 
-Wersja 0.8.1 ma siedem kart handlu. Ekran główny pokazuje stan ochrony pozycji po wstrzymaniu nowych wejść. Na karcie Demo wybierasz zwykłe strategie lub scalping. W Live wybierasz model i limity, a każdą sesję uruchamiasz oraz potwierdzasz na telefonie. Aktualizacja korzysta z jednego APK z dotychczasowym identyfikatorem i podpisem.
+Wersja 0.9.0 ma sześć kart handlu. Limit nowych pozycji jest ustawiany do 48 godzin. W Futures powyżej 1× można włączyć kroczący take profit z odstępem 0,3–3% ceny. Samouczenie jest dostępne w ustawieniach strategii. Adaptacja działa w Paper, a Demo i Live korzystają z obserwacji wyników Paper odpowiedniego rynku. Ekran główny pokazuje stan ochrony pozycji po wstrzymaniu nowych wejść. Na karcie Demo wybierasz zwykłe strategie lub scalping. W Live wybierasz model i limity, a każdą sesję uruchamiasz oraz potwierdzasz na telefonie. Aktualizacja korzysta z jednego APK z dotychczasowym identyfikatorem i podpisem.
 
 
 W wersji 0.7.2 panel Demo i Live uzgadnia czas podpisu z Bybit. Przy błędzie czasu sprawdź połączenie oraz automatyczną datę i godzinę w ustawieniach urządzenia. Panel rozróżnia zapis klucza od wyniku sprawdzenia połączenia. Po zapisaniu klucza wybierz **Sprawdź połączenie**. Panel pokazuje etap, przyczynę, kod Bybit, gdy został zwrócony, i godzinę sprawdzenia.
@@ -17,7 +17,6 @@ Wersja testowa uruchamia automaty papierowe Spot i Futures na urządzeniu. Każd
 
 Ekran pokazuje zapisany poziom ryzyka, minimalny obrót, maksymalny spread, liczbę par do analizy oraz limit czasu nowych pozycji dla każdego rynku. Spot ma też opcjonalny cel zysku w ciągu 24 godzin. Aby zmienić ustawienia, wystarczy zatrzymać wybrany automat. Poziom ryzyka i parametry mają osobne przyciski zapisu. Obie zmiany są zapisywane lokalnie przez wspólny silnik.
 
-Sekcja **Porównanie Spot Paper** uruchamia dwie próby na osobnych portfelach symulacji. Wariant 240 min blokuje powrót na tę samą parę przez cztery godziny po zamknięciu pozycji przez stop loss. Osobny przycisk zatrzymuje obie próby. Wynik netto, liczba zamkniętych pozycji, maksymalne obsunięcie i liczba świec z blokadą powrotu są widoczne osobno dla każdej próby.
 
 Wersja 0.2.2 dodaje przycisk **Powiadomienia** na głównym ekranie. Możesz osobno włączyć alerty o otwarciu lub zamknięciu symulowanej pozycji i alerty o osiągnięciu limitu obsunięcia. Obie opcje są domyślnie wyłączone, a wybór zapisuje się na urządzeniu. Alerty wymagają zgody Androida i włączonej kategorii powiadomień. Stałe powiadomienie pracującego silnika nadal zapewnia dostęp do przycisku **Zatrzymaj wszystkie**. [Uprawnienia do powiadomień](https://developer.android.com/develop/ui/views/notifications/notification-permission)
 

@@ -74,6 +74,9 @@ final class PaperSettingsDialog {
             addNumber(content, "dailyProfitTargetPct", R.string.settings_daily, R.string.settings_daily_range,
                 settings.dailyProfitTargetPct(), true);
             addGoalAction(content);
+        } else {
+            addNumber(content, "trailingTakeProfitPct", R.string.settings_trailing_take_profit,
+                R.string.settings_trailing_take_profit_range, settings.trailingTakeProfitPct(), true);
         }
 
         errorText = new TextView(activity);

@@ -45,16 +45,12 @@ public final class MainActivity extends Activity {
     private boolean pendingRiskConfirmation;
     private TextView spotStatus;
     private TextView futuresStatus;
-    private TextView cooldownStatus;
-    private TextView controlMetrics;
-    private TextView cooldownMetrics;
     private TextView engineStatus;
     private TextView notificationStatus;
     private TextView spotSettingsStatus;
     private TextView futuresSettingsStatus;
     private Button spotAction;
     private Button futuresAction;
-    private Button cooldownAction;
     private Button spotSettings;
     private Button futuresSettings;
     private Button spotResults;
@@ -78,11 +74,10 @@ public final class MainActivity extends Activity {
     private final int[] lastSubpages = new int[7];
     private final int[] paperSubpages = new int[2];
     private static final String[] MAIN_TABS = {"Pulpit", "Paper", "Live", "Centrum Poloq", "Ustawienia", "Market Intelligence", "Podgląd działań"};
-    private static final String[] PAPER_TABS = {"Spot", "Futures", "Porównanie", "Scalping"};
-    private static final int PAPER_SCALPING = 3;
+    private static final String[] PAPER_TABS = {"Spot", "Futures"};
     private static final String[] PAPER_SECTIONS = {"Przegląd", "Pozycje i historia", "Ustawienia"};
     private static final String[] LIVE_TABS = {"Sterowanie", "Pozycja i zlecenia", "Limity i API"};
-    private static final String[] RESEARCH_TABS = {"Monitoring", "Modele", "Decyzje", "Trening", "Kalkulator Futures"};
+    private static final String[] RESEARCH_TABS = {"Monitoring", "Modele", "Decyzje", "Trening"};
     private static final String[] ACTIVITY_TABS = {"Aktywne moduły", "Decyzje i odrzucenia"};
     private static final String[] INTELLIGENCE_TABS = {"Przegląd", "Wiadomości", "Kalendarz", "Reakcje", "Badanie", "Źródła"};
     private final Runnable refresh = new Runnable() {
@@ -108,14 +103,10 @@ public final class MainActivity extends Activity {
         });
         spotStatus = findViewById(R.id.spot_status);
         futuresStatus = findViewById(R.id.futures_status);
-        cooldownStatus = findViewById(R.id.spot_cooldown_status);
-        controlMetrics = findViewById(R.id.spot_cooldown_control_metrics);
-        cooldownMetrics = findViewById(R.id.spot_cooldown_variant_metrics);
         engineStatus = findViewById(R.id.engine_status);
         notificationStatus = findViewById(R.id.notification_status);
         spotAction = findViewById(R.id.spot_action);
         futuresAction = findViewById(R.id.futures_action);
-        cooldownAction = findViewById(R.id.spot_cooldown_action);
         spotSettings = findViewById(R.id.spot_settings);
         futuresSettings = findViewById(R.id.futures_settings);
         spotResults = findViewById(R.id.spot_results);
@@ -125,7 +116,6 @@ public final class MainActivity extends Activity {
         futuresLeverage = PoloqTrainingDialog.button(findViewById(R.id.futures_options), "Dźwignia Paper Futures", this::editLeverage);
         spotAction.setOnClickListener(v -> toggle(PaperService.SPOT));
         futuresAction.setOnClickListener(v -> toggle(PaperService.FUTURES));
-        cooldownAction.setOnClickListener(v -> toggle(PaperService.SPOT_COOLDOWN));
         spotSettings.setOnClickListener(v -> openSettings(PaperService.SPOT));
         futuresSettings.setOnClickListener(v -> openSettings(PaperService.FUTURES));
         spotResults.setOnClickListener(v -> showResults(PaperService.SPOT));
@@ -169,10 +159,13 @@ public final class MainActivity extends Activity {
         LinearLayout actions = findViewById(R.id.launcher_actions);
         PoloqTrainingDialog.button(findViewById(R.id.spot_options), "Wybierz modele Spot", () -> PoloqTrainingDialog.loadStrategies(this, PaperService.SPOT, "Auto Spot"));
         PoloqTrainingDialog.button(findViewById(R.id.futures_options), "Wybierz modele Futures", () -> PoloqTrainingDialog.loadStrategies(this, PaperService.FUTURES, "Auto Futures"));
+        PoloqTrainingDialog.button(findViewById(R.id.spot_options), "Samouczenie strategii",
+            () -> new StrategyLearningDialog(this, PaperService.SPOT, null).show());
+        PoloqTrainingDialog.button(findViewById(R.id.futures_options), "Samouczenie strategii",
+            () -> new StrategyLearningDialog(this, PaperService.FUTURES, null).show());
         homeTrading = new HomeTradingControls(this, findViewById(R.id.home_trading_status), findViewById(R.id.card_results));
         homeTrading.add(actions, "paper-spot", "Auto Spot", "Kupno i sprzedaż za wirtualne USDT.", () -> openPaperCard(0));
         homeTrading.add(actions, "paper-futures", "Auto Futures", "Symulacja long i short z depozytem.", () -> openPaperCard(1));
-        homeTrading.add(actions, "paper-scalp", "Auto Scalping", "Krótkie sygnały z przepływu i arkusza.", () -> openDetail(1, PAPER_SCALPING));
         homeTrading.add(actions, "demo-spot", "Demo Spot", "Zlecenia Spot na koncie demonstracyjnym.", () -> researchCenter.openDemo(PaperService.SPOT));
         homeTrading.add(actions, "demo-futures", "Demo Futures", "Kontrakty na koncie demonstracyjnym.", () -> researchCenter.openDemo(PaperService.FUTURES));
         homeTrading.add(actions, "live-spot", "Live Spot", "Rzeczywisty rachunek Spot. Start wymaga potwierdzenia.", () -> openLiveCard(PaperService.SPOT));
@@ -187,13 +180,12 @@ public final class MainActivity extends Activity {
     private void showApplicationModels() {
         LinearLayout page = PoloqTrainingDialog.column(this);
         PoloqTrainingDialog.label(page, "Modele wbudowane i ich zastosowania. Wybór strategii Paper nie uruchamia handlu. Modele uczone z historii znajdują się oddzielnie w Wytrenowane modele.");
-        PoloqTrainingDialog.label(page, "Poloq Strategy: przepływ transakcji, agresja i cykle czasu.\nModel AI: ocena statystyczna.\nTrend: ruch w kierunku trendu.\nWybicie: zmiana poziomu ceny.\nPoloq Scalping: osobne krótkie horyzonty w Paper i Bybit Demo.");
+        PoloqTrainingDialog.label(page, "Poloq Strategy: przepływ transakcji, agresja i cykle czasu.\nModel AI: ocena statystyczna.\nTrend: ruch w kierunku trendu.\nWybicie: zmiana poziomu ceny.\nPoloq Scalping: krótkie horyzonty badawcze i handel na osobnym rachunku Bybit Demo.");
         AlertDialog details = new AlertDialog.Builder(this).setTitle("Modele aplikacji").setView(PoloqTrainingDialog.scroll(page))
             .setPositiveButton("Zamknij", null).create();
         PoloqTrainingDialog.button(page, "Wybierz strategie Paper Spot/Futures", () -> {
             details.dismiss(); PoloqTrainingDialog.showStrategies(this);
         });
-        PoloqTrainingDialog.button(page, "Zobacz ustawienia scalpingu", () -> { details.dismiss(); openDetail(1, PAPER_SCALPING); });
         PoloqTrainingDialog.button(page, "Biblioteka wytrenowanych modeli", () -> { details.dismiss(); openDetail(3, 1); });
         details.show();
     }
@@ -290,7 +282,7 @@ public final class MainActivity extends Activity {
         });
         int visible = switch (mainPage) {
             case 0 -> 0;
-            case 1 -> subPage == PAPER_SCALPING ? 4 : 1;
+            case 1 -> 1;
             case 2 -> 2;
             case 3 -> subPage == 3 ? 3 : 4;
             case 5 -> 6;
@@ -300,32 +292,25 @@ public final class MainActivity extends Activity {
         showOnly(visible, R.id.page_home, R.id.page_paper, R.id.page_live, R.id.page_poloq,
             R.id.page_research, R.id.page_more, R.id.page_intelligence, R.id.page_activity);
         if (visible == 1) {
-            showOnly(paperPage, R.id.page_spot, R.id.page_futures, R.id.page_compare);
-            if (paperPage < 2) {
-                int section = clampPage(paperSubpages[paperPage], PAPER_SECTIONS.length);
-                tabs(R.id.paper_tabs, PAPER_SECTIONS, section, index -> {
-                    paperSubpages[paperPage] = index; applyNavigation(true);
-                });
-                if (paperPage == 0) showOnly(section, R.id.spot_overview, R.id.spot_history, R.id.spot_options);
-                else showOnly(section, R.id.futures_overview, R.id.futures_history, R.id.futures_options);
-                if (section == 0) findViewById(paperPage == 0 ? R.id.spot_options : R.id.futures_options).setVisibility(View.VISIBLE);
-            } else tabs(R.id.paper_tabs, new String[0], 0, ignored -> {});
+            showOnly(paperPage, R.id.page_spot, R.id.page_futures);
+            int section = clampPage(paperSubpages[paperPage], PAPER_SECTIONS.length);
+            tabs(R.id.paper_tabs, PAPER_SECTIONS, section, index -> {
+                paperSubpages[paperPage] = index; applyNavigation(true);
+            });
+            if (paperPage == 0) showOnly(section, R.id.spot_overview, R.id.spot_history, R.id.spot_options);
+            else showOnly(section, R.id.futures_overview, R.id.futures_history, R.id.futures_options);
+            if (section == 0) findViewById(paperPage == 0 ? R.id.spot_options : R.id.futures_options).setVisibility(View.VISIBLE);
         }
         if (visible == 2) liveDialog.setSection(subPage);
         liveDialog.setActive(resumed && visible == 2);
         trainingDialog.setActive(resumed && visible == 3);
         if (visible == 4) {
-            int section = switch (mainPage) {
-                case 1 -> ResearchCenter.SCALPING_SECTION;
-                case 6 -> ResearchCenter.DECISIONS_SECTION;
-                default -> subPage == 4 ? ResearchCenter.CALCULATOR_SECTION : subPage;
-            };
+            int section = mainPage == 6 ? ResearchCenter.DECISIONS_SECTION : subPage;
             researchCenter.setSection(section);
         }
         researchCenter.setActive(resumed && visible == 4);
         activityOverview.setActive(resumed && visible == 7);
-        String profile = mainPage != 1 ? null : paperPage == 0 ? "paper-spot" : paperPage == 1 ? "paper-futures"
-            : paperPage == PAPER_SCALPING ? "paper-scalp" : null;
+        String profile = mainPage != 1 ? null : paperPage == 0 ? "paper-spot" : "paper-futures";
         homeTrading.show(profile);
         homeTrading.setActive(resumed && (visible == 0 || profile != null));
         if (visible == 6) intelligencePanel.setSection(subPage);
@@ -541,13 +526,11 @@ public final class MainActivity extends Activity {
         var report = current.report();
         boolean spot = (current.requestedMarkets() & PaperService.SPOT) != 0;
         boolean futures = (current.requestedMarkets() & PaperService.FUTURES) != 0;
-        boolean cooldown = (current.requestedMarkets() & PaperService.SPOT_COOLDOWN) != 0;
         spotAction.setEnabled(phase != PaperService.Phase.STOPPING);
         futuresAction.setEnabled(phase != PaperService.Phase.STOPPING);
         spotAction.setText(spot ? R.string.stop_spot : R.string.start_spot);
         futuresAction.setText(futures ? R.string.stop_futures : canStartNewRiskSession(current)
             ? R.string.futures_new_risk_session : R.string.start_futures);
-        cooldownAction.setText(cooldown ? R.string.paper_cooldown_stop : R.string.paper_cooldown_start);
         spotSettings.setEnabled(!readingSettings && canEdit(current, PaperService.SPOT));
         futuresSettings.setEnabled(!readingSettings && canEdit(current, PaperService.FUTURES));
         spotResults.setEnabled(report != null);
@@ -571,53 +554,17 @@ public final class MainActivity extends Activity {
         }
         renderMarket(spotStatus, report == null ? null : report.spot(), spot);
         renderMarket(futuresStatus, report == null ? null : report.futures(), futures);
-        var study = report == null ? null : report.spotCooldown();
-        boolean studyBlocked = study != null && ("error".equals(study.status()) || "halted".equals(study.status()));
-        cooldownAction.setEnabled(phase != PaperService.Phase.STOPPING && (cooldown || !studyBlocked));
-        renderCooldown(study, cooldown);
         renderSettings(spotSettingsStatus, report == null ? null : report.spot(), true);
         renderSettings(futuresSettingsStatus, report == null ? null : report.futures(), false);
         if (mainPage == 0) {
             homeSummary.setText("Paper Spot: " + (spot ? "aktywny" : "wstrzymany")
                 + " · Futures: " + (futures ? "aktywny" : "wstrzymany"));
         }
-        if (mainPage == 1 && paperPage < 2 && paperSubpages[paperPage] == 1) {
+        if (mainPage == 1 && paperSubpages[paperPage] == 1) {
             TextView history = paperPage == 0 ? spotHistory : futuresHistory;
             int id = paperPage == 0 ? PaperService.SPOT : PaperService.FUTURES;
             history.setText(report == null ? getString(R.string.no_quote) : new PaperResultsDialog(this, id, report.market(id)).preview());
         }
-    }
-
-    private void renderCooldown(PaperService.SpotCooldown study, boolean requested) {
-        int status = R.string.paper_cooldown_stopped;
-        if (study != null && "error".equals(study.status())) {
-            status = R.string.paper_cooldown_error;
-        } else if (study != null && "halted".equals(study.status())) {
-            status = R.string.paper_cooldown_halted;
-        } else if (requested) {
-            status = study == null || !study.running() ? R.string.engine_starting
-                : "waiting".equals(study.status()) ? R.string.paper_cooldown_waiting
-                    : R.string.paper_cooldown_running;
-        }
-        String text = getString(status);
-        if (study != null && study.scanAt() > 0) {
-            text = getString(R.string.paper_cooldown_scan_time, text, clock.format(new Date(study.scanAt())));
-        }
-        cooldownStatus.setText(text);
-        renderStudyMetrics(controlMetrics, study == null ? null : study.control());
-        renderStudyMetrics(cooldownMetrics, study == null ? null : study.cooldown());
-    }
-
-    private void renderStudyMetrics(TextView label, PaperService.StudyMetrics metrics) {
-        if (metrics == null) {
-            label.setText(R.string.no_quote);
-            return;
-        }
-        double drawdown = metrics.maxDrawdownPct();
-        String percent = Double.isFinite(drawdown) ? getString(R.string.paper_cooldown_percent, amounts.format(drawdown))
-            : getString(R.string.no_quote);
-        label.setText(getString(R.string.paper_cooldown_compare_metrics, money(metrics.net()), metrics.closed(),
-            percent, metrics.blockedBars()));
     }
 
     private void renderSettings(TextView label, PaperService.Market market, boolean spot) {

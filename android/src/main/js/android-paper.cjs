@@ -157,8 +157,10 @@ function marketStatus(snapshot, settings) {
     drawdownPct: snapshot.drawdownPct,
     fundingComplete: snapshot.fundingComplete ?? true,
     leverage: snapshot.leverage ?? 1,
-    openPositions: snapshot.positions.map(({ symbol, side, entry, mark, net, openedAt, stop, take }) => ({
-      symbol, side: side ?? "long", entry, mark, net, openedAt, stop, take
+    openPositions: snapshot.positions.map(p => ({
+      symbol: p.symbol, side: p.side ?? "long", entry: p.entry, mark: p.mark, net: p.net, openedAt: p.openedAt,
+      stop: p.stop, take: p.take, trailingTakeProfitPct: p.trailingTakeProfitPct ?? 0,
+      trailingTakeProfitPrice: p.trailingTakeProfitPrice ?? null
     })),
     closedTrades: snapshot.trades.map(trade => ({
       symbol: trade.symbol,
@@ -359,6 +361,14 @@ function createPaperRuntime(root, { fetch = globalThis.fetch, backend = join(__d
     saveStrategy(market, selection) {
       const { environment } = paperMarket(market);
       return service.dispatch({ type: "saveStrategySelection", environment, market, selection });
+    },
+    strategyLearning(market, options) {
+      const paper = paperMarket(market);
+      const environment = options?.environment ?? paper.environment;
+      if (![paper.environment, DEMO_ENVIRONMENT, LIVE_ENVIRONMENT].includes(environment)) throw blocked();
+      return options?.strategy === undefined
+        ? service.dispatch({ type: "strategySnapshot", environment, market })
+        : service.dispatch({ type: "saveStrategyLearning", environment, market, strategy: options.strategy, mode: options.mode });
     },
     trainingStatus(market, symbol) {
       if (market === undefined && symbol === undefined) {

@@ -41,7 +41,8 @@ Filtry skanowania znajdują się w **Ustawieniach automatu**. Zapis dotyczy wybr
 | Stop loss | Początkowy próg ruchu ceny przeciwko pozycji, liczony od średniej ceny wykonania wejścia. |
 | Próg uruchomienia stopu kroczącego | Korzystna zmiana ceny w procentach od średniej ceny wejścia. Dotknięcie celu uruchamia śledzenie w górę dla long oraz w dół dla short. |
 | Odstęp stopu kroczącego | Odległość od najlepszej zaobserwowanej ceny po aktywacji. Kolejne odczyty mogą zacieśnić ochronę. Po wznowieniu automat odczytuje najlepszą cenę i poziom stopu z lokalnej bazy. |
-| Czas nowej pozycji przed stopem kroczącym | Od 60 do 240 minut w krokach po 15 minut. Termin zapisuje się przy wejściu i obowiązuje do aktywacji stopu kroczącego. Model ocenia sygnały w horyzoncie 60 minut. |
+| Maksymalny czas nowej pozycji | Od 60 do 2880 minut w krokach po 15 minut. Termin zapisuje się przy wejściu i obowiązuje również po aktywacji stopu kroczącego. W Bybit Futures pozycję może wcześniej zamknąć ochrona przed naliczeniem fundingu. |
+| Kroczący take profit | Dla Futures powyżej 1×. Wybierz odstęp ceny od 0,3% do 3% albo 0, aby pozostawić standardowy stop kroczący. Próg aktywacji uwzględnia wybrany odstęp i bufor kosztów. Zamknięcie obsługuje uruchomiona aplikacja przy bieżących notowaniach. |
 
 Zlecenia mają typ **Limit IOC**. Giełda może wykonać zlecenie w całości, wykonać część lub anulować je bez transakcji. Limit ceny wyznacza najgorszą dopuszczoną cenę tego zlecenia. Przy luce cenowej albo braku płynności próg straty może zostać przekroczony przed wykonaniem zamknięcia. Futures zamyka pozycje z flagą `reduceOnly`. Dźwignię, tryb pozycji i depozytu silnik odczytuje z giełdy przed wejściem. [Typy zleceń Bybit](https://bybit-exchange.github.io/docs/v5/order/create-order) · [Dane pozycji](https://bybit-exchange.github.io/docs/v5/position)
 

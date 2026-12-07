@@ -4,6 +4,8 @@ const { FEE, PRICE_BUFFER } = require("./futures-scan");
 const { TAKE_PCT, DEFAULT_PAPER_RULES, validStopLossPct } = require("./auto-model");
 const { DEFAULT_HOLD_MINUTES, validHoldMinutes, validSavedHold, holdDeadline } = require("./hold-duration");
 const { USDT_SYMBOL } = require("./bybit");
+const { validTrailingTakeProfitPct } = require("./trailing-take-profit");
+const { initialProtection, validProtection, advanceProtection, stopTriggered, protectionView } = require("./exchange-protection");
 
 const ENVIRONMENT = "paper-futures";
 const STARTING_CASH = 10_000;
@@ -15,7 +17,7 @@ const LIMITS = Object.freeze({
   medium: Object.freeze({ riskPct: 1, maxPositions: 2, exposurePct: 35, drawdownPct: 5 }),
   high: Object.freeze({ riskPct: 2, maxPositions: 3, exposurePct: 55, drawdownPct: 8 })
 });
-const EXIT_REASONS = Object.freeze({ stop: "Stop loss", take: "Take profit", time: "Limit czasu",
+const EXIT_REASONS = Object.freeze({ stop: "Stop loss", take: "Take profit", trailingTake: "Kroczący take profit", time: "Limit czasu",
   drawdown: "Limit obsunięcia", liquidation: "Likwidacja izolowana (symulacja)" });
 const finite = value => Number.isFinite(value) && Math.abs(value) < 1e15;
 const positive = value => finite(value) && value > 0;
@@ -45,12 +47,15 @@ const TRADE_KEYS = ["symbol", "side", "qty", "entry", "exit", "openedAt", "close
   "funding", "fundingCheckedAt", "nextFundingAt", "settlementReserve", "liquidationShortfall", "reason"];
 const validNextFunding = p => p.nextFundingAt === null || (timestamp(p.nextFundingAt) && p.nextFundingAt > p.fundingCheckedAt);
 function validPosition(p) {
+  const hasTrail = p && Object.hasOwn(p, "takeProfitTrail");
   const keys = [...POSITION_KEYS, ...(p && Object.hasOwn(p, "maxHoldMinutes") ? ["maxHoldMinutes"] : []),
-    ...(p && Object.hasOwn(p, "leverage") ? ["leverage"] : [])];
+    ...(p && Object.hasOwn(p, "leverage") ? ["leverage"] : []), ...(hasTrail ? ["takeProfitTrail"] : [])];
   return shape(p, keys) && validSavedHold(p) && typeof p.symbol === "string" && USDT_SYMBOL.test(p.symbol) && sideValid(p.side)
     && isLeverage(p.leverage ?? 1)
     && [p.qty, p.entry, p.stop, p.take, p.entryFee].every(positive)
     && [p.margin, p.fundingShortfall].every(nonnegative) && finite(p.funding)
+    && (!hasTrail || (p.leverage > 1 && validProtection(p.takeProfitTrail, p.side)
+      && p.takeProfitTrail.trailingTakeProfitPct > 0 && p.takeProfitTrail.updatedAt >= p.openedAt))
     && timestamp(p.openedAt) && timestamp(p.fundingCheckedAt) && p.fundingCheckedAt >= p.openedAt && validNextFunding(p)
     && near(p.entryFee, p.entry * p.qty * FEE) && near(p.margin, p.entry * p.qty / (p.leverage ?? 1) + p.funding + p.fundingShortfall)
     && (p.side === "long" ? p.stop < p.entry && p.entry < p.take : p.take < p.entry && p.entry < p.stop);
@@ -95,7 +100,9 @@ function figures(state, tickers, time = null) {
     const calculated = (p.margin - d * p.qty * p.entry) / denominator;
     const liquidationPrice = calculated > 0 ? calculated : 0;
     const leverage = p.leverage ?? 1;
-    return { ...p, leverage, mark, exit, unrealized, collateral: p.margin, liquidationPrice,
+    const { takeProfitTrail, ...position } = p;
+    return { ...position, ...(takeProfitTrail ? protectionView({ side: p.side, protection: takeProfitTrail }) : {}),
+      leverage, mark, exit, unrealized, collateral: p.margin, liquidationPrice,
       fundingComplete: complete, closeValue, net: complete && quoted ? closeValue - p.qty * p.entry / leverage - p.entryFee : null };
   });
   const quoted = positions.every(p => p.mark !== null);
@@ -107,10 +114,11 @@ function figures(state, tickers, time = null) {
     drawdownPct: equity === null ? null : state.peak > 0 ? Math.max(0, 100 * (1 - equity / state.peak)) : 0 };
 }
 function openPosition(state, ticker, view, bar, time, side, instrument, maxHoldMinutes = DEFAULT_HOLD_MINUTES,
-  stopLossPct = DEFAULT_PAPER_RULES.stopLossPct) {
+  stopLossPct = DEFAULT_PAPER_RULES.stopLossPct, trailingTakeProfitPct = 0) {
   const limit = LIMITS[state.risk];
   const leverage = state.leverage ?? 1;
-  if (!validHoldMinutes(maxHoldMinutes) || !validStopLossPct(stopLossPct) || !sideValid(side) || !executable(ticker)
+  if (!validHoldMinutes(maxHoldMinutes) || !validStopLossPct(stopLossPct) || !validTrailingTakeProfitPct(trailingTakeProfitPct)
+    || !sideValid(side) || !executable(ticker)
     || !positive(ticker.mark) || !view.fundingComplete || view.equity === null
     || state.halt || state.positions.length >= limit.maxPositions || state.positions.some(p => p.symbol === ticker.symbol)
     || state.lastEntryBar !== null && state.lastEntryBar >= bar
@@ -137,6 +145,9 @@ function openPosition(state, ticker, view, bar, time, side, instrument, maxHoldM
   if (!positive(qty) || qty < instrument.minOrderQty || qty * entry < Math.max(10, instrument.minNotional)) return false;
   const margin = qty * entry / leverage, entryFee = qty * entry * FEE;
   if (!positive(margin) || margin + entryFee > state.cash) return false;
+  const takeProfitTrail = leverage > 1 && trailingTakeProfitPct ? initialProtection(side, entry, time, {
+    stopLossPct, trailingTakeProfitPct, trailActivationPct: 0
+  }, FEE) : null;
   state.cash -= margin + entryFee;
   state.fees += entryFee;
   state.realized -= entryFee;
@@ -145,6 +156,7 @@ function openPosition(state, ticker, view, bar, time, side, instrument, maxHoldM
     openedAt: time, margin, entryFee, funding: 0, fundingCheckedAt: time,
     ...(leverage === 1 ? {} : { leverage }),
     ...(maxHoldMinutes === DEFAULT_HOLD_MINUTES ? {} : { maxHoldMinutes }),
+    ...(takeProfitTrail ? { takeProfitTrail } : {}),
     nextFundingAt: timestamp(ticker.nextFundingAt) && ticker.nextFundingAt > time ? ticker.nextFundingAt : null,
     fundingShortfall: 0 });
   return true;
@@ -153,13 +165,16 @@ function closePositions(state, tickers, time) {
   let count = 0;
   state.positions = state.positions.filter(p => {
     const ticker = tickers.get(p.symbol);
-    if (!executable(ticker) || time < p.openedAt) return true;
+    if (!executable(ticker) || time < (p.takeProfitTrail?.updatedAt ?? p.openedAt)) return true;
     const exit = exitPrice(p, ticker), d = direction(p.side);
+    const quote = { bid: ticker.bid, ask: ticker.ask, time };
+    if (p.takeProfitTrail) p.takeProfitTrail = advanceProtection(p.takeProfitTrail, p.side, quote);
     let reason = null;
     if (positive(ticker.mark) && p.margin + grossPnl(p, ticker.mark) <= ticker.mark * p.qty * (MAINTENANCE_RATE + FEE)) reason = EXIT_REASONS.liquidation;
     else if (state.halt === "drawdown") reason = EXIT_REASONS.drawdown;
     else if (d * (exit - p.stop) <= 0) reason = EXIT_REASONS.stop;
-    else if (d * (exit - p.take) >= 0) reason = EXIT_REASONS.take;
+    else if (p.takeProfitTrail?.trailActive && stopTriggered(p.takeProfitTrail, p.side, quote)) reason = EXIT_REASONS.trailingTake;
+    else if (!p.takeProfitTrail && d * (exit - p.take) >= 0) reason = EXIT_REASONS.take;
     else if (time >= holdDeadline(p)) reason = EXIT_REASONS.time;
     if (!reason) return true;
     const gross = grossPnl(p, exit), exitFee = p.qty * exit * FEE;

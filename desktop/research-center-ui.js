@@ -32,11 +32,10 @@
   const tableSignatures = new Map();
   const monitorDrafts = new Map(), modelDrafts = new Map();
   let visible = false, ready = false, activeSection = "monitor", state = null, polling = false, pending = false, epoch = 0;
-  let lastPoll = 0, loadedScalp = false, riskPending = false, riskSequence = 0, pollError = "";
+  let lastPoll = 0, pollError = "";
   let activity = null, activityFailed = false, activitySignature = "";
   let scalpVenue = null;
-  let instrument = null, instrumentPending = false, instrumentSequence = 0;
-  const methods = ["researchSnapshot", "researchConfigure", "riskQuote", "scalpConfigure"];
+  const methods = ["researchSnapshot", "researchConfigure", "scalpConfigure"];
   const supported = methods.every(method => typeof bridge?.[method] === "function");
   const demo = createScalpDemo();
 
@@ -182,7 +181,8 @@
   }
   function renderActivity() {
     const feedback = $("research-activity-feedback");
-    const rendered = activity?.rows ?? [];
+    const rendered = (activity?.rows ?? []).filter(row => row.id !== "paper-scalp" && row.id !== "paper-spot-comparison"
+      && (row.id !== "demo-manual" || row.active));
     const reported = $("research-activity-time");
     const updated = time(activity?.at);
     reported.hidden = updated === "—" || activityFailed;
@@ -256,44 +256,6 @@
       if (finite(item.netPct)) row.cells[5].className = item.netPct > 0 ? "positive" : item.netPct < 0 ? "negative" : "";
     }, "Brak zapisanych badań odrzuconych sygnałów.");
   }
-  function setScalpFields(settings) {
-    if (!settings) return;
-    for (const [id, field] of [["research-scalp-market", "market"], ["research-scalp-limit", "maxHoldMinutes"], ["research-scalp-leverage", "leverage"],
-      ["research-scalp-notional", "notionalUsdt"], ["research-scalp-fee", "feeBps"], ["research-scalp-slippage", "slippageBps"]]) {
-      if (settings[field] != null) $(id).value = String(settings[field]);
-    }
-    loadedScalp = true;
-  }
-  function renderScalp() {
-    const scalp = state?.scalp, stats = scalp?.stats;
-    if (!loadedScalp && scalp?.settings) setScalpFields(scalp.settings);
-    $("research-scalp-status").textContent = scalp
-      ? (scalp.active ? "Badanie uruchomione" : "Badanie wstrzymane") + " · " + text(scalp.message) : "Stan niedostępny.";
-    $("research-scalp-status").dataset.status = scalp?.active ? "running" : "stopped";
-    $("research-scalp-closed").textContent = format(stats?.closed);
-    $("research-scalp-wins").textContent = ratio(stats?.winRate);
-    $("research-scalp-net").textContent = format(stats?.netUsdt);
-    $("research-scalp-fees").textContent = format(stats?.feesUsdt);
-    $("research-scalp-assumptions").textContent = (scalp?.assumptions ?? "") + (finite(scalp?.discarded) && scalp.discarded > 0 ? " · Niekompletne symulacje odrzucone: " + format(scalp.discarded) : "");
-    const v = scalp?.validation;
-    $("research-scalp-validation").textContent = v ? "Wcześniejsza próba obejmuje " + format(v.training?.closed)
-      + " zamknięć ze średnim wynikiem netto " + pct(v.training?.meanNetPct) + ". Późniejsza obejmuje "
-      + format(v.test?.closed) + " zamknięć ze średnim wynikiem netto " + pct(v.test?.meanNetPct) + ". "
-      + (!v.sufficient ? "Za mało pomiarów do porównania." : v.validated
-        ? "Obie próby mają dodatni wynik po kosztach." : "Próby nie potwierdziły dodatniego wyniku po kosztach.") : "";
-    table("research-scalp-candidates", list(scalp?.candidates), (body, item) => {
-      const row = cells(body, [text(item.symbol), side(item.side), format(item.price), ratio(item.imbalance15), ratio(item.imbalance60),
-        format(item.trades), ratio(item.bookImbalance), pct(item.spreadPct), item.ready ? "Kandydat" : "Oczekiwanie", text(item.reason)]);
-      row.cells[8].className = item.ready ? "positive" : "muted";
-    });
-    table("research-scalp-positions", list(scalp?.positions), (body, item) => cells(body, [text(item.symbol), side(item.side), format(item.entry),
-      time(item.openedAt), time(item.expiresAt), pct(item.netPct)]));
-    table("research-scalp-history", list(scalp?.history).slice(0, 100), (body, item) => {
-      const row = cells(body, [text(item.symbol), side(item.side), format(item.entry), format(item.exit), time(item.closedAt), pct(item.netPct), format(item.pnlUsdt), text(item.reason)]);
-      row.cells[6].className = item.pnlUsdt < 0 ? "negative" : item.pnlUsdt > 0 ? "positive" : "";
-    });
-  }
-
   function createScalpDemo() {
     const environment = "demo-trading";
     const supported = ["scalpDemoStart", "exchangeSnapshot", "exchangeConnection", "exchangeRefresh", "exchangeStop", "exchangeClose"]
@@ -461,13 +423,6 @@
     };
   }
 
-  function renderScalpMode() {
-    const onDemo = scalpVenue === "demo";
-    $("research-scalp-heading").textContent = translate(onDemo ? "Scalping Bybit Demo" : "Scalping Paper");
-    $("research-scalp-paper-panel").hidden = onDemo;
-    $("research-scalp-demo-panel").hidden = !onDemo;
-    demo.setActive(onDemo && activeSection === "scalp" && visible && ready);
-  }
   function controls() {
     const can = visible && ready && supported && !pending;
     $("research-refresh").disabled = !can;
@@ -481,11 +436,6 @@
     for (const button of $("research-model-list").querySelectorAll("[data-model-export-id]")) {
       button.disabled = !can || typeof bridge?.poloqModelSaveFile !== "function";
     }
-    for (const field of $("research-scalp-form").querySelectorAll("select, input")) field.disabled = !can || !!state?.scalp?.active;
-    $("research-scalp-start").disabled = !can || !state?.scalp || !!state.scalp.active;
-    $("research-scalp-stop").disabled = !can || !state?.scalp?.active;
-    $("research-risk-calculate").disabled = !can || riskPending;
-    $("research-risk-instrument").disabled = !can || instrumentPending || typeof bridge?.riskInstrument !== "function";
   }
   function render() {
     if (!visible) return;
@@ -504,8 +454,7 @@
     if (activeSection === "models") renderModels();
     if (activeSection === "decisions") renderDecisions();
     if (activeSection === "outcomes") renderOutcomes();
-    if (activeSection === "scalp") renderScalp();
-    renderScalpMode();
+    demo.setActive(scalpVenue === "demo" && visible && ready);
     controls();
   }
   function accept(response) {
@@ -595,91 +544,6 @@
     void action("researchConfigure", { market, mode, modelId }, "research-model-feedback", () => modelDrafts.delete(market));
   });
   for (const id of ["research-decision-market", "research-decision-environment", "research-decision-filter", "research-decision-period"]) $(id).addEventListener("change", render);
-  $("research-scalp-form").addEventListener("submit", event => {
-    event.preventDefault();
-    if (!event.target.reportValidity()) return;
-    const patch = { enabled: true, market: $("research-scalp-market").value, maxHoldMinutes: $("research-scalp-limit").valueAsNumber, leverage: $("research-scalp-market").value === "spot" ? 1 : $("research-scalp-leverage").valueAsNumber,
-      notionalUsdt: $("research-scalp-notional").valueAsNumber, feeBps: $("research-scalp-fee").valueAsNumber, slippageBps: $("research-scalp-slippage").valueAsNumber };
-    void action("scalpConfigure", patch, "research-scalp-feedback", () => { loadedScalp = false; });
-  });
-  $("research-scalp-stop").addEventListener("click", () => { void action("scalpConfigure", { enabled: false }, "research-scalp-feedback", () => { loadedScalp = false; }); });
-  function invalidateInstrument() {
-    instrument = null;
-    instrumentSequence++;
-    $("research-risk-leverage").min = "1";
-    $("research-risk-leverage").max = "200";
-    $("research-risk-leverage").step = "0.1";
-    feedback("research-risk-instrument-status", "Parametry instrumentu zmienione lub niepobrane — ręczny szacunek nie zweryfikowany w Bybit.");
-  }
-  $("research-risk-symbol").addEventListener("input", invalidateInstrument);
-  $("research-risk-notional").addEventListener("input", invalidateInstrument);
-  $("research-risk-instrument").addEventListener("click", async () => {
-    if (instrumentPending || !ready || typeof bridge?.riskInstrument !== "function") return;
-    const symbol = $("research-risk-symbol").value.trim().toUpperCase(), notional = $("research-risk-notional").valueAsNumber;
-    if (!/^[A-Z0-9]{1,32}USDT$/.test(symbol) || !finite(notional) || notional <= 0) {
-      feedback("research-risk-instrument-status", "Podaj prawidłową parę kontraktu i dodatnią ekspozycję.", true); return;
-    }
-    instrumentPending = true; const sequence = ++instrumentSequence; controls();
-    feedback("research-risk-instrument-status", "Odczyt publicznych limitów instrumentu…");
-    try {
-      const response = await bridge.riskInstrument(symbol, notional);
-      if (response?.ok !== true || !response.snapshot) throw new Error(responseError(response));
-      if (sequence !== instrumentSequence) return;
-      const value = response.snapshot;
-      instrument = value;
-      const leverage = $("research-risk-leverage");
-      if (finite(value.minLeverage) && value.minLeverage >= 1) leverage.min = String(value.minLeverage);
-      if (finite(value.maxLeverage)) leverage.max = String(Math.min(200, value.maxLeverage));
-      if (finite(value.leverageStep) && value.leverageStep > 0) leverage.step = String(value.leverageStep);
-      if (finite(value.maintenanceMarginPct)) $("research-risk-maintenance").value = String(value.maintenanceMarginPct);
-      riskSequence++; $("research-risk-output").replaceChildren(); $("research-risk-warnings").replaceChildren();
-      feedback("research-risk-status", "Parametry zaktualizowane — oblicz ponownie.");
-      feedback("research-risk-instrument-status", text(value.symbol) + " · odczyt " + time(value.time)
-        + " · maks. dźwignia instrumentu " + format(value.instrumentMaxLeverage) + "× · maks. dla wpisanej ekspozycji: " + format(value.maxLeverage) + "×"
-        + " · depozyt utrzymania " + pct(value.maintenanceMarginPct) + " · pułap ryzyka " + format(value.riskLimitValue) + " USDT");
-    } catch (error) { if (sequence === instrumentSequence) { instrument = null; feedback("research-risk-instrument-status", error.message || "Odczyt niedostępny; wyliczenie pozostaje szacunkowe.", true); } }
-    finally { instrumentPending = false; controls(); }
-  });
-  $("research-risk-form").addEventListener("submit", async event => {
-    event.preventDefault();
-    if (riskPending || !ready || !supported || !event.target.reportValidity()) return;
-    const input = { side: $("research-risk-side").value };
-    for (const [field, id] of [["notionalUsdt", "notional"], ["leverage", "leverage"], ["entry", "entry"], ["stop", "stop"], ["take", "take"],
-      ["feeBps", "fee"], ["slippageBps", "slippage"], ["maintenanceMarginPct", "maintenance"], ["fundingPct", "funding"]]) input[field] = $("research-risk-" + id).valueAsNumber;
-    riskPending = true; controls(); const sequence = ++riskSequence;
-    feedback("research-risk-status", "Obliczanie…");
-    $("research-risk-output").replaceChildren(); $("research-risk-warnings").replaceChildren();
-    try {
-      const response = await bridge.riskQuote(input);
-      if (response?.ok !== true || !response.snapshot) throw new Error(responseError(response));
-      if (sequence !== riskSequence) return;
-      const result = response.snapshot;
-      const output = $("research-risk-output");
-      for (const [title, value] of [["Ilość kontraktu", format(result.quantity)], ["Wymagany depozyt", format(result.marginUsdt) + " USDT"],
-        ["Szacowana strata przy SL", format(result.stopLossUsdt) + " USDT"], ["Szacowany wynik przy TP", format(result.takeProfitUsdt) + " USDT"],
-        ["Koszt w obie strony", format(result.roundTripCostUsdt) + " USDT"], ["Szacunkowa cena likwidacji", format(result.liquidationEstimate)],
-        ["Stop przed szac. likwidacją", text(result.stopBeforeLiquidation)], ["Szacowana strata / depozyt", pct(result.stopRiskPctOfMargin)], ["Zysk / ryzyko przy TP/SL", format(result.rewardRisk)]]) {
-        const pair = document.createElement("div"), dt = document.createElement("dt"), dd = document.createElement("dd");
-        dt.textContent = title; dd.textContent = value; pair.append(dt, dd); output.append(pair);
-      }
-      const warnings = list(result.warnings).map(toText);
-      const budget = $("research-risk-budget").valueAsNumber;
-      if (finite(budget)) warnings.unshift(result.stopLossUsdt > budget
-        ? "Szacowana strata przy SL przekracza wpisany budżet " + format(budget) + " USDT."
-        : "Szacowana strata przy SL mieści się we wpisanym budżecie; rzeczywista może go przekroczyć.");
-      if (!instrument) warnings.unshift("Parametry kontraktu nie zostały potwierdzone publicznym odczytem Bybit dla tej wartości pozycji.");
-      else if (finite(instrument.time) && Date.now() - instrument.time > 60_000) warnings.unshift("Limity instrumentu pochodzą ze starszego odczytu; odśwież przed użyciem.");
-      itemList("research-risk-warnings", warnings, "Brak dodatkowych ostrzeżeń w tym obliczeniu.");
-      feedback("research-risk-status", "Obliczono szacunek; nie jest limitem gwarantowanym przez giełdę.");
-    } catch (error) { if (sequence === riskSequence) feedback("research-risk-status", error.message || "Nie udało się obliczyć ryzyka.", true); }
-    finally { riskPending = false; controls(); }
-  });
-  // Changing risk inputs invalidates a previous quotation rather than presenting
-  // values based on a different exposure or leverage.
-  $("research-risk-form").addEventListener("input", () => {
-    riskSequence++; $("research-risk-output").replaceChildren(); $("research-risk-warnings").replaceChildren();
-    feedback("research-risk-status", "Parametry zmienione — oblicz ponownie.");
-  });
   window.poloqpResearchCenter = Object.freeze({
     update(context) {
       const changed = visible !== context.visible || activeSection !== context.section || ready !== context.ready || scalpVenue !== context.scalpVenue;

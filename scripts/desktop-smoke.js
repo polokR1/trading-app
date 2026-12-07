@@ -113,14 +113,14 @@ if (!process.versions.electron) {
   async function exerciseLauncher(window) {
     assert.equal(await page(window, "document.getElementById('workspace-dialog').open"), false);
     assert.equal(await visible(window, ".mode-tabs"), false);
-    for (const id of ["home-models", "home-trained-models", "home-spot", "home-futures", "home-scalping", "home-activity"]) {
+    for (const id of ["home-models", "home-trained-models", "home-spot", "home-futures", "home-activity"]) {
       assert.equal(await visible(window, "#" + id), true, id + " is available in the main menu");
     }
     await capture(window, "desktop-home-smoke.png");
     await until(window, "!document.getElementById('home-spot').disabled", "dashboard reads current automation");
     for (const [id, selector] of [
       ["home-models", "#paper-spot-model-strategy-panel"], ["home-trained-models", "#research-model-list"],
-      ["home-spot", "#auto-start"], ["home-futures", "#futures-start"], ["home-scalping", "#research-scalp-paper-panel"],
+      ["home-spot", "#auto-start"], ["home-futures", "#futures-start"],
       ...["live-spot", "live-futures", "demo-spot", "demo-futures"].map(id => ["home-" + id, "#profile-results"]),
       ["home-activity", "#research-activity-groups"]
     ]) {
@@ -138,14 +138,9 @@ if (!process.versions.electron) {
       if (id === "home-trained-models") {
         await until(window, "!document.getElementById('research-model-import').disabled", "model import control ready");
       }
-      if (id === "home-scalping") {
-        assert.equal(await visible(window, "#research-center"), false);
-        assert.equal(await page(window, "document.getElementById('paper-auto-tab').getAttribute('aria-pressed')"), "true");
-        assert.equal(await visible(window, "#research-scalp-demo-panel"), false);
-      }
       if (id === "home-activity") {
         await until(window, "document.querySelectorAll('#research-activity-groups [data-activity-group]').length === 4", "grouped activity loaded");
-        for (const name of ["paper-spot", "paper-futures", "paper-scalp", "demo-spot", "demo-futures", "live-spot", "live-futures", "poloq-observer", "poloq-training", "market-intelligence"]) {
+        for (const name of ["paper-spot", "paper-futures", "demo-spot", "demo-futures", "live-spot", "live-futures", "poloq-observer", "poloq-training", "market-intelligence"]) {
           assert.ok(await visible(window, `[data-activity-id=${name}]`), name + " appears in activity");
         }
         await subtab(window, "decisions");
@@ -187,7 +182,22 @@ if (!process.versions.electron) {
     await page(window, "document.getElementById('workspace-close').click(); document.getElementById('home-futures').click()");
     await until(window, "document.getElementById('profile-results').checkVisibility()", "profile totals visible");
     assert.equal(await visible(window, "#paper-futures-model-hold"), true);
-    assert.equal(await page(window, "document.querySelectorAll('[data-profile]').length"), 7);
+    assert.equal(await page(window, "document.getElementById('paper-futures-model-hold').max"), "2880");
+    assert.equal(await visible(window, "#paper-futures-model-trailing-take-profit"), true);
+    const learning = "document.querySelector('#paper-futures-model-strategy-panel [data-strategy-learning=model]')";
+    await until(window, learning + "?.disabled === false", "strategy learning mode is editable while stopped");
+    await page(window, learning + ".value = 'observe'; " + learning + ".dispatchEvent(new Event('change'))");
+    await until(window, "window.poloqp.strategySnapshot('paper-futures','futures').then(r => "
+      + "r.snapshot?.learning.strategies.find(x => x.strategy === 'model').mode === 'observe')", "learning mode persists from the card");
+    await until(window, learning + "?.disabled === false", "learning mode save complete");
+    await page(window, learning + ".value = 'off'; " + learning + ".dispatchEvent(new Event('change'))");
+    await until(window, "window.poloqp.strategySnapshot('paper-futures','futures').then(r => "
+      + "r.snapshot?.learning.strategies.find(x => x.strategy === 'model').mode === 'off')", "learning mode can be disabled again");
+    assert.equal(await page(window, "document.querySelectorAll('[data-profile]').length"), 6);
+    assert.equal(await visible(window, "#paper-tab"), false);
+    assert.equal(await visible(window, "#paper-market-tab"), false);
+    assert.equal(await visible(window, "#bybit-demo-tab"), false);
+    assert.equal(await visible(window, "#live-tab"), false);
     await page(window, "document.getElementById('workspace-close').click(); document.getElementById('home-details').click()");
   }
   async function exerciseResearchCenter(window) {
@@ -206,7 +216,7 @@ if (!process.versions.electron) {
     await page(window, "document.getElementById('discard').click()");
     await until(window, "document.getElementById('size').value === '1000'", "discard draft");
     for (const [tab, control, targets] of [
-      ["paper-auto-tab", "#auto-stop", { overview: "#auto-daily-goal", market: "[aria-labelledby=auto-market-heading]", positions: "[aria-labelledby=auto-positions-heading]", history: "[aria-labelledby=auto-trades-heading]", compare: "[aria-labelledby=spot-study-heading]", strategies: "#paper-spot-model-strategy-panel", training: "[aria-labelledby=paper-spot-model-train-heading]", settings: "#paper-spot-model-form", journal: ".activity-panel" }],
+      ["paper-auto-tab", "#auto-stop", { overview: "#auto-daily-goal", market: "[aria-labelledby=auto-market-heading]", positions: "[aria-labelledby=auto-positions-heading]", history: "[aria-labelledby=auto-trades-heading]", strategies: "#paper-spot-model-strategy-panel", training: "[aria-labelledby=paper-spot-model-train-heading]", settings: "#paper-spot-model-form", journal: ".activity-panel" }],
       ["paper-futures-tab", "#futures-start", { overview: "#futures-auto-panel > .metrics", market: "[aria-labelledby=futures-market-heading]", positions: "[aria-labelledby=futures-positions-heading]", history: "[aria-labelledby=futures-trades-heading]", strategies: "#paper-futures-model-strategy-panel", training: "[aria-labelledby=paper-futures-model-train-heading]", settings: "#paper-futures-model-form", journal: ".activity-panel" }],
       ["exchange-auto-tab", "#exchange-stop", { overview: "[aria-labelledby=exchange-wallet-heading]", market: "[aria-labelledby=exchange-scanner-heading]", positions: "[aria-labelledby=exchange-position-heading]", history: "[aria-labelledby=exchange-orders-heading]", strategies: "#exchange-model-strategy-panel", training: "[aria-labelledby=exchange-model-train-heading]", settings: "#exchange-config-form", account: "[aria-labelledby=exchange-account-heading]", journal: ".activity-panel" }]
     ]) {
@@ -255,25 +265,6 @@ if (!process.versions.electron) {
     assert.equal(await visible(window, "#research-decision-list"), true);
     await subtab(window, "outcomes");
     assert.equal(await visible(window, "#research-outcome-list"), true);
-    await subtab(window, "risk");
-    await page(window, `document.getElementById('research-risk-form').requestSubmit()`);
-    await until(window, "document.getElementById('research-risk-output').children.length >= 7", "Futures risk calculator output");
-    const risk = await page(window, "window.poloqp.riskQuote({side:'long',notionalUsdt:100,leverage:2,entry:100,stop:99,take:102,feeBps:6,slippageBps:2,maintenanceMarginPct:.5})");
-    assert.equal(risk.ok, true);
-    assert.equal(risk.snapshot.marginUsdt, 50);
-    await page(window, "document.getElementById('paper-auto-tab').click()");
-    await subtab(window, "scalp");
-    await until(window, "!document.getElementById('research-scalp-start').disabled", "Scalping Paper ready");
-    await page(window, "document.getElementById('research-scalp-form').requestSubmit()");
-    await until(window, "window.poloqp.researchSnapshot().then(r => r.snapshot?.scalp.active === true)", "Scalping Paper started");
-    await page(window, "document.getElementById('research-center-tab').click()");
-    await subtab(window, "activity");
-    await until(window, "document.querySelector('[data-activity-group=paper] [data-activity-id=paper-scalp]')?.dataset.active === 'true'", "running Paper scalp displayed");
-    await page(window, "document.getElementById('paper-auto-tab').click()");
-    await subtab(window, "scalp");
-    await until(window, "!document.getElementById('research-scalp-stop').disabled", "Scalping stop enabled");
-    await page(window, "document.getElementById('research-scalp-stop').click()");
-    await until(window, "window.poloqp.researchSnapshot().then(r => r.snapshot?.scalp.active === false)", "Scalping stopped");
     for (const venue of ["live-trading", "demo-trading"]) for (const market of ["spot", "futures"]) {
       const snapshot = await exchangeSnapshot(window, venue, market);
       assert.equal(snapshot.running, false);
@@ -415,8 +406,9 @@ if (!process.versions.electron) {
       el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('change'));
     }`);
     try {
-      await click("bybit-demo-tab");
-      await subtab(window, "scalp");
+      await click("workspace-close");
+      await click("home-demo-spot");
+      await click("profile-demo-scalp");
       await until(window, "document.getElementById('scalp-demo-key').textContent.includes('Dodaj klucz')", "Demo scalp displays a missing key");
       assert.equal(await visible(window, "#research-scalp-demo-panel"), true);
       assert.equal(await visible(window, "#research-scalp-paper-panel"), false);
@@ -770,18 +762,12 @@ if (!process.versions.electron) {
   }
   async function exerciseAuto(window, online) {
     await page(window, "document.getElementById('paper-auto-tab').click()");
-    await subtab(window, "compare");
+    await subtab(window, "overview");
     await until(window, "!document.getElementById('auto-panel').hidden && !document.getElementById('auto-start').disabled", "Auto Paper loaded");
     const initial = await autoSnapshot(window);
     assert.equal(initial.environment, "paper-auto");
     assert.equal(initial.cash, 10_000);
     assert.equal(initial.running, false);
-    await until(window, "!document.getElementById('spot-study-start').disabled", "Spot Paper comparison available");
-    const study = await page(window, "window.poloqp.spotStudySnapshot()");
-    assert.equal(study.ok, true);
-    assert.equal(study.snapshot.running, false);
-    assert.equal(study.snapshot.cooldownMinutes, 240);
-    assert.equal(await page(window, "document.getElementById('spot-study-stop').disabled"), true);
     await page(window, "const autoRisk = document.getElementById('auto-risk'); autoRisk.value = 'high'; autoRisk.dispatchEvent(new Event('change'));");
     await until(window, "document.getElementById('auto-risk').value === 'high' && !document.getElementById('auto-start').disabled", "Auto Paper risk changed");
     assert.equal((await autoSnapshot(window)).risk, "high");
@@ -849,7 +835,7 @@ if (!process.versions.electron) {
       "demoPlaceOrder", "demoRefreshOrders", "demoResolveUnknown", "diagnosticsStatus", "exchangeClose", "exchangeConfigure",
       "exchangeConnection", "exchangeRefresh", "exchangeRiskAdvice", "exchangeSnapshot", "exchangeStart", "exchangeStop", "futuresAutoConfigure", "futuresAutoNewRiskSession", "futuresAutoSnapshot",
       "futuresAutoStart", "futuresAutoStop", "kill", "manageConnection", "marketHistory", "modelSettings", "onStatus", "open", "openDiagnosticLogs",
-      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "saveStrategySelection", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
+      "refreshAccount", "refreshDemo", "run", "saveAppSettings", "saveModelSettings", "saveStrategyLearning", "saveStrategySelection", "snapshot", "spotStudySnapshot", "spotStudyStart", "spotStudyStop",
       "status", "step", "strategySnapshot", "poloqTrainStatus", "poloqTrainStart", "poloqTrainCancel", "poloqModelSaveFile", "poloqModelLoadFile", "suggestModelSettings",
       "researchSnapshot", "researchConfigure", "riskQuote", "riskInstrument", "scalpConfigure", "scalpDemoStart", "futuresPaperLeverage",
       "intelligenceSnapshot", "intelligenceConfigure", "intelligenceRefresh", "intelligenceStudy"].sort());

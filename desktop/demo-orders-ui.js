@@ -44,27 +44,13 @@
     return formatted + (currency ? " " + currency : "");
   }
 
-  function decimal(id) {
-    return $(id).value.trim().replace(",", ".");
-  }
-
-  function unresolved() {
-    return snapshot?.orders.some(order => order.status === "sending" || order.status === "unknown" || order.cancelRequested);
-  }
-
   function connected() {
     return snapshot?.connection?.configured === true && snapshot.connection.verified === true && snapshot.connection.status === "ready";
   }
 
-  function estimate() {
-    const qty = Number(decimal("demo-order-qty"));
-    const price = Number(decimal("demo-order-price"));
-    $("demo-order-estimate").textContent = qty > 0 && price > 0 && Number.isFinite(qty * price) ? amount(qty * price, "USDT") : "—";
-  }
-
   function render() {
-    $("demo-orders-panel").hidden = !selected;
-    if (!selected) return;
+    $("demo-orders-panel").hidden = !selected || !snapshot?.orders.length;
+    if ($("demo-orders-panel").hidden) return;
     const connection = snapshot?.connection;
     const editing = connection?.status === "editing";
     const checking = !connection || connection.status === "checking" || connection.configured === null;
@@ -77,7 +63,6 @@
     $("demo-order-key-save").disabled = locked || editing;
     $("demo-order-key-remove").disabled = locked || editing || connection?.configured !== true;
     $("demo-orders-refresh").disabled = locked || editing || connection?.configured !== true;
-    $("demo-order-fields").disabled = locked || editing || !connected() || unresolved();
     $("demo-order-confirm-send").disabled = locked || !review || !connected();
     const notice = localMessage || snapshot?.message || "Dodaj klucz Demo do zleceń, aby rozpocząć.";
     $("demo-orders-message").textContent = t(notice);
@@ -117,7 +102,6 @@
       } else if (order.status === "unknown") action.textContent = t("Odśwież, aby ustalić wynik.");
       else action.textContent = "—";
     }
-    estimate();
     i18n?.apply(document);
   }
 
@@ -183,32 +167,8 @@
     }
   }
 
-  function reviewOrder(event) {
-    event.preventDefault();
-    if (!engineReady || pending || !connected() || unresolved() || !$("demo-order-form").reportValidity()) return;
-    const qty = decimal("demo-order-qty");
-    const price = decimal("demo-order-price");
-    if (!/^\d+(?:\.\d+)?$/.test(qty) || !/^\d+(?:\.\d+)?$/.test(price) || Number(qty) <= 0 || Number(price) <= 0
-        || !Number.isFinite(Number(qty) * Number(price))) {
-      message("Podaj dodatnią ilość BTC i cenę Limit.", "error");
-      return;
-    }
-    if (Number(qty) * Number(price) > 100) {
-      message("Wartość zlecenia Demo może wynosić najwyżej 100 USDT.", "error");
-      return;
-    }
-    review = { type: "place", order: { side: $("demo-order-side").value, qty, price } };
-    $("demo-order-confirmation-heading").textContent = t("Potwierdź zlecenie Demo");
-    $("demo-order-confirmation-details").textContent = t(review.order.side === "Buy" ? "Kup BTC" : "Sprzedaj BTC")
-      + " · " + amount(qty, "BTC") + " × " + amount(price, "USDT") + " = " + amount(Number(qty) * Number(price), "USDT");
-    $("demo-order-confirmation-note").textContent = t("Potwierdzenie wyśle zlecenie Limit BTCUSDT na konto Bybit Demo.");
-    $("demo-order-confirm-send").textContent = t("Wyślij zlecenie Demo");
-    $("demo-order-confirmation").showModal();
-    render();
-  }
-
   function reviewCancellation(order) {
-    if (!engineReady || pending || !connected() || !order.canCancel || order.cancelRequested) return;
+    if (!selected || !engineReady || pending || !connected() || !order.canCancel || order.cancelRequested) return;
     review = { type: "cancel", linkId: order.linkId };
     $("demo-order-confirmation-heading").textContent = t("Potwierdź anulowanie zlecenia Demo");
     $("demo-order-confirmation-details").textContent = t(order.side === "Buy" ? "Kup BTC" : "Sprzedaj BTC")
@@ -220,7 +180,7 @@
   }
 
   function reviewResolution(order) {
-    if (!engineReady || pending || !connected() || order.canResolve !== true) return;
+    if (!selected || !engineReady || pending || !connected() || order.canResolve !== true) return;
     review = { type: "resolve", linkId: order.linkId };
     $("demo-order-confirmation-heading").textContent = t("Potwierdź zarchiwizowanie wyniku Demo");
     $("demo-order-confirmation-details").textContent = order.linkId + " · "
@@ -231,30 +191,27 @@
     render();
   }
 
-  $("demo-order-form").addEventListener("submit", reviewOrder);
-  for (const id of ["demo-order-qty", "demo-order-price"]) $(id).addEventListener("input", estimate);
   $("demo-order-key-save").addEventListener("click", () => operate("demoOrderConnection", ["save"], "Otwieranie konfiguracji klucza do zleceń Demo…"));
   $("demo-order-key-remove").addEventListener("click", () => operate("demoOrderConnection", ["remove"], "Usuwanie klucza do zleceń Demo…"));
   $("demo-orders-refresh").addEventListener("click", () => operate("demoRefreshOrders", [], "Synchronizacja zleceń z Bybit Demo…"));
   $("demo-order-confirm-back").addEventListener("click", () => { review = null; $("demo-order-confirmation").close(); });
   $("demo-order-confirmation").addEventListener("cancel", () => { review = null; });
   $("demo-order-confirm-send").addEventListener("click", () => {
-    if (!review || pending || !engineReady || !connected()) return;
+    if (!selected || !review || pending || !engineReady || !connected()) return;
     const action = review;
     review = null;
     $("demo-order-confirmation").close();
-    if (action.type === "place") operate("demoPlaceOrder", [action.order], "Wysyłanie zlecenia na Bybit Demo…");
-    else if (action.type === "cancel") operate("demoCancelOrder", [action.linkId], "Wysyłanie anulowania na Bybit Demo…");
+    if (action.type === "cancel") operate("demoCancelOrder", [action.linkId], "Wysyłanie anulowania na Bybit Demo…");
     else operate("demoResolveUnknown", [action.linkId], "Sprawdzanie nieustalonego wyniku Demo…");
   });
   const timer = window.setInterval(poll, 1000);
   window.addEventListener("beforeunload", () => window.clearInterval(timer));
   window.addEventListener("poloqp-language", render);
   window.poloqpDemoOrders = Object.freeze({
-    update(environment, engineStatus) {
+    update(visible, ready) {
       const wasSelected = selected;
-      selected = environment === "bybit-demo";
-      engineReady = engineStatus.state === "ready";
+      selected = visible;
+      engineReady = ready;
       if (!selected && $("demo-order-confirmation").open) {
         review = null;
         $("demo-order-confirmation").close();
